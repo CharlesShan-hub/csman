@@ -16,6 +16,9 @@ dependencies = [
     "customtkinter>=5.2",
 ]
 
+[project.urls]
+Repository = "https://github.com/CharlesShan-hub/csman"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "pyinstaller>=6"]
 

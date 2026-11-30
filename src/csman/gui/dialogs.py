@@ -12,6 +12,16 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from ..backend import load_connections_json, load_editors_json
+from .theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG,
+    BORDER,
+    CARD,
+    CARD_HOVER,
+    MUTED,
+    TEXT,
+)
 
 
 def _make_modal(dialog: ctk.CTkToplevel) -> None:
@@ -34,9 +44,9 @@ def _make_modal(dialog: ctk.CTkToplevel) -> None:
 def _ghost_button(parent, text: str, command) -> ctk.CTkButton:
     """行内幽灵按钮（✎ 编辑 / ✕ 移出这类弱操作），样式统一。"""
     return ctk.CTkButton(
-        parent, text=text, width=32, fg_color="transparent",
-        text_color=("gray40", "gray60"), hover_color=("gray70", "gray30"),
-        command=command,
+        parent, text=text, width=32, height=26, corner_radius=8,
+        fg_color="transparent", text_color=MUTED, hover_color=CARD_HOVER,
+        font=ctk.CTkFont(size=12), command=command,
     )
 
 
@@ -74,6 +84,7 @@ class FormDialog(ctk.CTkToplevel):
         self.title(title)
         self.geometry(size)
         self.resizable(False, False)
+        self.configure(fg_color=BG)
         self.on_submit = on_submit
         self.required = required
         self.validate = validate
@@ -84,7 +95,10 @@ class FormDialog(ctk.CTkToplevel):
         first = None
         for i, (key, label, value, kind) in enumerate(fields):
             if kind == "check":
-                entry = ctk.CTkCheckBox(self, text=label)
+                entry = ctk.CTkCheckBox(
+                    self, text=label, text_color=TEXT, font=ctk.CTkFont(size=12),
+                    border_color=BORDER, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                )
                 entry.pack(fill="x", padx=18, pady=(14 if i == 0 else 10, 0))
                 if value:
                     entry.select()
@@ -92,17 +106,26 @@ class FormDialog(ctk.CTkToplevel):
                 if first is None and key not in readonly:
                     first = entry
                 continue
-            ctk.CTkLabel(self, text=label, anchor="w").pack(
-                fill="x", padx=18, pady=(14 if i == 0 else 10, 0)
-            )
+            ctk.CTkLabel(
+                self, text=label, anchor="w", text_color=MUTED,
+                font=ctk.CTkFont(size=12),
+            ).pack(fill="x", padx=18, pady=(14 if i == 0 else 10, 0))
             if kind == "combo":
                 entry = ctk.CTkComboBox(
-                    self, values=combo_options.get(key, []), state="readonly"
+                    self, values=combo_options.get(key, []), state="readonly",
+                    fg_color=CARD, border_color=BORDER, text_color=TEXT,
+                    button_color=CARD_HOVER, button_hover_color=BORDER,
+                    dropdown_fg_color=CARD, dropdown_hover_color=CARD_HOVER,
+                    dropdown_text_color=TEXT,
                 )
                 entry.pack(fill="x", padx=18)
                 entry.set(value)
             else:
-                entry = ctk.CTkEntry(self, show="●" if kind == "password" else "")
+                entry = ctk.CTkEntry(
+                    self, show="●" if kind == "password" else "",
+                    fg_color=CARD, border_color=BORDER, text_color=TEXT,
+                    placeholder_text_color=MUTED,
+                )
                 entry.pack(fill="x", padx=18)
                 if value:
                     entry.insert(0, value)
@@ -113,13 +136,19 @@ class FormDialog(ctk.CTkToplevel):
                 ctk.CTkButton(
                     self,
                     text="📁 浏览目录..." if kind == "dir" else "📁 浏览...",
-                    height=28,
+                    height=28, corner_radius=8, fg_color="transparent",
+                    border_width=1, border_color=BORDER, text_color=MUTED,
+                    hover_color=CARD_HOVER,
                     command=lambda e=entry, k=kind: self._browse(e, k),
                 ).pack(fill="x", padx=18, pady=(6, 0))
             if first is None and key not in readonly:
                 first = entry
 
-        ctk.CTkButton(self, text="保存", command=self._submit).pack(pady=16)
+        ctk.CTkButton(
+            self, text="保存", width=100, height=32, corner_radius=8,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff",
+            font=ctk.CTkFont(size=12, weight="bold"), command=self._submit,
+        ).pack(pady=16)
         (first or self).focus_set()
         _make_modal(self)
 
@@ -194,6 +223,7 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
         self.title("添加连接")
         self.geometry("520x470")
         self.resizable(False, True)
+        self.configure(fg_color=BG)
         self.on_pick = on_pick
         self.all = sorted(
             connections_list,
@@ -201,21 +231,30 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
         )
         ctk.CTkLabel(
             self, text="选择一个已保存的全局连接", anchor="w",
-            font=ctk.CTkFont(size=14, weight="bold"),
+            font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT,
         ).pack(fill="x", padx=18, pady=(14, 0))
 
         self._query = ctk.StringVar()
         ctk.CTkEntry(
-            self, textvariable=self._query,
+            self, textvariable=self._query, height=32, corner_radius=8,
             placeholder_text="搜索连接名 / 地址 / 用户",
+            fg_color=CARD, border_color=BORDER, text_color=TEXT,
+            placeholder_text_color=MUTED,
         ).pack(fill="x", padx=18, pady=(8, 0))
         self._query.trace_add("write", lambda *_: self._render())
 
-        self.frame = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.frame = ctk.CTkScrollableFrame(
+            self, fg_color="transparent",
+            scrollbar_button_color=BORDER, scrollbar_button_hover_color=MUTED,
+        )
         self.frame.pack(fill="both", expand=True, padx=18, pady=(6, 0))
         self._render()
 
-        ctk.CTkButton(self, text="取消", command=self.destroy).pack(pady=12)
+        ctk.CTkButton(
+            self, text="取消", width=100, height=30, corner_radius=8,
+            fg_color=CARD_HOVER, hover_color=BORDER, text_color=TEXT,
+            font=ctk.CTkFont(size=12), command=self.destroy,
+        ).pack(pady=12)
         _make_modal(self)
 
     def _render(self) -> None:
@@ -231,7 +270,8 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
         ]
         if not items:
             ctk.CTkLabel(
-                self.frame, text="没有匹配的连接", text_color="gray", anchor="w",
+                self.frame, text="没有匹配的连接", text_color=MUTED,
+                font=ctk.CTkFont(size=12), anchor="w",
             ).pack(fill="x")
             return
         for c in items:
@@ -239,8 +279,8 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
             info += c["host"] + (f":{c['port']}" if c["port"] else "")
             ctk.CTkButton(
                 self.frame, text=f"{c['name']}  {info}", anchor="w", height=32,
-                fg_color="transparent", text_color=("gray10", "gray90"),
-                hover_color=("gray70", "gray30"),
+                corner_radius=8, fg_color="transparent", text_color=TEXT,
+                hover_color=CARD_HOVER, font=ctk.CTkFont(size=12),
                 command=lambda cc=c: self._pick(cc),
             ).pack(fill="x", pady=2)
 
@@ -363,6 +403,7 @@ class SettingsDialog(ctk.CTkToplevel):
         self.title("csman 设置")
         self.geometry("560x760")
         self.resizable(False, True)
+        self.configure(fg_color=BG)
         self.run_action = run_action
         self.connections = list(connections_list or [])
         self.editors = list(editors_list or [])
@@ -371,29 +412,36 @@ class SettingsDialog(ctk.CTkToplevel):
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(14, 0))
         ctk.CTkLabel(
-            head, text="连接（全局）", font=ctk.CTkFont(size=14, weight="bold"), anchor="w"
+            head, text="连接（全局）", font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=TEXT, anchor="w",
         ).pack(side="left")
-        ctk.CTkButton(head, width=28, height=24, text="＋", command=self.add_connection).pack(side="right")
+        ctk.CTkButton(
+            head, width=26, height=24, text="＋", fg_color="transparent",
+            border_width=1, border_color=BORDER, text_color=MUTED,
+            hover_color=CARD_HOVER, command=self.add_connection,
+        ).pack(side="right")
         ctk.CTkLabel(
-            self,
-            text="项目只保存连接名；修改会同步到所有引用项目",
-            text_color="gray", anchor="w",
+            self, text="项目只保存连接名；修改会同步到所有引用项目",
+            text_color=MUTED, font=ctk.CTkFont(size=11), anchor="w",
         ).pack(fill="x", padx=18)
 
         self._conn_query = ctk.StringVar()
         ctk.CTkEntry(
-            self, textvariable=self._conn_query,
+            self, textvariable=self._conn_query, height=32, corner_radius=8,
             placeholder_text="搜索连接名 / 地址 / 用户",
+            fg_color=CARD, border_color=BORDER, text_color=TEXT,
+            placeholder_text_color=MUTED,
         ).pack(fill="x", padx=18, pady=(8, 0))
         self._conn_query.trace_add("write", lambda *_: self._render_connections())
 
         self.connection_list_frame = ctk.CTkScrollableFrame(
-            self, fg_color="transparent", height=190
+            self, fg_color="transparent", height=190,
+            scrollbar_button_color=BORDER, scrollbar_button_hover_color=MUTED,
         )
         self.connection_list_frame.pack(fill="x", padx=18, pady=(4, 0))
         self._render_connections()
 
-        ctk.CTkFrame(self, height=1, fg_color=("gray70", "gray30")).pack(
+        ctk.CTkFrame(self, height=1, fg_color=BORDER).pack(
             fill="x", padx=18, pady=(12, 0)
         )
 
@@ -401,13 +449,17 @@ class SettingsDialog(ctk.CTkToplevel):
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(12, 0))
         ctk.CTkLabel(
-            head, text="编辑器（勾选＝全局默认）", font=ctk.CTkFont(size=14, weight="bold"), anchor="w"
+            head, text="编辑器（勾选＝全局默认）",
+            font=ctk.CTkFont(size=14, weight="bold"), text_color=TEXT, anchor="w",
         ).pack(side="left")
-        ctk.CTkButton(head, width=28, height=24, text="＋", command=self.add_editor).pack(side="right")
+        ctk.CTkButton(
+            head, width=26, height=24, text="＋", fg_color="transparent",
+            border_width=1, border_color=BORDER, text_color=MUTED,
+            hover_color=CARD_HOVER, command=self.add_editor,
+        ).pack(side="right")
         ctk.CTkLabel(
-            self,
-            text="勾哪一个，csman open / 「编辑器打开」就用哪一个（立即生效）",
-            text_color="gray", anchor="w",
+            self, text="勾哪一个，csman open / 「编辑器打开」就用哪一个（立即生效）",
+            text_color=MUTED, font=ctk.CTkFont(size=11), anchor="w",
         ).pack(fill="x", padx=18)
 
         # 所有勾选框共享一个变量，天然互斥：勾谁谁默认
@@ -415,11 +467,18 @@ class SettingsDialog(ctk.CTkToplevel):
             value=next((e["name"] for e in self.editors if e.get("is_default")), "")
         )
 
-        self.editor_list_frame = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.editor_list_frame = ctk.CTkScrollableFrame(
+            self, fg_color="transparent",
+            scrollbar_button_color=BORDER, scrollbar_button_hover_color=MUTED,
+        )
         self.editor_list_frame.pack(fill="both", expand=True, padx=18, pady=(4, 0))
         self._render_editors()
 
-        ctk.CTkButton(self, text="关闭", command=self.destroy).pack(pady=12)
+        ctk.CTkButton(
+            self, text="关闭", width=100, height=30, corner_radius=8,
+            fg_color=CARD_HOVER, hover_color=BORDER, text_color=TEXT,
+            font=ctk.CTkFont(size=12), command=self.destroy,
+        ).pack(pady=12)
         _make_modal(self)
 
     # ---------- 全局连接 ----------
@@ -442,20 +501,30 @@ class SettingsDialog(ctk.CTkToplevel):
         if not items:
             text = "没有匹配的连接" if q else "还没有全局连接，点右上角 ＋ 添加"
             ctk.CTkLabel(
-                self.connection_list_frame, text=text, text_color="gray", anchor="w",
+                self.connection_list_frame, text=text, text_color=MUTED,
+                font=ctk.CTkFont(size=12), anchor="w",
             ).pack(fill="x")
             return
         for c in items:
             row = ctk.CTkFrame(self.connection_list_frame, fg_color="transparent")
             row.pack(fill="x", pady=2)
-            info = f"{c['user']}@" if c["user"] else ""
-            info += c["host"] + (f":{c['port']}" if c["port"] else "")
-            pwd = "  密码✓" if c.get("has_password") else ""
-            ctk.CTkLabel(row, text=f"{c['name']}  {info}{pwd}", anchor="w").pack(
-                side="left", fill="x", expand=True
-            )
             _ghost_button(row, "✕", lambda cc=c: self.remove_connection(cc)).pack(side="right")
             _ghost_button(row, "✎", lambda cc=c: self.edit_connection(cc)).pack(side="right")
+            info = f"{c['user']}@" if c["user"] else ""
+            info += c["host"] + (f":{c['port']}" if c["port"] else "")
+            ctk.CTkLabel(
+                row, text=c["name"], text_color=TEXT,
+                font=ctk.CTkFont(size=13), anchor="w",
+            ).pack(side="left")
+            ctk.CTkLabel(
+                row, text=info, text_color=MUTED,
+                font=ctk.CTkFont(size=12), anchor="w",
+            ).pack(side="left", padx=(8, 0), fill="x", expand=True)
+            if c.get("has_password"):
+                ctk.CTkLabel(
+                    row, text="密码 ✓", text_color=ACCENT,
+                    font=ctk.CTkFont(size=11, weight="bold"),
+                ).pack(side="left", padx=(6, 6))
 
     def _refresh_connections(self) -> None:
         try:
@@ -524,7 +593,7 @@ class SettingsDialog(ctk.CTkToplevel):
         if not self.editors:
             ctk.CTkLabel(
                 self.editor_list_frame, text="还没有注册编辑器，点右上角 ＋ 添加",
-                text_color="gray", anchor="w",
+                text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w",
             ).pack(fill="x")
             return
         for e in self.editors:
@@ -532,17 +601,22 @@ class SettingsDialog(ctk.CTkToplevel):
             row.pack(fill="x", pady=2)
             # 勾选 = 全局默认编辑器（互斥，勾完立即保存）
             ctk.CTkCheckBox(
-                row, width=24, text="",
-                variable=self._editor_default_var, onvalue=e["name"], offvalue="",
+                row, width=22, text="", variable=self._editor_default_var,
+                onvalue=e["name"], offvalue="",
+                checkbox_width=18, checkbox_height=18,
+                border_color=BORDER, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                 command=self._on_editor_default_toggle,
-            ).pack(side="left", padx=(0, 6))
-            label = f"{e['name']}  {e['path']}"
-            if e.get("args"):
-                label += f"  ({e['args']})"
-            ctk.CTkLabel(row, text=label, anchor="w").pack(side="left", fill="x", expand=True)
+            ).pack(side="left", padx=(0, 8))
             # side="right" 从右往左排：✕ ✎
             _ghost_button(row, "✕", lambda ee=e: self.remove_editor(ee)).pack(side="right")
             _ghost_button(row, "✎", lambda ee=e: self.edit_editor(ee)).pack(side="right")
+            label = f"{e['name']}  {e['path']}"
+            if e.get("args"):
+                label += f"  ({e['args']})"
+            ctk.CTkLabel(
+                row, text=label, text_color=TEXT,
+                font=ctk.CTkFont(size=12), anchor="w",
+            ).pack(side="left", fill="x", expand=True)
 
     def _refresh_editors(self) -> None:
         try:
