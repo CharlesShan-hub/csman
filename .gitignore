@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# 测试与构建产物
+.pytest_cache/
+build/
+dist/
+*.spec
+
+# 工具临时文件
+.screenshots/

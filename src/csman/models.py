@@ -1,0 +1,160 @@
+"""csman 数据模型。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+
+def sort_projects(projects: list["Project"], group_order: list[str]) -> None:
+    """按分组排序（原地）：config.groups 里的顺序优先，其余分组随后，未分组最后。
+
+    CLI 的 project-list 和 GUI 直读共用，保证两边展示顺序一致。
+    """
+    order = {g: i for i, g in enumerate(group_order)}
+
+    def sort_key(p: "Project"):
+        if p.group and p.group in order:
+            return (0, order[p.group], p.name.lower())
+        if p.group:
+            return (1, 0, p.name.lower())
+        return (2, 0, p.name.lower())
+
+    projects.sort(key=sort_key)
+
+
+@dataclass
+class Script:
+    """一条可执行脚本，来源可以是 justfile 或 project.yaml。"""
+
+    name: str
+    cmd: str
+    source: str = "yaml"  # "justfile" | "yaml"
+    description: str = ""
+
+
+@dataclass
+class Connection:
+    """一条连接信息（数据库 / SSH / 自定义）。"""
+
+    name: str
+    host: str = ""
+    port: Optional[int] = None
+    user: str = ""
+    url: str = ""  # 可选：完整连接串
+
+    def to_json_dict(self, has_password: bool = False) -> dict:
+        return {
+            "name": self.name,
+            "host": self.host,
+            "port": self.port,
+            "user": self.user,
+            "url": self.url,
+            "has_password": has_password,
+        }
+
+
+@dataclass
+class Secret:
+    """密码条目。yaml 里只存键名和备注，真实值存 Windows 凭据管理器。"""
+
+    key: str
+    description: str = ""
+    has_value: bool = False  # 由 secrets 层检查后填充
+
+
+@dataclass
+class Editor:
+    """一个注册的编辑器/IDE。"""
+
+    name: str
+    path: str  # 可执行文件完整路径
+    args: str = ""  # 启动附加参数，空格分隔
+
+
+@dataclass
+class Site:
+    """一个项目相关的网址（csman site 在浏览器打开）。"""
+
+    name: str
+    url: str
+    description: str = ""
+
+
+@dataclass
+class OpenTarget:
+    """项目的一个「打开方式」：用哪个编辑器打开哪个目录。
+
+    editor 为空 = 用全局默认编辑器；dir 为空 = 项目根目录。
+    dir 支持相对项目路径（如 backend）或绝对路径。
+    """
+
+    name: str
+    editor: str = ""
+    dir: str = ""
+
+
+@dataclass
+class Project:
+    """一个工程项目。"""
+
+    name: str
+    path: Path
+    group: str = ""
+    description: str = ""
+    default_script: Optional[str] = None
+    scripts: list[Script] = field(default_factory=list)
+    connections: dict[str, Connection] = field(default_factory=dict)
+    opens: dict[str, OpenTarget] = field(default_factory=dict)
+    default_open: str = ""  # 项目默认打开方式的名字；空 = 按回退规则选
+    sites: dict[str, Site] = field(default_factory=dict)
+    secrets: dict[str, Secret] = field(default_factory=dict)
+    has_project_yaml: bool = False
+    has_justfile: bool = False
+
+    def get_script(self, name: str) -> Optional[Script]:
+        for s in self.scripts:
+            if s.name == name:
+                return s
+        return None
+
+    def get_connection(self, name: str) -> Optional[Connection]:
+        key = name.lower()
+        for c in self.connections.values():
+            if c.name.lower() == key:
+                return c
+        return None
+
+    def to_json_dict(self) -> dict:
+        """project-list --json 的单项目序列化（CLI 输出与 GUI 直读共用，结构必须一致）。"""
+        from . import secrets  # 懒导入；secrets 顶层已无 keyring，很轻
+
+        return {
+            "name": self.name,
+            "path": str(self.path),
+            "group": self.group,
+            "description": self.description,
+            "default_script": self.default_script,
+            "scripts": [
+                {"name": s.name, "cmd": s.cmd, "source": s.source, "description": s.description}
+                for s in self.scripts
+            ],
+            "connections": [
+                c.to_json_dict(secrets.cred_exists_global(c.name))
+                for c in self.connections.values()
+            ],
+            "opens": [{"name": t.name, "editor": t.editor, "dir": t.dir} for t in self.opens.values()],
+            "default_open": self.default_open,
+            "sites": [
+                {"name": s.name, "url": s.url, "description": s.description}
+                for s in self.sites.values()
+            ],
+            "secrets": {
+                k: {
+                    "description": s.description,
+                    "has_value": secrets.cred_exists(self.name, k),
+                }
+                for k, s in self.secrets.items()
+            },
+        }

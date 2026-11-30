@@ -1,0 +1,157 @@
+"""密码存取：Windows 凭据管理器（keyring）。
+
+keyring / pyperclip 只在真正读写密码时才导入（import 放函数内）：
+project-list --json 这类高频命令只做「凭据是否存在」检查，走 ctypes 直调
+CredEnumerateW，省掉 keyring ~70ms 的导入开销。
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+SERVICE_PREFIX = "csman"
+GLOBAL_SERVICE = f"{SERVICE_PREFIX}/_connections"
+
+
+def _service(project: str) -> str:
+    return f"{SERVICE_PREFIX}/{project}"
+
+
+def _keyring():
+    import keyring
+    import keyring.errors
+
+    return keyring, keyring.errors
+
+
+def _cred_exists(service: str, key: str) -> bool:
+    import ctypes
+
+    class CREDENTIAL(ctypes.Structure):
+        _fields_ = [
+            ("Flags", ctypes.c_ulong),
+            ("Type", ctypes.c_ulong),
+            ("TargetName", ctypes.c_wchar_p),
+            ("Comment", ctypes.c_wchar_p),
+            ("LastWritten", ctypes.c_ulonglong),
+            ("CredentialBlobSize", ctypes.c_ulong),
+            ("CredentialBlob", ctypes.c_void_p),
+            ("Persist", ctypes.c_ulong),
+            ("AttributeCount", ctypes.c_ulong),
+            ("Attributes", ctypes.c_void_p),
+            ("TargetAlias", ctypes.c_wchar_p),
+            ("UserName", ctypes.c_wchar_p),
+        ]
+
+    advapi32 = ctypes.windll.advapi32
+    # keyring 的 Windows 后端：第一条存 target=service，后续改成 target=username@service
+    for target in (service, f"{key}@{service}"):
+        cred = ctypes.POINTER(CREDENTIAL)()
+        if not advapi32.CredReadW(target, 1, 0, ctypes.byref(cred)):  # 1 = CRED_TYPE_GENERIC
+            continue
+        try:
+            if cred.contents.UserName == key:
+                return True
+        finally:
+            advapi32.CredFree(cred)
+    return False
+
+
+def cred_exists(project: str, key: str) -> bool:
+    """凭据管理器里是否存在 csman/<项目> 下的某个 key（免 keyring，快查）。"""
+    return _cred_exists(_service(project), key)
+
+
+def cred_exists_global(name: str) -> bool:
+    """全局连接密码是否存在（免 keyring，快查）。"""
+    return _cred_exists(GLOBAL_SERVICE, name)
+
+
+def set_secret(project: str, key: str, value: str) -> None:
+    keyring, _ = _keyring()
+    keyring.set_password(_service(project), key, value)
+
+
+def get_secret(project: str, key: str) -> Optional[str]:
+    keyring, _ = _keyring()
+    return keyring.get_password(_service(project), key)
+
+
+def delete_secret(project: str, key: str) -> bool:
+    keyring, errors = _keyring()
+    try:
+        keyring.delete_password(_service(project), key)
+        return True
+    except errors.PasswordDeleteError:
+        return False
+
+
+def copy_secret(project: str, key: str) -> bool:
+    """复制密码到剪贴板，返回是否存在该密码。"""
+    value = get_secret(project, key)
+    if value is None:
+        return False
+    import pyperclip
+
+    pyperclip.copy(value)
+    return True
+
+
+def check_secrets(project: str, keys: list[str]) -> dict[str, bool]:
+    return {k: cred_exists(project, k) for k in keys}
+
+
+# ---------- 全局连接密码 ----------
+
+
+def set_global_secret(name: str, value: str) -> None:
+    keyring, _ = _keyring()
+    keyring.set_password(GLOBAL_SERVICE, name, value)
+
+
+def get_global_secret(name: str) -> Optional[str]:
+    keyring, _ = _keyring()
+    return keyring.get_password(GLOBAL_SERVICE, name)
+
+
+def delete_global_secret(name: str) -> bool:
+    keyring, errors = _keyring()
+    try:
+        keyring.delete_password(GLOBAL_SERVICE, name)
+        return True
+    except errors.PasswordDeleteError:
+        return False
+
+
+def copy_global_secret(name: str) -> bool:
+    """复制全局连接密码到剪贴板，返回是否存在该密码。"""
+    value = get_global_secret(name)
+    if value is None:
+        return False
+    import pyperclip
+
+    pyperclip.copy(value)
+    return True
+
+
+def migrate_global_secret(old_name: str, new_name: str) -> bool:
+    """全局连接改名时迁移密码，返回是否迁移。"""
+    value = get_global_secret(old_name)
+    if value is None:
+        return False
+    set_global_secret(new_name, value)
+    delete_global_secret(old_name)
+    return True
+
+
+def migrate_service(old_project: str, new_project: str, keys: list[str]) -> int:
+    """把旧项目名下的密码迁移到新项目名下，返回迁移条数。"""
+    moved = 0
+    for k in keys:
+        value = get_secret(old_project, k)
+        if value is None:
+            continue
+        set_secret(new_project, k, value)
+        delete_secret(old_project, k)
+        moved += 1
+    return moved
