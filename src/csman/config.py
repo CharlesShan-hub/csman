@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from .assets import DEFAULT_LOGO
 from .storage import atomic_write_text
 
 CONFIG_DIR = Path.home() / ".csman"
@@ -20,6 +21,8 @@ DEFAULTS: dict = {
     "terminal": "wt",
     # 预留给 GUI 的主题
     "theme": "dark",
+    # GUI 窗口图标（assets/logos/png 里的名字）
+    "logo": DEFAULT_LOGO,
 }
 
 

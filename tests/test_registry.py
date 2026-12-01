@@ -5,7 +5,7 @@ import pytest
 
 from csman import connections, editors, registry, runner
 from csman.justfile import parse_recipes
-from csman.models import Connection, OpenTarget, Site
+from csman.models import Connection, Database, OpenTarget, Site
 
 
 def write(path: Path, content: str) -> None:
@@ -332,7 +332,7 @@ def test_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert p.sites["docs"].description == ""
 
     # 重名 / 未注册项目
-    with pytest.raises(ValueError, match="站点名已存在"):
+    with pytest.raises(ValueError, match="链接名已存在"):
         registry.add_site("demo", Site(name="docs", url="x"))
     with pytest.raises(ValueError, match="未注册项目"):
         registry.add_site("nope", Site(name="x", url="y"))
@@ -359,7 +359,7 @@ def test_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # 局部更新（清空描述）
     s = registry.update_site("demo", "wiki", url="http://127.0.0.1/wiki", description="")
     assert s.url == "http://127.0.0.1/wiki" and s.description == ""
-    with pytest.raises(ValueError, match="没有站点"):
+    with pytest.raises(ValueError, match="没有链接"):
         registry.update_site("demo", "nope", url="x")
 
     # 落盘后无描述的是纯字符串写法
@@ -376,7 +376,7 @@ def test_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     s = registry.remove_site("demo", "wiki")
     assert s.name == "wiki"
     assert list(registry.load_projects()[0].sites) == ["监控"]
-    with pytest.raises(ValueError, match="没有站点"):
+    with pytest.raises(ValueError, match="没有链接"):
         registry.remove_site("demo", "wiki")
 
 
@@ -417,6 +417,86 @@ def test_update_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     p = registry.update_project("demo", new_name="hehuan")
     assert p.name == "hehuan"
     assert [x.name for x in registry.load_projects()] == ["hehuan", "other"]
+
+
+def test_databases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
+
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    registry.add_project(str(demo), name="demo")
+
+    db = Database(
+        name="主库", kind="MySQL", host="10.0.0.6", port=3306,
+        database="hehuan", username="root", note="生产只读",
+    )
+    registry.add_database("demo", db)
+    p = registry.load_projects()[0]
+    assert p.databases["主库"].kind == "MySQL"
+    assert p.databases["主库"].address() == "10.0.0.6:3306/hehuan"
+
+    with pytest.raises(ValueError, match="数据库名已存在"):
+        registry.add_database("demo", Database(name="主库"))
+    with pytest.raises(ValueError, match="未注册项目"):
+        registry.add_database("nope", Database(name="x"))
+
+    # 局部更新（改端口 / 清备注）
+    d = registry.update_database("demo", "主库", port=3307, note="")
+    assert d.port == 3307 and d.note == ""
+    assert registry.load_projects()[0].databases["主库"].address() == "10.0.0.6:3307/hehuan"
+    with pytest.raises(ValueError, match="没有数据库"):
+        registry.update_database("demo", "nope", note="x")
+
+    # 落盘结构：名字是键，空字段不写
+    import yaml
+
+    data = yaml.safe_load(registry.PROJECTS_FILE.read_text(encoding="utf-8"))
+    assert data["projects"][0]["databases"]["主库"] == {
+        "kind": "MySQL",
+        "host": "10.0.0.6",
+        "database": "hehuan",
+        "username": "root",
+        "port": 3307,
+    }
+
+    # JSON（GUI 直读）：带拼好的地址
+    entry = registry.load_projects()[0].to_json_dict()["databases"][0]
+    assert entry["address"] == "10.0.0.6:3307/hehuan"
+    assert entry["username"] == "root"
+
+    # 移出
+    assert registry.remove_database("demo", "主库").name == "主库"
+    assert registry.load_projects()[0].databases == {}
+    with pytest.raises(ValueError, match="没有数据库"):
+        registry.remove_database("demo", "主库")
+
+
+def test_secret_declarations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
+
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    registry.add_project(str(demo), name="demo")
+
+    p = registry.add_secret("demo", "db_password", "生产库")
+    assert p.secrets["db_password"].description == "生产库"
+    assert registry.load_projects()[0].secrets["db_password"].description == "生产库"
+
+    with pytest.raises(ValueError, match="密钥已存在"):
+        registry.add_secret("demo", "db_password")
+    with pytest.raises(ValueError, match="未注册项目"):
+        registry.add_secret("nope", "x")
+
+    sec = registry.update_secret("demo", "db_password", "只读账号")
+    assert sec.description == "只读账号"
+    assert registry.load_projects()[0].secrets["db_password"].description == "只读账号"
+    with pytest.raises(ValueError, match="没有密钥"):
+        registry.update_secret("demo", "nope", "x")
+
+    assert registry.remove_secret("demo", "db_password").key == "db_password"
+    assert registry.load_projects()[0].secrets == {}
+    with pytest.raises(ValueError, match="没有密钥"):
+        registry.remove_secret("demo", "db_password")
 
 
 def test_ssh_askpass_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

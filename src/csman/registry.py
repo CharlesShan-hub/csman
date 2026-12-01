@@ -13,7 +13,7 @@ import yaml
 
 from . import connections, justfile
 from .config import CONFIG_DIR
-from .models import Connection, OpenTarget, Project, Script, Secret, Site
+from .models import Connection, Database, OpenTarget, Project, Script, Secret, Site
 from .storage import atomic_write_text
 
 PROJECTS_FILE = CONFIG_DIR / "projects.yaml"
@@ -65,7 +65,7 @@ def _entry_to_project(
         else:
             opens[str(oname)] = OpenTarget(name=str(oname), dir=str(oval))
 
-    # 站点支持两种写法：`名字: 网址` 或 `名字: {url: ..., description: ...}`
+    # 链接支持两种写法：`名字: 网址` 或 `名字: {url: ..., description: ...}`
     sites: dict[str, Site] = {}
     for sname, sval in (entry.get("sites") or {}).items():
         if isinstance(sval, dict):
@@ -76,6 +76,25 @@ def _entry_to_project(
             )
         else:
             sites[str(sname)] = Site(name=str(sname), url=str(sval))
+
+    # 数据库备忘：名字 → {kind, host, port, database, username, note}
+    databases: dict[str, Database] = {}
+    for dname, dval in (entry.get("databases") or {}).items():
+        if not isinstance(dval, dict):
+            continue
+        try:
+            port = int(dval["port"]) if dval.get("port") else None
+        except (TypeError, ValueError):
+            port = None
+        databases[str(dname)] = Database(
+            name=str(dname),
+            kind=str(dval.get("kind", "")),
+            host=str(dval.get("host", "")),
+            port=port,
+            database=str(dval.get("database", "")),
+            username=str(dval.get("username", "")),
+            note=str(dval.get("note", "")),
+        )
 
     return Project(
         name=str(entry.get("name") or path.name),
@@ -89,6 +108,7 @@ def _entry_to_project(
         opens=opens,
         default_open=str(entry.get("default_open", "")),
         sites=sites,
+        databases=databases,
         has_project_yaml=False,
         has_justfile=jf is not None,
     )
@@ -133,6 +153,19 @@ def _project_to_entry(p: Project) -> dict:
     if site_entries:
         entry["sites"] = site_entries
 
+    db_entries = {}
+    for d in p.databases.values():
+        item = {}
+        for key in ("kind", "host", "database", "username", "note"):
+            value = getattr(d, key)
+            if value:
+                item[key] = value
+        if d.port:
+            item["port"] = d.port
+        db_entries[d.name] = item
+    if db_entries:
+        entry["databases"] = db_entries
+
     extra = {}
     for s in p.scripts:
         if s.source == "yaml":
@@ -176,11 +209,11 @@ def find_project(projects: list[Project], name: str) -> Optional[Project]:
     return None
 
 
-# ---------- 项目内命名条目的通用增删改（连接 / 站点 / 打开方式同构） ----------
+# ---------- 项目内命名条目的通用增删改（连接 / 链接 / 打开方式同构） ----------
 # 结构完全一样：load → 找项目 → 校验 → 改映射 → save，只有字段名和报错名词不同。
 
 
-_NOUNS = {"sites": "站点", "opens": "打开方式"}
+_NOUNS = {"sites": "链接", "opens": "打开方式", "databases": "数据库"}
 
 
 def _require_project(projects: list[Project], name: str) -> Project:
@@ -365,18 +398,67 @@ def detach_connection_from_all(name: str) -> list[str]:
 
 
 def add_site(project: str, site: Site) -> Project:
-    """给项目添加一个站点，站点名在项目内唯一。"""
+    """给项目添加一个链接，链接名在项目内唯一。"""
     return _add_named(project, "sites", site)
 
 
 def update_site(project: str, name: str, **fields) -> Site:
-    """更新项目里一个站点的字段（只改传入的字段）。"""
+    """更新项目里一个链接的字段（只改传入的字段）。"""
     return _update_named(project, "sites", name, fields)
 
 
 def remove_site(project: str, name: str) -> Site:
-    """移出项目里的一个站点，返回被移除的站点。"""
+    """移出项目里的一个链接，返回被移除的链接。"""
     return _remove_named(project, "sites", name)
+
+
+def add_secret(project: str, key: str, description: str = "") -> Project:
+    """给项目声明一个密钥（值由 secrets 层存凭据管理器）。"""
+    projects = load_projects()
+    p = _require_project(projects, project)
+    if key in p.secrets:
+        raise ValueError(f"密钥已存在：{key}（现有：{', '.join(p.secrets) or '无'}）")
+    p.secrets[key] = Secret(key=key, description=description)
+    save_projects(projects)
+    return p
+
+
+def update_secret(project: str, key: str, description: str) -> Secret:
+    """更新密钥备注。"""
+    projects = load_projects()
+    p = _require_project(projects, project)
+    sec = p.secrets.get(key)
+    if sec is None:
+        raise ValueError(f"项目 {p.name} 没有密钥「{key}」")
+    sec.description = description
+    save_projects(projects)
+    return sec
+
+
+def remove_secret(project: str, key: str) -> Secret:
+    """移除项目里的密钥声明（密码由 CLI 层同步删除）。"""
+    projects = load_projects()
+    p = _require_project(projects, project)
+    sec = p.secrets.pop(key, None)
+    if sec is None:
+        raise ValueError(f"项目 {p.name} 没有密钥「{key}」")
+    save_projects(projects)
+    return sec
+
+
+def add_database(project: str, db: Database) -> Project:
+    """给项目添加一条数据库备忘，名字在项目内唯一。"""
+    return _add_named(project, "databases", db)
+
+
+def update_database(project: str, name: str, **fields) -> Database:
+    """更新数据库备忘的字段（只改传入的字段）。"""
+    return _update_named(project, "databases", name, fields)
+
+
+def remove_database(project: str, name: str) -> Database:
+    """移出数据库备忘，返回被移除的条目（密码由 CLI 层同步删除）。"""
+    return _remove_named(project, "databases", name)
 
 
 def add_open(project: str, target: OpenTarget) -> Project:

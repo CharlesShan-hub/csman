@@ -7,23 +7,38 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import threading
+import tkinter as tk
 import webbrowser
 from collections import Counter
-from tkinter import messagebox
+from pathlib import Path
 
 import customtkinter as ctk
 
 from .. import __version__
-from ..backend import cs_run as _cs, load_connections_json, load_editors_json, load_projects_json
+from ..assets import build_ico, resolve_logo
+from ..backend import (
+    cs_run as _cs,
+    load_config_json,
+    load_connections_json,
+    load_editors_json,
+    load_health_json,
+    load_projects_json,
+)
+from ..winenv import hide_own_console
 from .dialogs import (
     ConnectionPickerDialog,
+    DatabaseDialog,
+    HealthDialog,
     OpenDialog,
     ProjectDialog,
+    SecretDialog,
     SettingsDialog,
     SiteDialog,
     _ghost_button,
 )
+from .message import ask_yes_no, show_info
 from .theme import (
     ACCENT,
     ACCENT_HOVER,
@@ -67,6 +82,9 @@ class CsmanApp(ctk.CTk):
         self._build_sidebar()
         self._build_detail()
 
+        self._logo_ico: str | None = None
+        self.apply_logo()
+
         self.reload_projects()
 
     # ---------- 通用 ----------
@@ -88,6 +106,66 @@ class CsmanApp(ctk.CTk):
     def _open_github(self) -> None:
         webbrowser.open(GITHUB_URL)
         self._set_status("已在浏览器打开 GitHub 仓库")
+
+    def apply_logo(self, name: str | None = None) -> None:
+        """应用窗口图标。
+
+        必须走 iconbitmap（原生 .ico）：CustomTkinter 会在窗口创建 200ms 后
+        用自带蓝色图标覆盖标题栏，只有调用过 iconbitmap 才会跳过这次覆盖。
+        """
+        try:
+            if name is None:
+                name = str(load_config_json().get("logo") or "")
+            path = resolve_logo(name)
+            if path is None:
+                return
+            ico = Path(tempfile.gettempdir()) / "csman-logo.ico"
+            build_ico(ico, path.stem)
+            self._logo_ico = str(ico)
+            self.iconbitmap(self._logo_ico)  # 当前窗口，并阻止 CustomTkinter 覆盖
+            self.iconbitmap(default=self._logo_ico)  # 之后新开的窗口
+            for child in self.winfo_children():  # 已打开的弹窗也立即换掉
+                if isinstance(child, tk.Toplevel):
+                    try:
+                        child.iconbitmap(self._logo_ico)
+                    except Exception:
+                        pass
+        except Exception:
+            pass  # 图标只是装饰，失败不影响使用
+
+    # ---------- 体检 ----------
+
+    def check_health(self) -> None:
+        self._set_status("体检中…")
+
+        def worker():
+            try:
+                result, err = load_health_json(), None
+            except Exception as e:
+                result, err = None, e
+            self.after(0, lambda: self._show_health(result, err))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_health(self, result, err) -> None:
+        if err is not None:
+            self._set_status(f"体检失败：{err}", error=True)
+            return
+        self._set_status(
+            f"体检完成：{result['errors']} 个错误，{result['warnings']} 个提示"
+        )
+        if not result["items"]:
+            show_info(
+                self,
+                f"检查了 {result['projects']} 个项目，没有发现失效项。",
+                title="csman 体检",
+            )
+            return
+        HealthDialog(self, result, on_locate=self._locate_project)
+
+    def _locate_project(self, name: str) -> None:
+        self.select_project(name)
+        self._set_status(f"已定位项目：{name}")
 
     # ---------- 状态栏 ----------
 
@@ -124,6 +202,11 @@ class CsmanApp(ctk.CTk):
             top, width=30, height=28, text="⟳", fg_color="transparent", border_width=1,
             border_color=BORDER, text_color=MUTED, hover_color=CARD_HOVER,
             command=self.reload_projects,
+        ).pack(side="right", padx=(0, 6))
+        ctk.CTkButton(
+            top, width=30, height=28, text="🩺", fg_color="transparent", border_width=1,
+            border_color=BORDER, text_color=MUTED, hover_color=CARD_HOVER,
+            command=self.check_health,
         ).pack(side="right", padx=(0, 6))
 
         ctk.CTkLabel(
@@ -420,10 +503,16 @@ class CsmanApp(ctk.CTk):
                 font=ctk.CTkFont(size=11, weight="bold"),
             ).pack(side="left", padx=(8, 0), pady=(4, 0))
         if p["description"]:
-            ctk.CTkLabel(
+            desc_label = ctk.CTkLabel(
                 inner, text=p["description"], text_color=MUTED,
-                font=ctk.CTkFont(size=12), anchor="w",
-            ).pack(fill="x", pady=(6, 0))
+                font=ctk.CTkFont(size=12), anchor="w", justify="left",
+            )
+            desc_label.pack(fill="x", pady=(6, 0))
+            inner.bind(
+                "<Configure>",
+                lambda e, lb=desc_label: lb.configure(wraplength=max(240, e.width - 40)),
+                add="+",
+            )
         ctk.CTkLabel(
             inner, text=p["path"], text_color=MUTED,
             font=ctk.CTkFont(size=11), anchor="w",
@@ -465,6 +554,33 @@ class CsmanApp(ctk.CTk):
         else:
             self._empty(body, "还没有连接 · 点右上角 ＋ 从全局连接选择")
 
+        # ---- 数据库 ----
+        dbs = p["databases"]
+        body = self._section(frame, "数据库", self.open_add_db_dialog, len(dbs))
+        if dbs:
+            for d in dbs:
+                self._render_db_row(body, d)
+        else:
+            self._empty(body, "还没有数据库备忘 · 点右上角 ＋ 记录地址 / 账号 / 密码")
+
+        # ---- 链接 ----
+        sites = p["sites"]
+        body = self._section(frame, "链接", self.open_add_site_dialog, len(sites))
+        if sites:
+            for s in sites:
+                self._render_site_row(body, s)
+        else:
+            self._empty(body, "还没有链接 · 点右上角 ＋ 添加网址 / 文档 / 仓库")
+
+        # ---- 密钥 ----
+        secrets_list = p["secrets"]
+        body = self._section(frame, "密钥", self.open_add_secret_dialog, len(secrets_list))
+        if secrets_list:
+            for key, s in secrets_list.items():
+                self._render_secret_row(body, key, s)
+        else:
+            self._empty(body, "还没有密钥 · 点右上角 ＋ 记录密码，一键复制")
+
         # ---- 打开方式 ----
         opens = p["opens"]
         body = self._section(frame, "打开方式", self.open_add_open_dialog, len(opens))
@@ -478,15 +594,6 @@ class CsmanApp(ctk.CTk):
                 self._render_open_row(body, t, default_var)
         else:
             self._empty(body, "还没配置 · 点右上角 ＋ 添加（编辑器 + 目录）")
-
-        # ---- 站点 ----
-        sites = p["sites"]
-        body = self._section(frame, "站点", self.open_add_site_dialog, len(sites))
-        if sites:
-            for s in sites:
-                self._render_site_row(body, s)
-        else:
-            self._empty(body, "还没有站点 · 点右上角 ＋ 添加")
 
     def _fill_scripts(self, body: ctk.CTkFrame, scripts: list[dict]) -> None:
         try:
@@ -562,6 +669,64 @@ class CsmanApp(ctk.CTk):
             font=ctk.CTkFont(size=12), anchor="w",
         ).pack(side="left", padx=(8, 0), fill="x", expand=True)
 
+    def _render_db_row(self, parent, d: dict) -> None:
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=3)
+
+        _ghost_button(row, "✕", lambda nn=d["name"]: self.remove_db(nn)).pack(side="right")
+        _ghost_button(row, "✎", lambda dd=d: self.edit_db(dd)).pack(side="right")
+        if d.get("has_password"):
+            ctk.CTkButton(
+                row, text="复制密码", width=80, height=28, corner_radius=8,
+                fg_color="transparent", border_width=1, border_color=BORDER,
+                text_color=MUTED, hover_color=CARD_HOVER,
+                font=ctk.CTkFont(size=12),
+                command=lambda nn=d["name"]: self.copy_db_password(nn),
+            ).pack(side="right", padx=(0, 6))
+        ctk.CTkButton(
+            row, text="复制地址", width=80, height=28, corner_radius=8,
+            fg_color="transparent", border_width=1, border_color=BORDER,
+            text_color=MUTED, hover_color=CARD_HOVER,
+            font=ctk.CTkFont(size=12),
+            command=lambda nn=d["name"]: self.copy_db_address(nn),
+        ).pack(side="right", padx=(0, 6))
+
+        ctk.CTkLabel(
+            row, text=d["name"], text_color=TEXT,
+            font=ctk.CTkFont(size=13), anchor="w",
+        ).pack(side="left")
+        parts = [x for x in (d["kind"], d["address"], d["username"], d["note"]) if x]
+        ctk.CTkLabel(
+            row, text="  ·  ".join(parts), text_color=MUTED,
+            font=ctk.CTkFont(size=12), anchor="w",
+        ).pack(side="left", padx=(8, 0), fill="x", expand=True)
+
+    def _render_secret_row(self, parent, key: str, s: dict) -> None:
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=3)
+
+        _ghost_button(row, "✕", lambda kk=key: self.remove_secret(kk)).pack(side="right")
+        _ghost_button(row, "✎", lambda kk=key, ss=s: self.edit_secret(kk, ss)).pack(side="right")
+        if s.get("has_value"):
+            ctk.CTkButton(
+                row, text="复制密码", width=80, height=28, corner_radius=8,
+                fg_color="transparent", border_width=1, border_color=BORDER,
+                text_color=MUTED, hover_color=CARD_HOVER,
+                font=ctk.CTkFont(size=12),
+                command=lambda kk=key: self.copy_secret(kk),
+            ).pack(side="right", padx=(0, 6))
+
+        ctk.CTkLabel(
+            row, text=key, text_color=TEXT,
+            font=ctk.CTkFont(size=13), anchor="w",
+        ).pack(side="left")
+        status = "已设置" if s.get("has_value") else "未设置"
+        info = f"{s['description']}  ·  {status}" if s["description"] else status
+        ctk.CTkLabel(
+            row, text=info, text_color=MUTED,
+            font=ctk.CTkFont(size=12), anchor="w",
+        ).pack(side="left", padx=(8, 0), fill="x", expand=True)
+
     def _render_open_row(self, parent, t: dict, default_var: ctk.StringVar) -> None:
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", pady=3)
@@ -597,16 +762,20 @@ class CsmanApp(ctk.CTk):
 
     # ---------- 动作（全部走 csman 命令） ----------
 
-    def _do_action(self, *args: str, ok_msg: str, reload_on_success: bool = False, on_done=None) -> None:
+    def _do_action(
+        self, *args: str, ok_msg: str, reload_on_success: bool = False,
+        on_done=None, env: dict[str, str] | None = None,
+    ) -> None:
         """后台线程执行一条 csman 动作命令，期间界面保持响应。
 
+        env 用于传口令等敏感参数，避免出现在命令行里。
         完成后回主线程：状态栏显示结果，on_done(ok, msg) 可选回调，
         成功后可选自动刷新面板。
         """
 
         def worker():
             try:
-                r = _cs(*args)
+                r = _cs(*args, env=env)
                 ok = r.returncode == 0
                 msg = ok_msg if ok else ((r.stderr or r.stdout).strip() or "命令执行失败")
             except FileNotFoundError as e:
@@ -624,8 +793,8 @@ class CsmanApp(ctk.CTk):
             self.reload_projects()
 
     def _confirm_remove(self, prompt: str, *args: str, ok_msg: str) -> None:
-        """确认后执行移出类命令并刷新（移出连接 / 站点 / 打开方式 / 项目共用）。"""
-        if not messagebox.askyesno("csman", prompt):
+        """确认后执行移出类命令并刷新（移出连接 / 链接 / 密钥 / 打开方式 / 项目共用）。"""
+        if not ask_yes_no(self, prompt, danger=True):
             return
         self._do_action(*args, ok_msg=ok_msg, reload_on_success=True)
 
@@ -692,7 +861,7 @@ class CsmanApp(ctk.CTk):
 
         ConnectionPickerDialog(self, options, pick)
 
-    # ---------- 站点（全部走 csman 命令） ----------
+    # ---------- 链接（全部走 csman 命令） ----------
 
     def open_site(self, name: str) -> None:
         if self.selected_name is None:
@@ -703,9 +872,9 @@ class CsmanApp(ctk.CTk):
         if self.selected_name is None:
             return
         self._confirm_remove(
-            f"确定移出站点「{name}」？",
+            f"确定移出链接「{name}」？",
             "site-remove", self.selected_name, name, "-y",
-            ok_msg=f"已移出站点：{name}",
+            ok_msg=f"已移出链接：{name}",
         )
 
     def open_add_site_dialog(self) -> None:
@@ -715,25 +884,147 @@ class CsmanApp(ctk.CTk):
         def submit(name: str, url: str, desc: str) -> None:
             self._do_action(
                 "site-add", self.selected_name, name, url, "--desc", desc,
-                ok_msg=f"已添加站点：{name}", reload_on_success=True,
+                ok_msg=f"已添加链接：{name}", reload_on_success=True,
             )
 
-        SiteDialog(self, f"添加站点 · {self.selected_name}", submit)
+        SiteDialog(self, f"添加链接 · {self.selected_name}", submit)
 
     def edit_site(self, s: dict) -> None:
         if self.selected_name is None:
             return
 
         def submit(name: str, url: str, desc: str) -> None:
-            # 站点名不可改（name 置灰），只传 --url / --desc（空串=清除描述）
+            # 链接名不可改（name 置灰），只传 --url / --desc（空串=清除描述）
             self._do_action(
                 "site-edit", self.selected_name, name, "--url", url, "--desc", desc,
-                ok_msg=f"已更新站点：{name}", reload_on_success=True,
+                ok_msg=f"已更新链接：{name}", reload_on_success=True,
             )
 
         SiteDialog(
-            self, f"修改站点 · {s['name']}", submit,
+            self, f"修改链接 · {s['name']}", submit,
             name=s["name"], url=s["url"], desc=s["description"],
+        )
+
+    # ---------- 数据库备忘（全部走 csman 命令） ----------
+
+    def copy_db_address(self, name: str) -> None:
+        if self.selected_name is None:
+            return
+        self._do_action(
+            "db-copy-address", self.selected_name, name,
+            ok_msg=f"数据库地址已复制（{name}）",
+        )
+
+    def copy_db_password(self, name: str) -> None:
+        if self.selected_name is None:
+            return
+        self._do_action(
+            "db-copy-password", self.selected_name, name,
+            ok_msg=f"数据库密码已复制（{name}）",
+        )
+
+    def remove_db(self, name: str) -> None:
+        if self.selected_name is None:
+            return
+        self._confirm_remove(
+            f"确定移出数据库备忘「{name}」？\n密码也会一起删除",
+            "db-remove", self.selected_name, name, "-y",
+            ok_msg=f"已移出数据库备忘：{name}",
+        )
+
+    def open_add_db_dialog(self) -> None:
+        if self.selected_name is None:
+            return
+
+        def submit(name, kind, host, port, database, username, note, password, _clear):
+            args = [
+                "db-add", self.selected_name, name,
+                "--kind", kind, "--host", host, "--database", database,
+                "--user", username, "--note", note, "--password", password,
+            ]
+            if port:
+                args += ["--port", port]
+            self._do_action(
+                *args, ok_msg=f"已添加数据库备忘：{name}", reload_on_success=True,
+            )
+
+        DatabaseDialog(self, f"添加数据库备忘 · {self.selected_name}", submit)
+
+    def edit_db(self, d: dict) -> None:
+        if self.selected_name is None:
+            return
+
+        def submit(name, kind, host, port, database, username, note, password, clear):
+            # 名字不可改；port 传 0 = 清除；密码留空 = 不修改
+            args = [
+                "db-edit", self.selected_name, name,
+                "--kind", kind, "--host", host, "--port", port or "0",
+                "--database", database, "--user", username, "--note", note,
+            ]
+            if clear:
+                args += ["--password", ""]
+            elif password:
+                args += ["--password", password]
+            self._do_action(
+                *args, ok_msg=f"已更新数据库备忘：{name}", reload_on_success=True,
+            )
+
+        DatabaseDialog(
+            self, f"修改数据库备忘 · {d['name']}", submit,
+            name=d["name"], kind=d["kind"], host=d["host"],
+            port=str(d["port"] or ""), database=d["database"],
+            username=d["username"], note=d["note"],
+        )
+
+    # ---------- 密钥（全部走 csman 命令） ----------
+
+    def copy_secret(self, key: str) -> None:
+        if self.selected_name is None:
+            return
+        self._do_action(
+            "secret", "copy", self.selected_name, key,
+            ok_msg=f"密码已复制（{key}）",
+        )
+
+    def remove_secret(self, key: str) -> None:
+        if self.selected_name is None:
+            return
+        self._confirm_remove(
+            f"确定移除密钥「{key}」？\n密码也会一起删除",
+            "secret", "remove", self.selected_name, key, "-y",
+            ok_msg=f"已移除密钥：{key}",
+        )
+
+    def open_add_secret_dialog(self) -> None:
+        if self.selected_name is None:
+            return
+
+        def submit(key, desc, value, _clear):
+            self._do_action(
+                "secret", "add", self.selected_name, key,
+                "--desc", desc, "--value", value,
+                ok_msg=f"已添加密钥：{key}", reload_on_success=True,
+            )
+
+        SecretDialog(self, f"添加密钥 · {self.selected_name}", submit)
+
+    def edit_secret(self, key: str, s: dict) -> None:
+        if self.selected_name is None:
+            return
+
+        def submit(k, desc, value, clear):
+            args = ["secret", "edit", self.selected_name, key, "--desc", desc]
+            if clear:
+                args.append("--clear")
+            elif value:
+                args += ["--value", value]
+            self._do_action(
+                *args, ok_msg=f"已更新密钥：{key}", reload_on_success=True,
+            )
+
+        SecretDialog(
+            self, f"修改密钥 · {key}", submit,
+            key=key, desc=s["description"],
         )
 
     # ---------- 打开方式（全部走 csman 命令） ----------
@@ -816,14 +1107,22 @@ class CsmanApp(ctk.CTk):
         try:
             conns = load_connections_json()
             eds = load_editors_json()
+            cfg = load_config_json()
         except Exception as e:
             self._set_status(f"读取设置数据失败：{e}", error=True)
             return
 
-        def run_action(*args: str, ok_msg: str = "设置已更新", on_done=None) -> None:
-            self._do_action(*args, ok_msg=ok_msg, on_done=on_done)
+        def run_action(
+            *args: str, ok_msg: str = "设置已更新", on_done=None,
+            env: dict[str, str] | None = None,
+        ) -> None:
+            self._do_action(*args, ok_msg=ok_msg, on_done=on_done, env=env)
 
-        SettingsDialog(self, connections_list=conns, editors_list=eds, run_action=run_action)
+        SettingsDialog(
+            self, connections_list=conns, editors_list=eds,
+            run_action=run_action, config=cfg,
+            logo=str(cfg.get("logo") or ""), on_logo_change=self.apply_logo,
+        )
 
     # ---------- 项目管理（增删改） ----------
 
@@ -876,4 +1175,5 @@ class CsmanApp(ctk.CTk):
 
 
 def launch() -> None:
+    hide_own_console()  # 双击 exe 时不留下黑色控制台窗口
     CsmanApp().mainloop()

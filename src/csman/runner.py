@@ -13,6 +13,22 @@ from .config import CONFIG_DIR
 
 ASKPASS_BAT = CONFIG_DIR / "askpass.bat"
 
+# 支持的终端：wt（Windows Terminal + cmd）、PowerShell、经典 cmd
+TERMINALS = {
+    "wt": "Windows Terminal",
+    "powershell": "PowerShell",
+    "cmd": "命令提示符",
+}
+
+
+def terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
+    """按终端类型拼出启动参数；Windows Terminal 不存在时回退经典 cmd。"""
+    if terminal == "wt" and shutil.which("wt"):
+        return ["wt", "-d", str(cwd), "cmd", "/k", command]
+    if terminal == "powershell":
+        return ["powershell", "-NoExit", "-Command", command]
+    return ["cmd", "/k", command]
+
 
 def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: dict | None = None) -> None:
     """在新终端窗口执行 command（不阻塞、不捕获输出）。
@@ -20,16 +36,17 @@ def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: di
     extra_env 会合并进子进程环境并一路继承到终端里的命令（SSH 自动输密码用）。
     """
     env = {**os.environ, **extra_env} if extra_env else None
-    if terminal == "wt" and shutil.which("wt"):
-        subprocess.Popen(["wt", "-d", str(cwd), "cmd", "/k", command], env=env)
-    else:
-        # 回退：经典控制台窗口，命令结束后保持窗口
-        subprocess.Popen(
-            ["cmd", "/k", command],
-            cwd=str(cwd),
-            env=env,
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
-        )
+    argv = terminal_argv(terminal, cwd, command)
+    if argv[0] == "wt":
+        subprocess.Popen(argv, env=env)
+        return
+    # 经典窗口需要自己的工作目录，并保持命令结束后窗口不关
+    subprocess.Popen(
+        argv,
+        cwd=str(cwd),
+        env=env,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+    )
 
 
 def _ssh_supports_askpass() -> bool:

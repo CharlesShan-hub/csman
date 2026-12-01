@@ -17,6 +17,11 @@ def _service(project: str) -> str:
     return f"{SERVICE_PREFIX}/{project}"
 
 
+def db_key(name: str) -> str:
+    """数据库备忘的密码键名：db:<名字>（与项目普通密钥共用同一凭据服务）。"""
+    return f"db:{name}"
+
+
 def _keyring():
     import keyring
     import keyring.errors
@@ -91,10 +96,15 @@ def copy_secret(project: str, key: str) -> bool:
     value = get_secret(project, key)
     if value is None:
         return False
+    copy_text(value)
+    return True
+
+
+def copy_text(value: str) -> None:
+    """把任意文本复制到剪贴板（GUI / CLI 共用，pyperclip 懒导入）。"""
     import pyperclip
 
     pyperclip.copy(value)
-    return True
 
 
 def check_secrets(project: str, keys: list[str]) -> dict[str, bool]:

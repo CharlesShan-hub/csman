@@ -1,6 +1,6 @@
 # csman - 项目资源管理器
 
-一个 Windows 下的项目管理工具：把多个工程项目的一键启动脚本、SSH 连接、密码、站点、编辑器打开方式集中管理起来。连接全局注册一份，项目按名字引用，公共项目不用重复配置。
+一个 Windows 下的项目管理工具：把多个工程项目的一键启动脚本、SSH 连接、密码、数据库备忘、常用链接、编辑器打开方式集中管理起来。连接全局注册一份，项目按名字引用，公共项目不用重复配置。
 
 仓库地址：https://github.com/CharlesShan-hub/csman
 
@@ -15,6 +15,8 @@
 cd d:\project\csman
 pip install -e .[dev]
 ```
+
+便携版（exe）：把 `dist\csman` 解压到固定目录，双击 `csman.exe` 直接打开 GUI；在 ⚙ 设置 →「命令行」点「加入 PATH」，新开终端就能用 `csman xxx`。
 
 ## 快速上手
 
@@ -34,12 +36,18 @@ csman connection-add 小院 sysuser 10.15.50.133:5022
 csman project-connection-add 合环 小院
 csman ssh 合环 --conn 小院
 
-# 浏览器打开站点
+# 浏览器打开链接（内网系统 / Git 仓库 / 文档 / Jira）
 csman site-add 合环 后台 http://192.168.1.5:8080
 csman site 合环 后台
 
-# 密码簿（任意键值，复制到剪贴板）
-csman secret set 合环 数据库密码
+# 数据库备忘（只记录，不连库）
+csman db-add 合环 主库 --kind MySQL --host 10.15.50.133 --port 3306 --database hehuan --user root
+csman db-list 合环
+csman db-copy-address 合环 主库
+csman db-copy-password 合环 主库
+
+# 密码簿（先声明键名，再存值；值存凭据管理器）
+csman secret add 合环 数据库密码 --desc 生产库
 csman secret copy 合环 数据库密码
 
 # 编辑器打开项目
@@ -64,6 +72,35 @@ csman project-connection-remove 合环 蓟州3688            # 取消引用（�
 
 - 仍被项目引用的全局连接默认不允许删除；确认要删请加 `--force`，会同时从所有项目摘除引用。
 - 连接密码统一存凭据管理器的 `csman/_connections` 服务下，所有引用项目共用一份。
+
+## 数据库备忘
+
+不是数据库客户端，也不建连接：只是把「这个项目用了什么库、地址、账号、密码」记下来，方便以后查和复制。适合交给 Navicat 管理连接、而 csman 只做项目上下文备忘的用法。
+
+```bash
+csman db-add 合环 主库 --kind MySQL --host 10.15.50.133 --port 3306 --database hehuan --user root --note 生产只读
+csman db-list 合环                                    # 表格：名字 / 类型 / 地址 / 用户 / 密码 / 备注
+csman db-edit 合环 主库 --port 3307                    # 不带选项时显示当前配置；--port 0 清除端口
+csman db-copy-address 合环 主库                       # 复制 host:port/库名
+csman db-copy-password 合环 主库                      # 复制密码
+csman db-remove 合环 主库                             # 移出备忘（密码一起删）
+```
+
+- 备忘名在项目内唯一，字段都可以留空（比如 SQLite 只填库名）
+- 密码不落盘，存凭据管理器 `csman/<项目>` 的 `db:<名字>` 键下，项目改名时一起迁移
+- GUI 里在「数据库」卡片直接添加、编辑、复制地址和密码
+
+## 密钥（密码簿）
+
+项目里先声明键名，值存 Windows 凭据管理器；GUI 详情页的「密钥」卡片可以直接添加、看备注、复制和移除，不用回命令行。
+
+```bash
+csman secret add 合环 数据库密码 --desc 生产库      # 声明键名并输入密码
+csman secret edit 合环 数据库密码 --desc 只读账号    # 改备注；--value 改密码，--clear 清密码
+csman secret list 合环                              # 键名 / 备注 / 是否已设置
+csman secret copy 合环 数据库密码                   # 复制密码
+csman secret remove 合环 数据库密码                 # 移除声明并删除密码
+```
 
 ## 打开方式与默认编辑器
 
@@ -97,10 +134,43 @@ csman editor-remove TraeCN
 
 ```bash
 csman config editor <名字或路径>   # 全局默认编辑器
+csman config logo <图标名>         # 窗口图标，不带参数可看全部可选
 csman config show [--json]
 ```
 
-GUI 里点侧栏顶部 ⚙ 打开设置面板：全局连接管理（＋ / ✎ / ✕，支持搜索，连接名和字段都可改，修改同步到所有引用项目，编辑时可勾选清除已存密码）、编辑器管理（勾选＝全局默认）。
+GUI 里点侧栏顶部 ⚙ 打开设置面板：全局连接管理（＋ / ✎ / ✕，支持搜索，连接名和字段都可改，修改同步到所有引用项目，编辑时可勾选清除已存密码）、编辑器管理（勾选＝全局默认）、图标（内置 20 个，点一下立即切换）、命令行（新终端类型 wt / PowerShell / cmd，一键加入 / 移除用户 PATH）、备份与恢复。
+
+图标素材来自 iconfont 的[猫猫合集](https://www.iconfont.cn/collections/detail?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057)，设置面板里也放了入口，觉得好看可以去原帖支持作者。
+
+## 备份与恢复
+
+导出的 `.csmanbak` 是一个整体加密的文件（AES-256-GCM + PBKDF2-SHA256），里面包含全部配置 yaml 和已登记的密码：项目密钥、数据库密码、全局连接密码。文件头有一个**明文**口令提示字段，方便日后回忆口令，但口令本身不会保存；口令忘了就解不开。
+
+```bash
+csman backup                            # 导出到当前目录，提示输入两遍口令
+csman backup -o D:\备份\csman.csmanbak --hint "常用那个"   # 指定路径与口令提示
+csman backup-info csman.csmanbak        # 只看时间 / 版本 / 提示，不需要口令
+csman restore csman.csmanbak            # 恢复（覆盖前自动留底）
+```
+
+- GUI：⚙ 设置面板底部「导出加密备份 / 从备份恢复」，文件选择、口令、提示都在弹窗里完成
+- 恢复会先把当前 yaml 复制到 `~/.csman/restore-bak-时间戳/`，再覆盖；密码写回 Windows 凭据管理器
+- 只导出“已登记”的密码（项目密钥、数据库、连接）；直接用 `secret set` 设置但未在项目里声明的键不在备份范围内
+- 口令通过环境变量 `CSMAN_BACKUP_PASSWORD` 传给子进程（GUI 用这条），避免出现在命令行参数里
+
+## 项目体检
+
+检查注册表里“点了还能不能用”：项目目录、打开方式目录、打开方式编辑器、编辑器 exe、全局默认编辑器、数据库备忘是否缺地址。只查本地路径，不发网络请求。
+
+```bash
+csman doctor               # 全部项目
+csman doctor 合环          # 单个项目
+csman doctor --json        # 供 GUI / 脚本消费；有错误时退出码为 1
+```
+
+- GUI：侧栏顶部 🩺 一键体检，结果列表可「定位」到对应项目，也可复制清单
+- 脚本列表本来就是每次读取 justfile 现解析、现填充，这里只检查 justfile 是否存在
+- 判断编辑器是否可用时，与 `runner.resolve_editor` 一致：注册表 → PATH → 直接路径 → 常见安装位置
 
 ## 图形界面
 
@@ -108,12 +178,15 @@ GUI 里点侧栏顶部 ⚙ 打开设置面板：全局连接管理（＋ / ✎ /
 csman gui        # 直接打开；裸 csman 也会直接打开它
 ```
 
-- 左侧：搜索 + 按分组的项目列表，＋ 添加项目，⚙ 设置，⟳ 刷新；底部 GitHub 链接
+- 左侧：搜索 + 按分组的项目列表，＋ 添加项目，🩺 体检，⚙ 设置，⟳ 刷新；底部 GitHub 链接
 - 右侧详情（卡片式）：
   - 顶部项目卡：分组、路径、编辑器打开 / 打开目录 / 修改信息 / 移出项目
   - 脚本：三列网格，新窗口运行；没有脚本时显示提示
   - 连接：＋ 从已保存的全局连接里选，行内连接、复制密码、✕ 移出项目（全局连接在 ⚙ 里改）
-  - 站点 / 打开方式：节标题旁 ＋ 添加，行内打开、✎ 编辑、✕ 移出
+  - 数据库：备忘列表（类型 / 地址 / 用户 / 备注），行内复制地址、复制密码、✎ 编辑、✕ 移出；只记录不连库
+  - 链接：记录内网系统 / Git 仓库 / 文档 / Jira，行内打开、✎ 编辑、✕ 移出
+  - 密钥：项目密码键值，行内复制密码、✎ 改备注、✕ 移除；＋ 添加时可直接录入密码
+  - 打开方式：节标题旁 ＋ 添加，行内打开、✎ 编辑、✕ 移出
   - 打开方式行首勾选框 = 项目默认
 - 所有子进程调用都在后台线程执行；详情面板按项目缓存，切换已看过的项目不再重建
 - 搜索有 150ms 防抖；脚本网格在当前帧画完后异步填充，避免首次打开卡顿
@@ -125,19 +198,22 @@ pip install pyinstaller
 just package                    # 等价于 build.ps1，产出 dist\csman\csman.exe（onedir）
 ```
 
-- 双击 `csman.exe` = 裸 csman，直接打开 GUI
+- 双击 `csman.exe` = 裸 csman，直接打开 GUI（双击产生的控制台窗口会自动隐藏；从终端启动则保留）
 - 打包版自带完整 CLI / GUI；数据仍在 `~/.csman/` 与 Windows 凭据管理器
+- `assets/logos` 下的全部图标会一并打包，exe 自身图标自动用**当前设置里选中的那个**（`build.ps1` 现读配置生成），不用手动换 ico
+- 运行中在设置里切换图标，主窗口和已打开的弹窗会立即换；资源管理器里 exe 的文件图标要重新打包才会变（Windows 不允许改正在运行的程序文件）
 
 ## 数据存储
 
 | 文件 | 内容 |
 |---|---|
-| `~/.csman/projects.yaml` | 项目注册表（脚本、连接引用、打开方式、站点等） |
+| `~/.csman/projects.yaml` | 项目注册表（脚本、连接引用、打开方式、链接、数据库备忘、密钥声明等） |
 | `~/.csman/connections.yaml` | 全局连接注册表（host / port / 用户） |
 | `~/.csman/editors.yaml` | 编辑器注册表 |
-| `~/.csman/config.yaml` | 全局配置（editor、terminal、groups、theme 等） |
+| `~/.csman/config.yaml` | 全局配置（editor、terminal、logo、groups、theme 等） |
 | `~/.csman/askpass.bat` | SSH 自动输密码辅助脚本 |
-| Windows 凭据管理器 | 所有密码（keyring；项目密码 `csman/<项目>`，连接密码 `csman/_connections`） |
+| `~/.csman/restore-bak-*/` | 恢复备份前自动留底的旧配置 |
+| Windows 凭据管理器 | 所有密码（keyring；项目密码 `csman/<项目>`，数据库密码键 `db:<名字>`，连接密码 `csman/_connections`） |
 
 注册表写入采用临时文件 + 原子替换，进程中断不会留下半截 yaml。
 
@@ -147,34 +223,49 @@ yaml 惯例：简单字段存纯字符串（如打开方式只配目录时），
 
 ```
 src/csman/
-├── cli.py        命令行入口（typer），全部子命令 + --json 输出
-├── models.py     数据模型（Project / Script / Connection / OpenTarget / Site / Editor）+ 共用序列化/排序
+├── cli/          命令行包（typer）
+│   ├── __init__.py  入口：组装命令、回调、help / gui
+│   ├── base.py      共享上下文：app、console、通用助手
+│   ├── project.py / connection.py / site.py / database.py
+│   └── open.py / editor.py / secret.py / config.py / backup.py / health.py
+├── models.py     数据模型（Project / Script / Connection / OpenTarget / Site / Database / Editor）+ 共用序列化/排序
 ├── backend.py    GUI 共享接口：读直读 yaml、写走 csman 子进程
 ├── registry.py   项目注册表读写（projects.yaml），连接引用解析
 ├── connections.py 全局连接注册表（connections.yaml）
 ├── storage.py    注册表原子写入
+├── winenv.py     Windows 用户 PATH 增删、双击时隐藏控制台
+├── assets.py     GUI 图标定位、列表与回退（源码 / 打包两种路径）
+├── backup.py     加密备份与恢复（.csmanbak）
+├── health.py     项目体检（目录 / 编辑器 / 打开方式是否失效）
 ├── editors.py    编辑器注册表（editors.yaml）
 ├── config.py     全局配置（config.yaml）
 ├── discovery.py  justfile 发现与解析
 ├── runner.py     新终端窗口执行命令 / 打开编辑器 / 浏览器 / SSH
 ├── secrets.py    密码存取（keyring 懒导入；has_value 走 ctypes 直查凭据管理器）
 └── gui/
+    ├── app.py      主窗口布局与动作
     ├── dialogs.py  FormDialog 通用表单基类 + 各业务弹窗 + 设置面板
-    └── app.py      主窗口布局与动作
+    ├── message.py  深色提示 / 确认弹窗（替代系统 messagebox）
+    └── theme.py    统一色板与仓库地址
 ```
 
 ## 开发与测试
 
 ```bash
-python -m pytest tests/ -q    # 12 个测试，覆盖注册表/全局连接/解析/编辑器/打开方式/站点/SSH askpass
+python -m pytest tests/ -q    # 测试覆盖注册表/全局连接/数据库备忘/密钥/加密备份/体检/解析/编辑器/打开方式/链接/SSH askpass
 ```
 
 GUI 依赖已注册的 csman 命令，开发时先 `pip install -e .[dev]`。
 
 ## 当前进度
 
-- [x] **M1 数据层 + CLI**：项目注册/重命名/编辑/移出、脚本运行、SSH 连接与密码、站点、密钥簿
-- [x] **M2 GUI 主界面**：项目列表/详情、脚本一键运行、连接/站点管理、状态栏
+- [x] **M1 数据层 + CLI**：项目注册/重命名/编辑/移出、脚本运行、SSH 连接与密码、链接、密钥簿
+- [x] **M2 GUI 主界面**：项目列表/详情、脚本一键运行、连接/链接管理、状态栏
 - [x] **M3 GUI 增强**：打开方式（多编辑器多目录）、编辑器增删改查、设置面板、勾选式默认（全局默认编辑器 + 项目默认打开方式）、节标题 ＋ 按钮、脚本一行三个、界面异步化提速
 - [x] **M5 打包**：PyInstaller onedir exe（build.ps1），含完整 CLI / GUI
 - [x] **M6 全局连接**：连接全局注册、项目按名字引用、密码集中存储、删除引用保护
+- [x] **M7 数据库备忘**：项目内记录库类型 / 地址 / 账号 / 密码 / 备注，一键复制地址与密码（不连库）
+- [x] **M8 项目速查补全**：GUI 密钥卡片、项目备注支持多行、站点放宽为链接（Git 仓库 / 文档 / Jira 等）
+- [x] **M9 加密备份**：`.csmanbak` 口令加密（含密码 + 明文口令提示），GUI 设置面板一键导出 / 恢复
+- [x] **M10 项目体检**：目录 / justfile / 打开方式 / 编辑器失效检查，`doctor` 命令 + GUI 🩺 结果面板
+- [x] **M11 安装与终端**：双击 exe 直接 GUI（自动隐藏控制台）、设置面板一键加入 / 移除用户 PATH、新终端可选 Windows Terminal / PowerShell / cmd

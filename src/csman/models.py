@@ -75,11 +75,49 @@ class Editor:
 
 @dataclass
 class Site:
-    """一个项目相关的网址（csman site 在浏览器打开）。"""
+    """一个项目相关的链接（网页、Git 仓库、文档等，csman site 在浏览器打开）。"""
 
     name: str
     url: str
     description: str = ""
+
+
+@dataclass
+class Database:
+    """一条数据库备忘（不连库，只记录地址 / 账号 / 备注）。
+
+    密码不落盘，存凭据管理器 csman/<项目> 的 db:<名字> 下。
+    """
+
+    name: str
+    kind: str = ""
+    host: str = ""
+    port: Optional[int] = None
+    database: str = ""  # 库名
+    username: str = ""
+    note: str = ""
+
+    def address(self) -> str:
+        """host:port/库名，用于展示和复制。"""
+        text = self.host
+        if self.port:
+            text = f"{text}:{self.port}"
+        if self.database:
+            text = f"{text}/{self.database}"
+        return text
+
+    def to_json_dict(self, has_password: bool = False) -> dict:
+        return {
+            "name": self.name,
+            "kind": self.kind,
+            "host": self.host,
+            "port": self.port,
+            "database": self.database,
+            "username": self.username,
+            "note": self.note,
+            "address": self.address(),
+            "has_password": has_password,
+        }
 
 
 @dataclass
@@ -109,6 +147,7 @@ class Project:
     opens: dict[str, OpenTarget] = field(default_factory=dict)
     default_open: str = ""  # 项目默认打开方式的名字；空 = 按回退规则选
     sites: dict[str, Site] = field(default_factory=dict)
+    databases: dict[str, Database] = field(default_factory=dict)
     secrets: dict[str, Secret] = field(default_factory=dict)
     has_project_yaml: bool = False
     has_justfile: bool = False
@@ -149,6 +188,10 @@ class Project:
             "sites": [
                 {"name": s.name, "url": s.url, "description": s.description}
                 for s in self.sites.values()
+            ],
+            "databases": [
+                d.to_json_dict(secrets.cred_exists(self.name, secrets.db_key(d.name)))
+                for d in self.databases.values()
             ],
             "secrets": {
                 k: {

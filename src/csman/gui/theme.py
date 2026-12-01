@@ -1,6 +1,11 @@
 """GUI 统一视觉：深色色板、尺寸与外部链接。"""
 
 GITHUB_URL = "https://github.com/CharlesShan-hub/csman"
+# GUI 图标素材来源（iconfont 猫猫合集）
+ICON_URL = (
+    "https://www.iconfont.cn/collections/detail"
+    "?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057"
+)
 
 # 背景与容器
 BG = "#0f1115"
@@ -20,6 +25,7 @@ SELECTED = "#22304a"
 DANGER = "#e06c75"
 DANGER_HOVER = "#f07f88"
 DANGER_SOFT = "#3a2024"
+WARN = "#e5c07b"
 
 SIDEBAR_WIDTH = 300
 CARD_RADIUS = 12

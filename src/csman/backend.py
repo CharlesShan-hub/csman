@@ -7,6 +7,7 @@ remove）必须走 CLI，保证校验、凭据管理器等副作用与命令行�
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -27,14 +28,20 @@ def _csman_exe() -> str:
     raise FileNotFoundError("找不到 csman 命令（请先 pip install -e . 或检查 PATH）")
 
 
-def cs_run(*args: str) -> subprocess.CompletedProcess:
-    """调用一次 csman 子命令（写动作专用）。"""
+def csman_exe() -> str:
+    """当前 csman 可执行文件路径（GUI 展示与加入 PATH 用）。"""
+    return _csman_exe()
+
+
+def cs_run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """调用一次 csman 子命令（写动作专用）。env 用于传口令等不便进命令行的参数。"""
     return subprocess.run(
         [_csman_exe(), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, **(env or {})},
     )
 
 
@@ -79,6 +86,16 @@ def load_config_json() -> dict:
         return dict(load_config())
     except Exception as e:
         raise _wrap(e, "config.yaml") from e
+
+
+def load_health_json(project: str | None = None) -> dict:
+    """体检结果（进程内只读检查，不走子进程）。"""
+    try:
+        from . import health
+
+        return health.check_all(project)
+    except Exception as e:
+        raise RuntimeError(f"体检失败：{e}") from e
 
 
 def load_editors_json() -> list[dict]:
