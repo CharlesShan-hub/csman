@@ -13,6 +13,7 @@
 
 - 右键菜单同时只保留一个：再次右键会先关掉上一个，点击别处（包括其它窗口）或按 Esc 也会关闭
 - 确认 / 提示弹窗按内容实际高度定尺寸，「移出项目」等短消息不再在底部拖着一大片空白
+- 通过 PowerShell 终端打开时不再继承 PowerShell 7 的模块路径：避免 Windows PowerShell 5.1 里 `Import-PowerShellDataFile` 不可用，导致个人配置（如 Terminal-Icons）报错
 
 ## [0.4.0] - 2026-12-03
 

@@ -87,12 +87,43 @@ def _linux_terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
 
 
 
+def _powershell_compatible_env(env: dict) -> dict:
+    """清理给 Windows PowerShell 5.1 的 PSModulePath。
+
+    PowerShell 7 会把 PowerShell\\Modules、scoop 的 pwsh\\...\\Modules 一起带进子进程，
+    5.1 先命中只兼容 Core 的 Microsoft.PowerShell.Utility 7.0，就找不到
+    Import-PowerShellDataFile 这类命令，个人配置里的模块（如 Terminal-Icons）随之报错。
+    """
+    value = env.get("PSModulePath") or ""
+    keep = []
+    for part in value.split(os.pathsep):
+        low = part.lower().replace("/", "\\").rstrip("\\")
+        if not low:
+            continue
+        if "windowspowershell" in low:
+            keep.append(part)  # 5.1 自己的模块目录
+            continue
+        if "\\pwsh\\" in low + "\\":
+            continue
+        if low.endswith("\\powershell\\modules") or "\\powershell\\7\\modules" in low:
+            continue
+        keep.append(part)
+    env = dict(env)
+    if keep:
+        env["PSModulePath"] = os.pathsep.join(keep)
+    else:
+        env.pop("PSModulePath", None)  # 全被清掉就让 5.1 用自己的默认值
+    return env
+
+
 def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: dict | None = None) -> None:
     """在新终端窗口执行 command（不阻塞、不捕获输出）。
 
     extra_env 会合并进子进程环境并一路继承到终端里的命令（SSH 自动输密码用）。
     """
-    env = {**os.environ, **extra_env} if extra_env else None
+    env = {**os.environ, **extra_env} if extra_env else os.environ
+    if IS_WINDOWS and terminal == "powershell":
+        env = _powershell_compatible_env(env)
     argv = terminal_argv(terminal, cwd, command)
     if IS_WINDOWS:
         if argv[0] == "wt":

@@ -44,6 +44,22 @@ def test_terminal_wt_falls_back_to_cmd(monkeypatch):
     assert runner.terminal_argv("wt", Path(r"C:\proj"), "just build")[0] == "cmd"
 
 
+def test_powershell_env_drops_core_module_paths():
+    raw = r"C:\Users\u\Documents\PowerShell\Modules;C:\Program Files\PowerShell\Modules;d:\scoop\apps\pwsh\current\Modules;D:\scoop\modules;C:\Users\u\Documents\WindowsPowerShell\Modules;C:\WINDOWS\system32\WindowsPowerShell\v1.0\Modules"
+    env = runner._powershell_compatible_env({"PSModulePath": raw})
+    assert env["PSModulePath"] == (
+        r"D:\scoop\modules;C:\Users\u\Documents\WindowsPowerShell\Modules;"
+        r"C:\WINDOWS\system32\WindowsPowerShell\v1.0\Modules"
+    )
+
+
+def test_powershell_env_removed_when_only_core_paths():
+    env = runner._powershell_compatible_env(
+        {"PSModulePath": r"C:\Program Files\PowerShell\Modules"}
+    )
+    assert "PSModulePath" not in env
+
+
 def test_config_terminal_command(tmp_path, monkeypatch):
     monkeypatch.setattr(config_mod, "CONFIG_FILE", tmp_path / "config.yaml")
     cli = CliRunner()
