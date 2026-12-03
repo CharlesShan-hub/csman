@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 import typer
@@ -76,19 +77,38 @@ def tunnel_start(
     if not cfg_path.is_file():
         console.print(f"[red]配置文件不存在：{cfg_path}[/red]")
         raise typer.Exit(1)
-    if shutil.which("frpc") is None:
-        console.print(
-            "[red]找不到 frpc 可执行文件[/red]，请先安装 frp 客户端并加入 PATH"
-        )
-        raise typer.Exit(1)
-    if '"' in str(cfg_path):
+
+    cfg = _config()
+    terminal = cfg.get("terminal", "wt")
+    if terminal == "wsl":
+        # WSL 里没有 Windows 路径，转成 /mnt/...；frpc 也要在 WSL 里找
+        cfg_text = runner._to_wsl_path(str(cfg_path))
+        if cfg_text is None:
+            console.print("[red]WSL 终端只支持盘符路径下的配置文件[/red]")
+            raise typer.Exit(1)
+        found = subprocess.run(
+            ["wsl", "bash", "-lc", "command -v frpc"],
+            capture_output=True, text=True,
+        ).returncode == 0
+        if not found:
+            console.print("[red]WSL 里找不到 frpc[/red]，请先在 WSL 中安装 frp 客户端")
+            raise typer.Exit(1)
+    else:
+        # 相对路径直接沿用：终端的工作目录就是项目目录
+        cfg_text = t.config if not Path(t.config).is_absolute() else str(cfg_path)
+        if shutil.which("frpc") is None:
+            console.print(
+                "[red]找不到 frpc 可执行文件[/red]，请先安装 frp 客户端并加入 PATH"
+            )
+            raise typer.Exit(1)
+
+    if '"' in cfg_text:
         console.print("[red]配置路径里包含双引号，无法拼进启动命令[/red]")
         raise typer.Exit(1)
 
-    command = f'frpc -c "{cfg_path}"'
-    cfg = _config()
+    command = f'frpc -c "{cfg_text}"'
     try:
-        runner.run_in_terminal(p.path, command, cfg.get("terminal", "wt"))
+        runner.run_in_terminal(p.path, command, terminal)
     except OSError as e:
         console.print(f"[red]启动失败：{e}[/red]")
         raise typer.Exit(1)
