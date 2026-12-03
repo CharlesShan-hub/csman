@@ -97,6 +97,33 @@ def test_add_load_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert registry.remove_project("demo") is None
 
 
+def test_hide_scripts(tmp_path: Path):
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    write(demo / "justfile", """
+        build:
+            echo ok
+
+        dev:
+            echo dev
+        """)
+    registry.add_project(str(demo), name="demo")
+
+    registry.set_script_hidden("demo", "dev", True)
+    p = registry.load_projects()[0]
+    assert p.hidden_scripts == ["dev"]
+    info = p.to_json_dict()
+    assert {s["name"]: s["hidden"] for s in info["scripts"]} == {
+        "build": False,
+        "dev": True,
+    }
+
+    registry.set_script_hidden("demo", "dev", False)
+    assert registry.load_projects()[0].hidden_scripts == []
+    with pytest.raises(ValueError, match="没有脚本"):
+        registry.set_script_hidden("demo", "nope", True)
+
+
 def test_extra_scripts_and_connections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
 
@@ -500,22 +527,53 @@ def test_secret_declarations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_ssh_askpass_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(runner, "ASKPASS_BAT", tmp_path / "askpass.bat")
+    monkeypatch.setattr(runner, "ASKPASS_FILE", tmp_path / "askpass")
     monkeypatch.setattr(runner, "CONFIG_DIR", tmp_path)
 
     # 版本不支持 → 不自动输密码
     monkeypatch.setattr(runner, "_ssh_supports_askpass", lambda: False)
     assert runner.ssh_askpass_env("pw") is None
 
-    # 版本支持 → 环境变量齐全，askpass.bat 生成
+    # 版本支持 → 环境变量齐全，辅助脚本生成
     monkeypatch.setattr(runner, "_ssh_supports_askpass", lambda: True)
     env = runner.ssh_askpass_env("p@ss&w0rd")
     assert env["SSH_ASKPASS_REQUIRE"] == "force"
     assert env["CSMAN_SSH_PW"] == "p@ss&w0rd"
-    assert env["SSH_ASKPASS"] == str(tmp_path / "askpass.bat")
-    bat = tmp_path / "askpass.bat"
-    assert bat.exists()
-    assert "enabledelayedexpansion" in bat.read_text(encoding="ascii")
+    assert env["SSH_ASKPASS"] == str(tmp_path / "askpass")
+    script = tmp_path / "askpass"
+    assert script.exists()
+    content = script.read_text(encoding="utf-8" if not runner.IS_WINDOWS else "ascii")
+    if runner.IS_WINDOWS:
+        assert "enabledelayedexpansion" in content
+    else:
+        assert "CSMAN_SSH_PW" in content
+
+
+def test_ssh_askpass_posix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(runner, "IS_WINDOWS", False)
+    monkeypatch.setattr(runner, "ASKPASS_FILE", tmp_path / "askpass.sh")
+    monkeypatch.setattr(runner, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(runner, "_ssh_supports_askpass", lambda: True)
+
+    env = runner.ssh_askpass_env("p@ss&w0rd")
+    assert env["SSH_ASKPASS"] == str(tmp_path / "askpass.sh")
+    content = (tmp_path / "askpass.sh").read_text(encoding="utf-8")
+    assert content.startswith("#!/bin/sh")
+    assert "CSMAN_SSH_PW" in content
+
+
+def test_linux_terminal_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(runner, "_pick_linux_terminal", lambda preferred: "gnome-terminal")
+    argv = runner._linux_terminal_argv("auto", tmp_path, "just all-up")
+    assert argv[:3] == ["gnome-terminal", "--", "bash"]
+    inner = argv[-1]
+    assert str(tmp_path) in inner
+    assert "just all-up" in inner
+    assert inner.endswith("exec bash")
+
+    monkeypatch.setattr(runner, "_pick_linux_terminal", lambda preferred: None)
+    with pytest.raises(ValueError, match="终端"):
+        runner._linux_terminal_argv("auto", tmp_path, "just all-up")
 
 
 def test_resolve_editor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

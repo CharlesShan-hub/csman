@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -12,15 +13,22 @@ from .storage import atomic_write_text
 CONFIG_DIR = Path.home() / ".csman"
 CONFIG_FILE = CONFIG_DIR / "config.yaml"
 
+
+def _default_terminal() -> str:
+    """Windows 用 Windows Terminal，其它平台自动探测可用的终端。"""
+    return "wt" if os.name == "nt" else "auto"
+
 DEFAULTS: dict = {
     # 分组显示顺序，V1 静态配置，V2 做 GUI 动态管理
     "groups": [],
     # csman open 使用的编辑器命令
     "editor": "code",
-    # 新终端窗口类型：wt（Windows Terminal），找不到时自动回退经典控制台
-    "terminal": "wt",
-    # 预留给 GUI 的主题
-    "theme": "dark",
+    # 新终端窗口类型：Windows 默认 wt，其它平台 auto（自动探测）
+    "terminal": _default_terminal(),
+    # GUI 外观：dark / light / system
+    "appearance": "dark",
+    # GUI 主题名（themes.py）：深海 / 暖夜 / 晴空 / 米白
+    "theme": "深海",
     # GUI 窗口图标（assets/logos/png 里的名字）
     "logo": DEFAULT_LOGO,
 }

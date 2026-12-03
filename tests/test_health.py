@@ -58,7 +58,7 @@ def test_broken_paths_and_editors(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert any("编辑器不可用：Ghost" in m for m in messages)
     assert any("默认打开方式「已删除」" in m for m in messages)
     assert any("缺少地址" in m for m in messages)
-    assert any("exe 不存在" in m for m in messages)
+    assert any("路径不存在" in m for m in messages)
     assert any("全局默认编辑器不可用：Nope" in m for m in messages)
     assert result["projects"] == 1
 

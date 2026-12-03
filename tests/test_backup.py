@@ -14,7 +14,7 @@ def fake_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(backup, "CONFIG_DIR", cfg)
     monkeypatch.setattr(
         backup, "_collect_passwords",
-        lambda: {"projects": {"demo": {"db:主库": "pw"}}, "connections": {"小院": "conn"}},
+        lambda: {"projects": {"demo": {"db:主库": "S3cret-数据库密码"}}, "connections": {"小院": "conn"}},
     )
     return cfg
 
@@ -32,7 +32,7 @@ def test_backup_roundtrip(fake_config: Path, tmp_path: Path, monkeypatch: pytest
     # 提示是明文，但内容（含密码）在加密载荷里
     wrapper = json.loads(dest.read_text(encoding="utf-8"))
     assert wrapper["hint"] == "生日"
-    assert "pw" not in dest.read_text(encoding="utf-8")
+    assert "S3cret-数据库密码" not in dest.read_text(encoding="utf-8")
 
     (fake_config / "projects.yaml").write_text("projects:\n  - name: old\n", encoding="utf-8")
     restored = []

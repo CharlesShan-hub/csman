@@ -1,4 +1,13 @@
-"""GUI 统一视觉：深色色板、尺寸与外部链接。"""
+"""GUI 统一视觉：按当前主题导出颜色常量、尺寸与外部链接。
+
+主题在进程启动时确定（appearance / theme 来自 config.yaml），
+切换主题由设置页保存后自动重启 GUI，所以这里的常量可以保持简单。
+"""
+
+from __future__ import annotations
+
+from ..config import load_config
+from ..themes import THEMES, resolve_theme
 
 GITHUB_URL = "https://github.com/CharlesShan-hub/csman"
 # GUI 图标素材来源（iconfont 猫猫合集）
@@ -7,25 +16,33 @@ ICON_URL = (
     "?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057"
 )
 
+try:
+    _cfg = load_config()
+except Exception:
+    _cfg = {}
+
+APPEARANCE, THEME = resolve_theme(_cfg)
+_P = THEMES[THEME]
+
 # 背景与容器
-BG = "#0f1115"
-SIDEBAR = "#151922"
-CARD = "#1b202b"
-CARD_HOVER = "#232936"
-BORDER = "#2a3140"
+BG = _P["bg"]
+SIDEBAR = _P["sidebar"]
+CARD = _P["card"]
+CARD_HOVER = _P["card_hover"]
+BORDER = _P["border"]
 
 # 文字
-TEXT = "#e6e9ef"
-MUTED = "#8b93a1"
+TEXT = _P["text"]
+MUTED = _P["muted"]
 
 # 强调与状态
-ACCENT = "#4c8dff"
-ACCENT_HOVER = "#6aa1ff"
-SELECTED = "#22304a"
-DANGER = "#e06c75"
-DANGER_HOVER = "#f07f88"
-DANGER_SOFT = "#3a2024"
-WARN = "#e5c07b"
+ACCENT = _P["accent"]
+ACCENT_HOVER = _P["accent_hover"]
+SELECTED = _P["selected"]
+DANGER = _P["danger"]
+DANGER_HOVER = _P["danger_hover"]
+DANGER_SOFT = _P["danger_soft"]
+WARN = _P["warn"]
 
 SIDEBAR_WIDTH = 300
 CARD_RADIUS = 12

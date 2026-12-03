@@ -12,13 +12,18 @@ from pathlib import Path
 DEFAULT_LOGO = "牛奶猫"
 
 
-def logo_dir() -> Path:
-    """PNG 图标所在目录。"""
+def asset_file(name: str) -> Path:
+    """assets 目录下的文件路径（源码 / 打包两种布局）。"""
     if getattr(sys, "frozen", False):
         base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     else:
         base = Path(__file__).resolve().parents[2]
-    return base / "assets" / "logos" / "png"
+    return base / "assets" / name
+
+
+def logo_dir() -> Path:
+    """PNG 图标所在目录。"""
+    return asset_file("logos/png")
 
 
 def list_logos() -> list[str]:

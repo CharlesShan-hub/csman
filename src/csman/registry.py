@@ -102,6 +102,7 @@ def _entry_to_project(
         group=str(entry.get("group") or ""),
         description=str(entry.get("description") or ""),
         default_script=entry.get("default_script"),
+        hidden_scripts=[str(n) for n in (entry.get("hidden_scripts") or [])],
         scripts=scripts,
         connections=resolved,
         secrets=secs,
@@ -122,6 +123,11 @@ def _project_to_entry(p: Project) -> dict:
         entry["description"] = p.description
     if p.default_script:
         entry["default_script"] = p.default_script
+
+    # 只保留仍然存在的脚本名，避免 justfile 删掉 recipe 后留下脏数据
+    hidden = [n for n in p.hidden_scripts if p.get_script(n) is not None]
+    if hidden:
+        entry["hidden_scripts"] = hidden
 
     refs = list(p.connections)
     if refs:
@@ -257,6 +263,23 @@ def _remove_named(project: str, attr: str, name: str):
         raise ValueError(f"项目 {p.name} 没有{noun}「{name}」")
     save_projects(projects)
     return obj
+
+
+def set_script_hidden(project: str, script: str, hidden: bool) -> Project:
+    """隐藏 / 取消隐藏脚本（只影响 GUI 显示，csman run 仍可运行）。"""
+    projects = load_projects()
+    p = _require_project(projects, project)
+    if p.get_script(script) is None:
+        raise ValueError(f"项目 {p.name} 没有脚本「{script}」")
+    names = set(p.hidden_scripts)
+    if hidden:
+        names.add(script)
+    else:
+        names.discard(script)
+    # 按脚本顺序保存，yaml 稳定
+    p.hidden_scripts = [s.name for s in p.scripts if s.name in names]
+    save_projects(projects)
+    return p
 
 
 def add_project(

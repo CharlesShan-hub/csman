@@ -57,7 +57,7 @@ class Connection:
 
 @dataclass
 class Secret:
-    """密码条目。yaml 里只存键名和备注，真实值存 Windows 凭据管理器。"""
+    """密码条目。yaml 里只存键名和备注，真实值存系统凭据管理器。"""
 
     key: str
     description: str = ""
@@ -142,6 +142,8 @@ class Project:
     group: str = ""
     description: str = ""
     default_script: Optional[str] = None
+    # GUI 里被隐藏的脚本名：只是不显示，csman run 仍然可以运行
+    hidden_scripts: list[str] = field(default_factory=list)
     scripts: list[Script] = field(default_factory=list)
     connections: dict[str, Connection] = field(default_factory=dict)
     opens: dict[str, OpenTarget] = field(default_factory=dict)
@@ -176,7 +178,13 @@ class Project:
             "description": self.description,
             "default_script": self.default_script,
             "scripts": [
-                {"name": s.name, "cmd": s.cmd, "source": s.source, "description": s.description}
+                {
+                    "name": s.name,
+                    "cmd": s.cmd,
+                    "source": s.source,
+                    "description": s.description,
+                    "hidden": s.name in self.hidden_scripts,
+                }
                 for s in self.scripts
             ],
             "connections": [

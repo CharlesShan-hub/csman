@@ -60,7 +60,7 @@ def _print_help() -> None:
     console.print("  [green]csman open-remove <项目> <名字>[/green]             移出打开方式")
     console.print("  [green]csman open-default <项目> [名字][/green]           设置项目默认打开方式（--clear 清除）")
     console.print("  [green]csman config editor [名字或路径][/green]      查看 / 设置默认编辑器")
-    console.print("  [green]csman config terminal [wt|powershell|cmd][/green] 查看 / 设置新终端类型")
+    console.print("  [green]csman config terminal [终端名][/green]        查看 / 设置新终端类型")
     console.print("  [green]csman config show[/green]                  查看全部全局配置（--json）")
     console.print("  [green]csman editor-add <名字> <exe/lnk/文件夹>[/green]  注册编辑器（--default 设为默认）")
     console.print("  [green]csman editor-list[/green]                  列出已注册的编辑器")

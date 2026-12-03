@@ -1,12 +1,12 @@
-"""密码存取：Windows 凭据管理器（keyring）。
+"""密码存取：系统凭据管理器（keyring）。
 
-keyring / pyperclip 只在真正读写密码时才导入（import 放函数内）：
-project-list --json 这类高频命令只做「凭据是否存在」检查，走 ctypes 直调
-CredEnumerateW，省掉 keyring ~70ms 的导入开销。
+Windows 直接用 ctypes 调 CredReadW 判断密码是否存在（省掉 keyring ~70ms 导入）；
+其它平台回退 keyring 查询。keyring / pyperclip 只在真正读写密码时才导入。
 """
 
 from __future__ import annotations
 
+import os
 from typing import Optional
 
 SERVICE_PREFIX = "csman"
@@ -30,6 +30,14 @@ def _keyring():
 
 
 def _cred_exists(service: str, key: str) -> bool:
+    if os.name != "nt":
+        keyring, _ = _keyring()
+        try:
+            return keyring.get_password(service, key) is not None
+        except Exception:
+            # 没有可用的 keyring 后端（如无桌面会话的 Linux）时按“未保存”处理
+            return False
+
     import ctypes
 
     class CREDENTIAL(ctypes.Structure):

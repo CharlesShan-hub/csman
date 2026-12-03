@@ -3,7 +3,28 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.3.0] - 2026-12-03
+
+### 新增
+
+- 设置新增「界面」页：深色 / 浅色 / 跟随系统，四套配色（深海、暖夜、晴空、米白），切换后自动重启窗口生效
+  - 重启后自动回到「设置 → 界面」，方便继续调整
+  - 启动时也可用 `csman config appearance light 晴空` 直接切换
+- 设置新增「介绍」页：当前图标、版本、简介、GitHub 仓库入口；主页不再单独放 GitHub 链接
+- 主页搜索框与「＋ 添加项目」合并为一行，搜索框变窄、右侧留加号按钮
+- 实验性 Linux 支持：终端自动探测（GNOME Terminal / Konsole / Xfce Terminal / xterm 等），打开目录改用 `xdg-open`，SSH askpass 改用 shell 脚本，凭据存在性检查回退 keyring；Windows 行为不变
+- 脚本支持隐藏：右键脚本选择「隐藏」，脚本卡片右上角眼睛按钮切换是否显示隐藏脚本，右键隐藏项可「取消隐藏」；隐藏只影响 GUI，`csman run` 仍可运行，并新增 `csman script-hide` / `script-show`
+
+### 修复
+
+- 表单弹窗内容过多时超出窗口：内容区改为可滚动，保存按钮固定在底部（影响数据库备忘等字段较多的弹窗）
+
+### 重构
+
+- 版本号收敛为单一来源：只在 `src/csman/__init__.py` 维护，`pyproject.toml` 动态读取
+- 拆分过大的 GUI 模块：`app.py` 拆出侧栏、详情渲染与卡片动作，`dialogs.py` 拆出通用表单基类、业务弹窗和设置面板，行为保持不变
+
+## [0.2.0] - 2026-12-01
 
 ### 新增
 

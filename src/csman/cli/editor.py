@@ -18,17 +18,17 @@ def _show_editor(e: Editor) -> None:
     cfg = _config()
     is_default = str(cfg.get("editor", "code")).lower() == e.name.lower()
     console.print(f"[bold]{e.name}[/bold]" + (" [dim]（默认）[/dim]" if is_default else ""))
-    console.print(f"  exe：{e.path}")
+    console.print(f"  路径：{e.path}")
     if e.args:
         console.print(f"  参数：{e.args}")
     if not Path(e.path).is_file():
-        console.print(f"  [red]⚠ exe 不存在[/red]，修正：csman editor-edit {e.name} --path <路径>")
+        console.print(f"  [red]⚠ 路径不存在[/red]，修正：csman editor-edit {e.name} --path <路径>")
 
 
 @app.command("editor-add")
 def editor_add(
     name: str = typer.Argument(..., help="编辑器名，必须唯一"),
-    path: str = typer.Argument(..., help="exe、.lnk 快捷方式或含快捷方式的文件夹"),
+    path: str = typer.Argument(..., help="可执行文件、快捷方式或含快捷方式的文件夹"),
     args: str = typer.Option("", "--args", help="启动附加参数，空格分隔"),
     default: bool = typer.Option(False, "--default", help="同时设为默认编辑器"),
 ):

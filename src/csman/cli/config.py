@@ -9,6 +9,7 @@ import typer
 
 from .. import runner
 from ..assets import DEFAULT_LOGO, list_logos
+from ..themes import APPEARANCES, DEFAULT_THEMES, THEMES, resolve_theme, system_mode
 from .base import _config, console
 from ..config import save_config
 
@@ -65,14 +66,63 @@ def config_logo(
     console.print(f"[green]已保存[/green] logo = {key}")
 
 
+@config_app.command("appearance")
+def config_appearance(
+    mode: Optional[str] = typer.Argument(None, help="dark / light / system；不给则显示当前设置"),
+    theme: Optional[str] = typer.Argument(None, help="主题名（可选）：深海 / 暖夜 / 晴空 / 米白"),
+):
+    """设置 GUI 外观，如：csman config appearance light 晴空。"""
+    cfg = _config()
+    if mode is None:
+        appearance, active = resolve_theme(cfg)
+        console.print(f"当前外观：[green]{APPEARANCES[appearance]}[/green]  [dim]{appearance}[/dim]")
+        console.print(f"当前主题：[green]{active}[/green]")
+        for key in ("dark", "light"):
+            names = [name for name, p in THEMES.items() if p["mode"] == key]
+            console.print(f"  {APPEARANCES[key]}主题：{'、'.join(names)}")
+        return
+
+    key = mode.strip().lower()
+    if key not in APPEARANCES:
+        console.print(f"[red]不支持的外观：{mode}[/red]，可选：{', '.join(APPEARANCES)}")
+        raise typer.Exit(1)
+
+    if theme is not None:
+        name = theme.strip()
+        if name not in THEMES:
+            console.print(f"[red]没有这个主题：{theme}[/red]，可选：{'、'.join(THEMES)}")
+            raise typer.Exit(1)
+        if key != "system" and THEMES[name]["mode"] != key:
+            console.print(f"[red]{name} 是{APPEARANCES[THEMES[name]['mode']]}主题，不能配 {key} 模式[/red]")
+            raise typer.Exit(1)
+    else:
+        current = str(cfg.get("theme") or "")
+        if current not in THEMES:
+            current = ""
+        if key == "system":
+            name = current or DEFAULT_THEMES[system_mode()]
+        elif current and THEMES[current]["mode"] == key:
+            name = current
+        else:
+            name = DEFAULT_THEMES[key]
+
+    cfg["appearance"] = key
+    cfg["theme"] = name
+    save_config(cfg)
+    console.print(
+        f"[green]已保存[/green] appearance = {key}  theme = {name}"
+        "  [dim]重启 GUI 后生效[/dim]"
+    )
+
+
 @config_app.command("terminal")
 def config_terminal(
-    value: Optional[str] = typer.Argument(None, help="wt / powershell / cmd；不给则显示当前设置"),
+    value: Optional[str] = typer.Argument(None, help="终端名；不给则显示当前设置与可选值"),
 ):
-    """设置新终端窗口类型：wt（Windows Terminal）、powershell、cmd。"""
+    """设置新终端窗口类型（Windows：wt / powershell / cmd；Linux：auto / gnome-terminal 等）。"""
     cfg = _config()
     if value is None:
-        cur = str(cfg.get("terminal", "wt"))
+        cur = str(cfg.get("terminal", next(iter(runner.TERMINALS))))
         console.print(f"当前终端：[green]{cur}[/green]  [dim]{runner.TERMINALS.get(cur, '')}[/dim]")
         return
     key = value.strip().lower()

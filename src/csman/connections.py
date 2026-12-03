@@ -1,7 +1,7 @@
 """全局连接注册表：~/.csman/connections.yaml。
 
 连接是跨项目复用的资源，项目里只保存连接名；密码统一存
-Windows 凭据管理器的 csman/_connections 服务下（用户名 = 连接名）。
+系统凭据管理器的 csman/_connections 服务下（用户名 = 连接名）。
 """
 
 from __future__ import annotations

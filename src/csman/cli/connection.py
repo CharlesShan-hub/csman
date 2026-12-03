@@ -88,7 +88,7 @@ def connection_add(
     password: Optional[str] = typer.Option(None, "--password", help="密码（不给则隐藏输入，直接回车表示不存密码）"),
     url: str = typer.Option("", "--url", help="完整连接串（可选）"),
 ):
-    """添加一条全局连接（密码存 Windows 凭据管理器，不落盘）。"""
+    """添加一条全局连接（密码存系统凭据管理器，不落盘）。"""
     host, addr_port = _parse_address(address)
     conn = Connection(
         name=name,

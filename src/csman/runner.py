@@ -4,30 +4,87 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import webbrowser
 from pathlib import Path
 
 from .config import CONFIG_DIR
 
-ASKPASS_BAT = CONFIG_DIR / "askpass.bat"
+IS_WINDOWS = os.name == "nt"
+IS_MACOS = sys.platform == "darwin"
 
-# 支持的终端：wt（Windows Terminal + cmd）、PowerShell、经典 cmd
-TERMINALS = {
-    "wt": "Windows Terminal",
-    "powershell": "PowerShell",
-    "cmd": "命令提示符",
-}
+ASKPASS_FILE = CONFIG_DIR / ("askpass.bat" if IS_WINDOWS else "askpass.sh")
+
+if IS_WINDOWS:
+    # 支持的终端：wt（Windows Terminal + cmd）、PowerShell、经典 cmd
+    TERMINALS = {
+        "wt": "Windows Terminal",
+        "powershell": "PowerShell",
+        "cmd": "命令提示符",
+    }
+else:
+    TERMINALS = {
+        "auto": "自动选择",
+        "gnome-terminal": "GNOME Terminal",
+        "konsole": "Konsole",
+        "xfce4-terminal": "Xfce Terminal",
+        "x-terminal-emulator": "系统默认终端",
+        "kitty": "kitty",
+        "alacritty": "Alacritty",
+        "xterm": "xterm",
+    }
+
+# Linux 下自动探测的顺序（优先桌面环境自带的，最后回退 xterm）
+_LINUX_TERMINALS = [
+    "gnome-terminal",
+    "konsole",
+    "xfce4-terminal",
+    "x-terminal-emulator",
+    "kitty",
+    "alacritty",
+    "xterm",
+]
 
 
 def terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
     """按终端类型拼出启动参数；Windows Terminal 不存在时回退经典 cmd。"""
-    if terminal == "wt" and shutil.which("wt"):
-        return ["wt", "-d", str(cwd), "cmd", "/k", command]
-    if terminal == "powershell":
-        return ["powershell", "-NoExit", "-Command", command]
-    return ["cmd", "/k", command]
+    if IS_WINDOWS:
+        if terminal == "wt" and shutil.which("wt"):
+            return ["wt", "-d", str(cwd), "cmd", "/k", command]
+        if terminal == "powershell":
+            return ["powershell", "-NoExit", "-Command", command]
+        return ["cmd", "/k", command]
+    if IS_MACOS:
+        raise ValueError("macOS 终端启动暂未支持，可以先用命令行手动运行")
+    return _linux_terminal_argv(terminal, cwd, command)
+
+
+def _pick_linux_terminal(preferred: str) -> str | None:
+    if preferred and preferred != "auto" and shutil.which(preferred):
+        return preferred
+    for name in _LINUX_TERMINALS:
+        if shutil.which(name):
+            return name
+    return None
+
+
+def _linux_terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
+    """Linux 下用 bash 开新窗口；命令结束后保留窗口（相当于 cmd /k）。"""
+    name = _pick_linux_terminal(terminal)
+    if name is None:
+        raise ValueError("没找到可用的终端模拟器，请安装 xterm 或设置 csman config terminal <终端名>")
+    inner = f"cd {shlex.quote(str(cwd))} && {command}; exec bash"
+    if name == "gnome-terminal":
+        return [name, "--", "bash", "-lc", inner]
+    if name == "xfce4-terminal":
+        return [name, "-x", "bash", "-lc", inner]
+    if name == "kitty":
+        return [name, "bash", "-lc", inner]
+    return [name, "-e", "bash", "-lc", inner]
+
 
 
 def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: dict | None = None) -> None:
@@ -37,16 +94,20 @@ def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: di
     """
     env = {**os.environ, **extra_env} if extra_env else None
     argv = terminal_argv(terminal, cwd, command)
-    if argv[0] == "wt":
-        subprocess.Popen(argv, env=env)
+    if IS_WINDOWS:
+        if argv[0] == "wt":
+            subprocess.Popen(argv, env=env)
+            return
+        # 经典窗口需要自己的工作目录，并保持命令结束后窗口不关
+        subprocess.Popen(
+            argv,
+            cwd=str(cwd),
+            env=env,
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
         return
-    # 经典窗口需要自己的工作目录，并保持命令结束后窗口不关
-    subprocess.Popen(
-        argv,
-        cwd=str(cwd),
-        env=env,
-        creationflags=subprocess.CREATE_NEW_CONSOLE,
-    )
+    # Linux / macOS：新会话，关闭 csman 不会带走终端
+    subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True)
 
 
 def _ssh_supports_askpass() -> bool:
@@ -65,36 +126,58 @@ def ssh_askpass_env(password: str) -> dict | None:
     """构造让 ssh 自动输密码的环境变量；ssh 版本不支持时返回 None。
 
     密码只通过环境变量传递（不进命令行、不落盘）；
-    askpass.bat 用延迟展开回显变量值，避免密码里的 cmd 特殊字符被当成命令执行。
+    辅助脚本从环境变量回显密码，避免密码里的 shell 特殊字符被当成命令执行。
     """
     if not _ssh_supports_askpass():
         return None
-    if not ASKPASS_BAT.exists():
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        # 文本模式写入，\n 会转成 CRLF（bat 需要）
-        ASKPASS_BAT.write_text(
-            "@echo off\nsetlocal enabledelayedexpansion\necho !CSMAN_SSH_PW!\n",
-            encoding="ascii",
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if IS_WINDOWS:
+        if not ASKPASS_FILE.exists():
+            # 文本模式写入，\n 会转成 CRLF（bat 需要）
+            ASKPASS_FILE.write_text(
+                "@echo off\nsetlocal enabledelayedexpansion\necho !CSMAN_SSH_PW!\n",
+                encoding="ascii",
+            )
+    else:
+        ASKPASS_FILE.write_text(
+            '#!/bin/sh\nprintf \'%s\\n\' "$CSMAN_SSH_PW"\n', encoding="utf-8"
         )
+        ASKPASS_FILE.chmod(0o700)
     return {
-        "SSH_ASKPASS": str(ASKPASS_BAT),
+        "SSH_ASKPASS": str(ASKPASS_FILE),
         "SSH_ASKPASS_REQUIRE": "force",
-        "DISPLAY": "localhost:0",
+        "DISPLAY": os.environ.get("DISPLAY") or "localhost:0",
         "CSMAN_SSH_PW": password,
     }
 
 
 # 配置的编辑器找不到时，按顺序探测的常见安装位置
-EDITOR_CANDIDATES = [
-    r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
-    r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe",
-    r"%LOCALAPPDATA%\Programs\Sublime Text\sublime_text.exe",
-    r"C:\Program Files\Notepad++\notepad++.exe",
-]
+if IS_WINDOWS:
+    EDITOR_CANDIDATES = [
+        r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe",
+        r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe",
+        r"%LOCALAPPDATA%\Programs\Sublime Text\sublime_text.exe",
+        r"%ProgramFiles%\Notepad++\notepad++.exe",
+    ]
+elif IS_MACOS:
+    EDITOR_CANDIDATES = [
+        "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+        "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
+        "/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl",
+    ]
+else:
+    EDITOR_CANDIDATES = [
+        "/usr/bin/code",
+        "/usr/bin/cursor",
+        "/usr/bin/subl",
+        "/snap/bin/code",
+    ]
 
 
 def resolve_lnk(lnk: Path) -> str | None:
     """解析 Windows 快捷方式（.lnk）的目标路径，失败返回 None。"""
+    if not IS_WINDOWS:
+        return None
     script = (
         "(New-Object -ComObject WScript.Shell)"
         f".CreateShortcut('{str(lnk).replace(chr(39), chr(39) * 2)}').TargetPath"
@@ -148,7 +231,12 @@ def open_editor(path: Path, editor: str = "code") -> None:
 
 
 def open_folder(path: Path) -> None:
-    subprocess.Popen(["explorer", str(path)])
+    if IS_WINDOWS:
+        subprocess.Popen(["explorer", str(path)])
+    elif IS_MACOS:
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
 
 
 def open_url(url: str) -> None:

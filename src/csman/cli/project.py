@@ -175,3 +175,23 @@ def run(
         console.print(f"[red]启动失败：{e}[/red]")
         raise typer.Exit(1)
     console.print(f"[green]已在新窗口启动[/green] {s.cmd}  [dim]({p.path})[/dim]")
+
+
+@app.command("script-hide")
+def script_hide(
+    project: str = typer.Argument(..., help="项目名"),
+    script: str = typer.Argument(..., help="脚本名"),
+):
+    """在 GUI 中隐藏脚本（只影响显示，csman run 仍可运行）。"""
+    _act(registry.set_script_hidden, project, script, True)
+    console.print(f"[green]已隐藏[/green] 脚本 {script}  [dim]（csman run 仍可运行）[/dim]")
+
+
+@app.command("script-show")
+def script_show(
+    project: str = typer.Argument(..., help="项目名"),
+    script: str = typer.Argument(..., help="脚本名"),
+):
+    """取消隐藏脚本。"""
+    _act(registry.set_script_hidden, project, script, False)
+    console.print(f"[green]已取消隐藏[/green] 脚本 {script}")

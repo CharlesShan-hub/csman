@@ -1,4 +1,4 @@
-"""密码簿命令（secret 子命令，存 Windows 凭据管理器）。"""
+"""密码簿命令（secret 子命令，存系统凭据管理器）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from rich.table import Table
 from .. import registry, secrets
 from .base import _act, _find_project, console
 
-secret_app = typer.Typer(help="密码管理（存 Windows 凭据管理器）")
+secret_app = typer.Typer(help="密码管理（存系统凭据管理器）")
 
 
 def _get_secret_or_exit(project: str, key: str):
@@ -93,7 +93,7 @@ def secret_set(
     key: str = typer.Argument(..., help="密钥名，如 db_password"),
     value: Optional[str] = typer.Option(None, "--value", help="直接传值（默认隐藏输入）"),
 ):
-    """保存密码到 Windows 凭据管理器。"""
+    """保存密码到系统凭据管理器。"""
     if value is None:
         value = typer.prompt(f"输入 {project}/{key} 的值", hide_input=True)
     secrets.set_secret(project, key, value)

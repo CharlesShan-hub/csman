@@ -60,7 +60,7 @@ def check_editors(editors: dict) -> list[dict]:
     items = []
     for editor in editors.values():
         if not Path(editor.path).expanduser().is_file():
-            items.append(_item("error", "", f"编辑器「{editor.name}」的 exe 不存在：{editor.path}"))
+            items.append(_item("error", "", f"编辑器「{editor.name}」的路径不存在：{editor.path}"))
 
     default = str(load_config().get("editor") or "").strip()
     if default and not _editor_ok(default, editors):
