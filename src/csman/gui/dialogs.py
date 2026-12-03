@@ -17,6 +17,7 @@ from .dialog_forms import (
     HealthDialog,
     OpenDialog,
     ProjectDialog,
+    ScriptNoteDialog,
     SecretDialog,
     SiteDialog,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "ConnectionPickerDialog",
     "SiteDialog",
     "SecretDialog",
+    "ScriptNoteDialog",
     "DatabaseDialog",
     "OpenDialog",
     "ProjectDialog",

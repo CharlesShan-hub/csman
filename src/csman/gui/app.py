@@ -30,8 +30,9 @@ from ..winenv import hide_own_console
 from .actions import ActionsMixin
 from .detail import DetailMixin
 from .dialogs import HealthDialog, ProjectDialog, SettingsDialog
+from .icons import dot, icon
 from .message import show_info
-from .sidebar import SidebarMixin
+from .sidebar import ProjectRow, SidebarMixin
 from .theme import BG, DANGER, MUTED, SIDEBAR
 
 
@@ -44,7 +45,7 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         try:
             _theme = resolve_theme(load_config())[1]
         except Exception:
-            _theme = "深海"
+            _theme = "玄青"
         # “跟随系统”只在启动时解析一次，运行中不跟着系统切换，避免半深半浅
         ctk.set_appearance_mode(THEMES[_theme]["mode"])
         ctk.set_default_color_theme("blue")
@@ -54,7 +55,7 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         self.selected_name: str | None = None
         self._load_seq = 0  # 后台加载序号：只应用最新一次的结果，防旧数据覆盖新数据
         self._search_after_id: str | None = None
-        self._project_buttons: dict[str, ctk.CTkButton] = {}
+        self._project_buttons: dict[str, ProjectRow] = {}
         self._detail_cache: dict[str, ctk.CTkFrame] = {}
         self._detail_sigs: dict[str, str] = {}
         self._detail_current: ctk.CTkFrame | None = None
@@ -85,9 +86,9 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         return json.dumps(p, sort_keys=True, ensure_ascii=False)
 
     def _set_status(self, text: str, error: bool = False) -> None:
-        self.status_label.configure(
-            text=f"● {text}", text_color=DANGER if error else MUTED
-        )
+        color = DANGER if error else MUTED
+        self.status_label.configure(text=text, text_color=color)
+        self.status_dot.configure(image=dot(color, 8))
 
     def apply_logo(self, name: str | None = None) -> None:
         """应用窗口图标。
@@ -112,6 +113,7 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
                         child.iconbitmap(self._logo_ico)
                     except Exception:
                         pass
+            self.refresh_empty_logo(name)
         except Exception:
             pass  # 图标只是装饰，失败不影响使用
 
@@ -173,10 +175,26 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
     def _build_statusbar(self) -> None:
         bar = ctk.CTkFrame(self, height=28, corner_radius=0, fg_color=SIDEBAR)
         bar.pack(side="bottom", fill="x")
-        self.status_label = ctk.CTkLabel(
-            bar, text="● 就绪", text_color=MUTED, anchor="w", font=ctk.CTkFont(size=12)
+        # 右侧留给悬浮提示：鼠标停在脚本上时显示备注（没有备注则显示命令）
+        self.hint_label = ctk.CTkLabel(
+            bar, text="", text_color=MUTED, anchor="e", font=ctk.CTkFont(size=12)
         )
-        self.status_label.pack(fill="x", padx=14, pady=4)
+        self.hint_label.pack(side="right", padx=(4, 14), pady=4)
+        self.status_dot = ctk.CTkLabel(
+            bar, text="", image=dot(MUTED, 8)
+        )
+        self.status_dot.pack(side="left", padx=(14, 5), pady=4)
+        self.status_label = ctk.CTkLabel(
+            bar, text="就绪", text_color=MUTED, anchor="w", font=ctk.CTkFont(size=12)
+        )
+        self.status_label.pack(side="left", fill="x", expand=True, padx=(0, 4), pady=4)
+
+    def set_hint(self, text: str) -> None:
+        """底部状态栏右侧的悬浮提示；过长时截断。"""
+        text = text.strip()
+        if len(text) > 60:
+            text = text[:59] + "…"
+        self.hint_label.configure(text=text)
 
     def reload_projects(self) -> None:
         """后台重新加载数据（保留当前选中项），完成后回主线程渲染，不冻结界面。"""

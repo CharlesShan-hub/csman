@@ -38,6 +38,13 @@ MUTED = _P["muted"]
 # 强调与状态
 ACCENT = _P["accent"]
 ACCENT_HOVER = _P["accent_hover"]
+# 强调色很亮时（如黛绿的柠檬绿），填充控件上的文字要用深色才看得清
+ON_ACCENT = _P.get("on_accent", "#ffffff")
+# 需要白字的实心控件（分段按钮）用更深一档的强调色
+ACCENT_DEEP = _P.get("accent_deep", ACCENT)
+# 添加入口（详情页右上角「＋」）：绿色描边样式，与红色删除按钮同一套表达
+ADD = _P["success"]
+ADD_SOFT = _P["success_soft"]
 SELECTED = _P["selected"]
 DANGER = _P["danger"]
 DANGER_HOVER = _P["danger_hover"]

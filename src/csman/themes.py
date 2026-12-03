@@ -10,7 +10,7 @@ APPEARANCES = {"dark": "深色", "light": "浅色", "system": "跟随系统"}
 
 # 色板键与 gui/theme.py 导出的常量一一对应
 THEMES: dict[str, dict] = {
-    "深海": {
+    "玄青": {
         "mode": "dark",
         "bg": "#0f1115",
         "sidebar": "#151922",
@@ -25,62 +25,75 @@ THEMES: dict[str, dict] = {
         "danger": "#e06c75",
         "danger_hover": "#f07f88",
         "danger_soft": "#3a2024",
+        "success": "#7cc08a",
+        "success_soft": "#22352a",
         "warn": "#e5c07b",
     },
-    "暖夜": {
+    "黛绿": {
         "mode": "dark",
-        "bg": "#171310",
-        "sidebar": "#1e1915",
-        "card": "#26201a",
-        "card_hover": "#302820",
-        "border": "#3a3027",
-        "text": "#f0e6da",
-        "muted": "#a39585",
-        "accent": "#e0915a",
-        "accent_hover": "#f0a772",
-        "selected": "#3d2c20",
-        "danger": "#e57373",
-        "danger_hover": "#f28b8b",
-        "danger_soft": "#3a2222",
-        "warn": "#e5c07b",
+        "bg": "#011314",
+        "sidebar": "#06191a",
+        "card": "#12282a",
+        "card_hover": "#1a3436",
+        "border": "#22403c",
+        "text": "#e9f4ec",
+        "muted": "#8fa79c",
+        "accent": "#b5ff58",
+        "accent_hover": "#c8ff7d",
+        # 用白字填充的控件（分段按钮）改用更深一档的绿，保证对比度
+        "accent_deep": "#2f7d4f",
+        "selected": "#1e3a2e",
+        "danger": "#ff6b6b",
+        "danger_hover": "#ff8585",
+        "danger_soft": "#3a1f22",
+        "success": "#8fe0a8",
+        "success_soft": "#1f3a2c",
+        "on_accent": "#06191a",
+        "warn": "#e8c35a",
     },
-    "晴空": {
+    "竹青": {
         "mode": "light",
-        "bg": "#e7f0fd",
-        "sidebar": "#d9e6fa",
-        "card": "#f8fbff",
-        "card_hover": "#e1edfd",
-        "border": "#bfd4f2",
-        "text": "#17233a",
-        "muted": "#50628a",
-        "accent": "#2563eb",
-        "accent_hover": "#3b7bf5",
-        "selected": "#c9ddfb",
-        "danger": "#c93a3a",
-        "danger_hover": "#dd5252",
-        "danger_soft": "#fbe0e0",
-        "warn": "#a86a12",
+        "bg": "#cbd6ee",
+        "sidebar": "#c2cfeb",
+        "card": "#d9e3f6",
+        "card_hover": "#d1ddf2",
+        "border": "#bac9e6",
+        "text": "#22314d",
+        "muted": "#54678a",
+        "accent": "#2b7252",
+        "accent_hover": "#3a8a64",
+        "selected": "#b9cae7",
+        "danger": "#c94436",
+        "danger_hover": "#da5a4c",
+        "danger_soft": "#f6dcd9",
+        "success": "#2f8b57",
+        "success_soft": "#d9ebe1",
+        "warn": "#95700f",
     },
     "米白": {
         "mode": "light",
-        "bg": "#f8f5ef",
-        "sidebar": "#efe9df",
-        "card": "#fffdf9",
-        "card_hover": "#f3ecdf",
-        "border": "#e0d6c6",
+        "bg": "#ece4d6",
+        "sidebar": "#e3dac9",
+        "card": "#f6f1e7",
+        "card_hover": "#efe7d8",
+        "border": "#d7cbb7",
         "text": "#3a322a",
-        "muted": "#8a7c6c",
-        "accent": "#c07a3e",
-        "accent_hover": "#d5904f",
-        "selected": "#f1e2cf",
-        "danger": "#c0504d",
+        "muted": "#7d6c55",
+        "accent": "#b06a2f",
+        "accent_hover": "#c47c3e",
+        "selected": "#e8d7bf",
+        "danger": "#bf4a47",
         "danger_hover": "#d46663",
         "danger_soft": "#f7e2df",
+        "success": "#5f7d3f",
+        "success_soft": "#e9eedd",
         "warn": "#a9772a",
     },
 }
 
-DEFAULT_THEMES = {"dark": "深海", "light": "晴空"}
+DEFAULT_THEMES = {"dark": "玄青", "light": "竹青"}
+# 旧主题名兼容：深海改名玄青、暖夜 / 墨绿统一为黛绿、晴空改名竹青
+THEME_ALIASES = {"深海": "玄青", "暖夜": "黛绿", "墨绿": "黛绿", "晴空": "竹青"}
 
 
 def system_mode() -> str:
@@ -105,6 +118,7 @@ def resolve_theme(cfg: dict | None = None) -> tuple[str, str]:
         appearance = "dark"
     mode = system_mode() if appearance == "system" else appearance
     name = str(cfg.get("theme") or "")
+    name = THEME_ALIASES.get(name, name)
     theme = THEMES.get(name)
     if theme is None or theme["mode"] != mode:
         name = DEFAULT_THEMES[mode]

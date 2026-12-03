@@ -9,7 +9,14 @@ import typer
 
 from .. import runner
 from ..assets import DEFAULT_LOGO, list_logos
-from ..themes import APPEARANCES, DEFAULT_THEMES, THEMES, resolve_theme, system_mode
+from ..themes import (
+    APPEARANCES,
+    DEFAULT_THEMES,
+    THEME_ALIASES,
+    THEMES,
+    resolve_theme,
+    system_mode,
+)
 from .base import _config, console
 from ..config import save_config
 
@@ -69,9 +76,9 @@ def config_logo(
 @config_app.command("appearance")
 def config_appearance(
     mode: Optional[str] = typer.Argument(None, help="dark / light / system；不给则显示当前设置"),
-    theme: Optional[str] = typer.Argument(None, help="主题名（可选）：深海 / 暖夜 / 晴空 / 米白"),
+    theme: Optional[str] = typer.Argument(None, help="主题名（可选）：玄青 / 黛绿 / 竹青 / 米白"),
 ):
-    """设置 GUI 外观，如：csman config appearance light 晴空。"""
+    """设置 GUI 外观，如：csman config appearance light 竹青。"""
     cfg = _config()
     if mode is None:
         appearance, active = resolve_theme(cfg)
@@ -88,7 +95,7 @@ def config_appearance(
         raise typer.Exit(1)
 
     if theme is not None:
-        name = theme.strip()
+        name = THEME_ALIASES.get(theme.strip(), theme.strip())
         if name not in THEMES:
             console.print(f"[red]没有这个主题：{theme}[/red]，可选：{'、'.join(THEMES)}")
             raise typer.Exit(1)
@@ -97,6 +104,7 @@ def config_appearance(
             raise typer.Exit(1)
     else:
         current = str(cfg.get("theme") or "")
+        current = THEME_ALIASES.get(current, current)
         if current not in THEMES:
             current = ""
         if key == "system":

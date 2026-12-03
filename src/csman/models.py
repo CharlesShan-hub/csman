@@ -144,6 +144,8 @@ class Project:
     default_script: Optional[str] = None
     # GUI 里被隐藏的脚本名：只是不显示，csman run 仍然可以运行
     hidden_scripts: list[str] = field(default_factory=list)
+    # 脚本备注：脚本名 → 说明，GUI 悬浮时显示在底部状态栏
+    script_notes: dict[str, str] = field(default_factory=dict)
     scripts: list[Script] = field(default_factory=list)
     connections: dict[str, Connection] = field(default_factory=dict)
     opens: dict[str, OpenTarget] = field(default_factory=dict)

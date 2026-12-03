@@ -11,6 +11,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
+from .icons import icon
 from .message import show_warning
 from .theme import (
     ACCENT,
@@ -20,6 +21,7 @@ from .theme import (
     CARD,
     CARD_HOVER,
     MUTED,
+    ON_ACCENT,
     TEXT,
 )
 
@@ -48,10 +50,12 @@ def _make_modal(dialog: ctk.CTkToplevel) -> None:
     dialog.after(200, _pin)
 
 
-def _ghost_button(parent, text: str, command) -> ctk.CTkButton:
-    """行内幽灵按钮（✎ 编辑 / ✕ 移出这类弱操作），样式统一。"""
+def _ghost_button(parent, name: str, command) -> ctk.CTkButton:
+    """行内幽灵按钮：name 是图标名（x 移出 / pencil 编辑），找不到图标时当文字用。"""
+    image = icon(name, MUTED, 14)
     return ctk.CTkButton(
-        parent, text=text, width=32, height=26, corner_radius=8,
+        parent, text="" if image is not None else name, image=image,
+        width=32 if image is not None else 44, height=26, corner_radius=8,
         fg_color="transparent", text_color=MUTED, hover_color=CARD_HOVER,
         font=ctk.CTkFont(size=12), command=command,
     )
@@ -118,6 +122,7 @@ class FormDialog(ctk.CTkToplevel):
                 entry = ctk.CTkCheckBox(
                     body, text=label, text_color=TEXT, font=ctk.CTkFont(size=12),
                     border_color=BORDER, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                    checkmark_color=ON_ACCENT,
                 )
                 entry.pack(fill="x", padx=10, pady=(14 if i == 0 else 10, 0))
                 if value:
@@ -164,7 +169,8 @@ class FormDialog(ctk.CTkToplevel):
             if kind in ("dir", "file"):
                 ctk.CTkButton(
                     body,
-                    text="📁 浏览目录..." if kind == "dir" else "📁 浏览...",
+                    text="  浏览目录…" if kind == "dir" else "  浏览…",
+                    image=icon("folder-open", MUTED, 13), compound="left",
                     height=28, corner_radius=8, fg_color="transparent",
                     border_width=1, border_color=BORDER, text_color=MUTED,
                     hover_color=CARD_HOVER,
@@ -175,7 +181,7 @@ class FormDialog(ctk.CTkToplevel):
 
         ctk.CTkButton(
             footer, text="保存", width=100, height=32, corner_radius=8,
-            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff",
+            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=ON_ACCENT,
             font=ctk.CTkFont(size=12, weight="bold"), command=self._submit,
         ).pack()
         (first or self).focus_set()

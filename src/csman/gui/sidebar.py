@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections import Counter
-
 import customtkinter as ctk
+from PIL import Image, ImageDraw
 
 from .. import __version__
+from .banner import _font
+from .icons import icon
 from .theme import (
     ACCENT,
     ACCENT_HOVER,
@@ -19,6 +20,78 @@ from .theme import (
     SIDEBAR_WIDTH,
     TEXT,
 )
+
+# 头像底色：挑一组低饱和颜色，深浅色主题下都不刺眼，也方便靠颜色区分项目
+_AVATAR_COLORS = (
+    "#5B8DEF",
+    "#8B7BF0",
+    "#4FAE9E",
+    "#E0915A",
+    "#C9739B",
+    "#67A06B",
+)
+
+
+def _avatar_image(name: str, size: int = 22) -> ctk.CTkImage:
+    """生成首字母头像（圆角方块 + 白色粗体字），用图片避免 emoji 字宽问题。"""
+    text = (name.strip() or "?")[0].upper()
+    color = _AVATAR_COLORS[sum(map(ord, name)) % len(_AVATAR_COLORS)]
+    s = 2  # 2 倍图，高分屏下不糊
+    px = size * s
+    img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle((0, 0, px - 1, px - 1), radius=7 * s, fill=color)
+    draw.text(
+        (px / 2, px / 2 - 1),
+        text,
+        font=_font(11 * s, True),
+        fill="#ffffff",
+        anchor="mm",
+    )
+    return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+
+
+class ProjectRow:
+    """侧栏里的一个项目行：左侧选中强调条 + 首字母头像 + 名称。"""
+
+    HEIGHT = 38
+
+    def __init__(self, master, name: str, command) -> None:
+        self.frame = ctk.CTkFrame(
+            master, fg_color="transparent", corner_radius=8, height=self.HEIGHT
+        )
+        self.frame.pack_propagate(False)
+        self.frame.pack(fill="x", pady=1)
+
+        self._avatar = _avatar_image(name)  # 保持引用，避免被回收
+        self.button = ctk.CTkButton(
+            self.frame,
+            text=f"  {name}",
+            image=self._avatar,
+            compound="left",
+            height=self.HEIGHT,
+            corner_radius=8,
+            anchor="w",
+            fg_color="transparent",
+            text_color=MUTED,
+            hover_color=CARD_HOVER,
+            font=ctk.CTkFont(size=13),
+            command=command,
+        )
+        self.button.pack(fill="both", expand=True, padx=(8, 0))
+
+        # 放在按钮之后创建，保证显示在按钮上层
+        self._bar = ctk.CTkFrame(
+            self.frame, width=3, height=18, corner_radius=2, fg_color=SIDEBAR
+        )
+        self._bar.place(x=1, rely=0.5, anchor="w")
+
+    def set_selected(self, selected: bool) -> None:
+        self.button.configure(
+            fg_color=SELECTED if selected else "transparent",
+            text_color=TEXT if selected else MUTED,
+        )
+        self._bar.configure(fg_color=ACCENT if selected else SIDEBAR)
 
 
 class SidebarMixin:
@@ -39,19 +112,19 @@ class SidebarMixin:
         ).pack(side="left", padx=(6, 0), pady=(5, 0))
 
         ctk.CTkButton(
-            top, width=30, height=28, text="⚙", fg_color="transparent", border_width=1,
-            border_color=BORDER, text_color=MUTED, hover_color=CARD_HOVER,
-            command=self.open_settings,
+            top, width=30, height=28, text="", image=icon("settings", MUTED, 15),
+            fg_color="transparent", border_width=1, border_color=BORDER,
+            hover_color=CARD_HOVER, command=self.open_settings,
         ).pack(side="right")
         ctk.CTkButton(
-            top, width=30, height=28, text="⟳", fg_color="transparent", border_width=1,
-            border_color=BORDER, text_color=MUTED, hover_color=CARD_HOVER,
-            command=self.reload_projects,
+            top, width=30, height=28, text="", image=icon("refresh-cw", MUTED, 15),
+            fg_color="transparent", border_width=1, border_color=BORDER,
+            hover_color=CARD_HOVER, command=self.reload_projects,
         ).pack(side="right", padx=(0, 6))
         ctk.CTkButton(
-            top, width=30, height=28, text="🩺", fg_color="transparent", border_width=1,
-            border_color=BORDER, text_color=MUTED, hover_color=CARD_HOVER,
-            command=self.check_health,
+            top, width=30, height=28, text="", image=icon("stethoscope", MUTED, 15),
+            fg_color="transparent", border_width=1, border_color=BORDER,
+            hover_color=CARD_HOVER, command=self.check_health,
         ).pack(side="right", padx=(0, 6))
 
         ctk.CTkLabel(
@@ -63,15 +136,36 @@ class SidebarMixin:
         self.search_var.trace_add("write", self._on_search_change)
         search_row = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         search_row.pack(fill="x", padx=14, pady=(0, 8))
-        ctk.CTkEntry(
-            search_row, placeholder_text="🔍 搜索项目...", textvariable=self.search_var,
-            height=32, corner_radius=8, fg_color=CARD, border_color=BORDER,
+        # 搜索框自绘：外框 + 放大镜 + 无边框输入框（CTkEntry 内部无法放图标）
+        search_box = ctk.CTkFrame(
+            search_row, fg_color=CARD, corner_radius=8,
+            border_width=1, border_color=BORDER, height=32,
+        )
+        search_box.pack(side="left", fill="x", expand=True)
+        search_box.pack_propagate(False)
+        ctk.CTkLabel(
+            search_box, text="", image=icon("search", MUTED, 14)
+        ).pack(side="left", padx=(10, 4))
+        # 不直接把 StringVar 交给 CTkEntry：本地版本里带 textvariable 时占位文字不会显示
+        self.search_entry = ctk.CTkEntry(
+            search_box, placeholder_text="搜索项目…",
+            height=26, corner_radius=0, border_width=0, fg_color="transparent",
             text_color=TEXT, placeholder_text_color=MUTED,
-        ).pack(side="left", fill="x", expand=True)
+            font=ctk.CTkFont(size=12),
+        )
+        self.search_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.search_entry.bind("<KeyRelease>", self._sync_search)
+        self.search_entry.bind(
+            "<FocusIn>", lambda _e: search_box.configure(border_color=ACCENT)
+        )
+        self.search_entry.bind(
+            "<FocusOut>", lambda _e: search_box.configure(border_color=BORDER)
+        )
         ctk.CTkButton(
-            search_row, text="＋", width=32, height=32, corner_radius=8,
-            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff",
-            font=ctk.CTkFont(size=16, weight="bold"),
+            search_row, text="", image=icon("plus", ACCENT, 18),
+            width=32, height=32, corner_radius=8,
+            fg_color="transparent", border_width=1, border_color=BORDER,
+            hover_color=CARD_HOVER,
             command=self.open_add_project_dialog,
         ).pack(side="left", padx=(8, 0))
 
@@ -80,6 +174,11 @@ class SidebarMixin:
             scrollbar_button_color=BORDER, scrollbar_button_hover_color=MUTED,
         )
         self.project_list.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+
+    def _sync_search(self, _event=None) -> None:
+        value = self.search_entry.get()
+        if value != self.search_var.get():
+            self.search_var.set(value)
 
     def _on_search_change(self, *_args) -> None:
         if self._search_after_id is not None:
@@ -102,48 +201,57 @@ class SidebarMixin:
             or keyword in (p["group"] or "").lower()
             or keyword in (p["description"] or "").lower()
         ]
-        # csman project-list --json 已按分组排好序，GUI 不再自己排序
 
         if not projects:
-            ctk.CTkLabel(
-                self.project_list,
-                text="没有匹配的项目" if keyword else "注册表为空\ncsman project-add <名字> <路径>",
-                text_color=MUTED, font=ctk.CTkFont(size=12),
-            ).pack(pady=24)
+            self._render_list_empty(bool(keyword))
             return
 
-        counts = Counter(p["group"] or "" for p in projects)
-        current_group: str | None = None
+        # 同名分组归到一起（后端排序在未配置分组顺序时是按名字排的，直接渲染会出现重复组标题）
+        grouped: dict[str, list[dict]] = {}
         for p in projects:
-            if p["group"] != current_group:
-                current_group = p["group"]
-                ctk.CTkLabel(
-                    self.project_list,
-                    text=f"{current_group or '未分组'}   {counts[current_group or '']}",
-                    font=ctk.CTkFont(size=11, weight="bold"),
-                    text_color=MUTED,
-                    anchor="w",
-                ).pack(fill="x", padx=14, pady=(12, 4))
+            grouped.setdefault(p["group"] or "", []).append(p)
 
-            btn = ctk.CTkButton(
-                self.project_list,
-                text=f"  {p['name']}",
-                height=32,
-                corner_radius=8,
-                anchor="w",
-                fg_color="transparent",
-                text_color=MUTED,
-                hover_color=CARD_HOVER,
-                font=ctk.CTkFont(size=13),
-                command=lambda pp=p: self.select_project(pp["name"]),
-            )
-            btn.pack(fill="x", padx=8, pady=1)
-            self._project_buttons[p["name"]] = btn
-            self._style_project_button(btn, self.selected_name == p["name"])
+        for group, items in grouped.items():
+            self._build_group_header(group or "未分组", len(items))
+            for p in items:
+                row = ProjectRow(
+                    self.project_list,
+                    p["name"],
+                    lambda pp=p: self.select_project(pp["name"]),
+                )
+                self._project_buttons[p["name"]] = row
+                self._style_project_button(row, self.selected_name == p["name"])
+
+    def _build_group_header(self, title: str, count: int) -> None:
+        """组标题：组名 + 数量小胶囊。"""
+        header = ctk.CTkFrame(self.project_list, fg_color="transparent")
+        header.pack(fill="x", padx=14, pady=(12, 4))
+        ctk.CTkLabel(
+            header, text=title, font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=MUTED, anchor="w",
+        ).pack(side="left")
+        ctk.CTkLabel(
+            header, text=str(count), width=22, height=16, corner_radius=8,
+            fg_color=CARD, text_color=MUTED, font=ctk.CTkFont(size=10),
+        ).pack(side="left", padx=(6, 0))
+
+    def _render_list_empty(self, searching: bool) -> None:
+        """列表为空时的占位：图标 + 标题 + 操作提示。"""
+        box = ctk.CTkFrame(self.project_list, fg_color="transparent")
+        box.pack(fill="x", pady=(36, 0))
+        ctk.CTkLabel(
+            box, text="", image=icon("search" if searching else "folder", MUTED, 26)
+        ).pack()
+        ctk.CTkLabel(
+            box, text="没有匹配的项目" if searching else "还没有项目",
+            font=ctk.CTkFont(size=12, weight="bold"), text_color=MUTED,
+        ).pack(pady=(8, 0))
+        ctk.CTkLabel(
+            box,
+            text="换个关键词试试" if searching else "点右侧的加号按钮，或执行\ncsman project-add <名字> <路径>",
+            font=ctk.CTkFont(size=11), text_color=MUTED, justify="center",
+        ).pack(pady=(4, 0))
 
     @staticmethod
-    def _style_project_button(btn: ctk.CTkButton, selected: bool) -> None:
-        btn.configure(
-            fg_color=SELECTED if selected else "transparent",
-            text_color=TEXT if selected else MUTED,
-        )
+    def _style_project_button(row: ProjectRow, selected: bool) -> None:
+        row.set_selected(selected)

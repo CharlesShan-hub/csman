@@ -124,6 +124,31 @@ def test_hide_scripts(tmp_path: Path):
         registry.set_script_hidden("demo", "nope", True)
 
 
+def test_script_notes(tmp_path: Path):
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    write(demo / "justfile", """
+        build:
+            echo ok
+
+        dev:
+            echo dev
+        """)
+    registry.add_project(str(demo), name="demo")
+
+    registry.set_script_note("demo", "dev", "本地起前后端")
+    p = registry.load_projects()[0]
+    assert p.script_notes == {"dev": "本地起前后端"}
+    info = p.to_json_dict()
+    assert {s["name"]: s["description"] for s in info["scripts"]}["dev"] == "本地起前后端"
+
+    # 空白备注等于清除
+    registry.set_script_note("demo", "dev", "   ")
+    assert registry.load_projects()[0].script_notes == {}
+    with pytest.raises(ValueError, match="没有脚本"):
+        registry.set_script_note("demo", "nope", "x")
+
+
 def test_extra_scripts_and_connections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
 

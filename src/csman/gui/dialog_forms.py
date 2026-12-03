@@ -8,6 +8,7 @@ import customtkinter as ctk
 
 from .. import backup as backup_mod
 from .dialog_base import FormDialog, _ghost_button, _make_modal
+from .icons import icon
 from .theme import (
     BG,
     BORDER,
@@ -126,9 +127,11 @@ class HealthDialog(ctk.CTkToplevel):
                 ).pack(side="right")
             is_error = item["level"] == "error"
             ctk.CTkLabel(
-                row, text="✕" if is_error else "!", width=18,
-                text_color=DANGER if is_error else WARN,
-                font=ctk.CTkFont(size=12, weight="bold"),
+                row, text="", width=18,
+                image=icon(
+                    "x" if is_error else "triangle-alert",
+                    DANGER if is_error else WARN, 13,
+                ),
             ).pack(side="left", anchor="n")
             text = (
                 f"{item['project']} · {item['message']}"
@@ -397,6 +400,20 @@ class ProjectDialog(FormDialog):
             required=("name", "path"),
             validate=lambda v: None if os.path.isdir(v["path"]) else f"目录不存在：{v['path']}",
             size="520x500",
+        )
+
+
+class ScriptNoteDialog(FormDialog):
+    """编辑脚本备注，提交后 on_submit(note)。"""
+
+    def __init__(self, master, title: str, on_submit, note: str = ""):
+        super().__init__(
+            master, title,
+            lambda v: on_submit(v["note"]),
+            fields=[
+                ("note", "备注（可空、可多行；悬浮脚本时显示在底部状态栏）", note, "multiline"),
+            ],
+            size="520x360",
         )
 
 

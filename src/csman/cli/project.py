@@ -195,3 +195,34 @@ def script_show(
     """取消隐藏脚本。"""
     _act(registry.set_script_hidden, project, script, False)
     console.print(f"[green]已取消隐藏[/green] 脚本 {script}")
+
+
+@app.command("script-note")
+def script_note(
+    project: str = typer.Argument(..., help="项目名"),
+    script: str = typer.Argument(..., help="脚本名"),
+    text: str | None = typer.Option(None, "--text", "-t", help="备注内容；省略则查看当前备注"),
+    clear: bool = typer.Option(False, "--clear", help="清除备注"),
+):
+    """查看 / 设置脚本备注（GUI 里悬浮脚本时显示在底部状态栏）。"""
+    if clear:
+        _act(registry.set_script_note, project, script, "")
+        console.print(f"[green]已清除备注[/green] 脚本 {script}")
+        return
+    if text is None:
+        p = next(
+            (x for x in registry.load_projects() if x.name.lower() == project.lower()),
+            None,
+        )
+        if p is None:
+            console.print(f"[red]未注册项目：{project}[/red]")
+            raise typer.Exit(1)
+        s = p.get_script(script)
+        if s is None:
+            console.print(f"[red]脚本「{script}」不存在[/red]，可用脚本：")
+            _print_scripts(p)
+            raise typer.Exit(1)
+        console.print(f"[bold]{s.name}[/bold]  {s.description or '[dim]（无备注）[/dim]'}")
+        return
+    _act(registry.set_script_note, project, script, text)
+    console.print(f"[green]已保存备注[/green] 脚本 {script}")

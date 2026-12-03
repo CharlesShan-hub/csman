@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
+from .icons import icon
 from .theme import (
     ACCENT,
     ACCENT_HOVER,
@@ -18,14 +19,15 @@ from .theme import (
     DANGER,
     DANGER_HOVER,
     MUTED,
+    ON_ACCENT,
     TEXT,
     WARN,
 )
 
 _ICONS = {
-    "info": ("ℹ", ACCENT),
-    "warn": ("!", WARN),
-    "error": ("✕", DANGER),
+    "info": ("info", ACCENT),
+    "warn": ("triangle-alert", WARN),
+    "error": ("x", DANGER),
 }
 
 
@@ -48,7 +50,7 @@ class _MessageDialog(ctk.CTkToplevel):
         except Exception:
             pass
 
-        icon, icon_color = _ICONS.get(kind, _ICONS["info"])
+        icon_name, icon_color = _ICONS.get(kind, _ICONS["info"])
         lines = sum(max(1, len(line) // 30 + 1) for line in message.splitlines())
         height = min(440, 168 + lines * 20)
         self._place(master, 460, height)
@@ -62,13 +64,13 @@ class _MessageDialog(ctk.CTkToplevel):
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(16, 4))
         ctk.CTkButton(
-            head, text="✕", width=24, height=24, corner_radius=6,
-            fg_color="transparent", text_color=MUTED, hover_color=CARD_HOVER,
-            font=ctk.CTkFont(size=12), command=self._cancel,
+            head, text="", image=icon("x", MUTED, 14),
+            width=24, height=24, corner_radius=6,
+            fg_color="transparent", hover_color=CARD_HOVER,
+            command=self._cancel,
         ).pack(side="right")
         icon_label = ctk.CTkLabel(
-            head, text=icon, width=22, text_color=icon_color,
-            font=ctk.CTkFont(size=20, weight="bold"),
+            head, text="", width=22, image=icon(icon_name, icon_color, 20),
         )
         icon_label.pack(side="left")
         title_label = ctk.CTkLabel(
@@ -92,7 +94,7 @@ class _MessageDialog(ctk.CTkToplevel):
             footer, text=ok_text, width=88, height=30, corner_radius=8,
             fg_color=DANGER if danger else ACCENT,
             hover_color=DANGER_HOVER if danger else ACCENT_HOVER,
-            text_color="#ffffff", font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#ffffff" if danger else ON_ACCENT, font=ctk.CTkFont(size=12, weight="bold"),
             command=self._ok,
         ).pack(side="right")
         if confirm:

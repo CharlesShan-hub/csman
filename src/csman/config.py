@@ -27,8 +27,8 @@ DEFAULTS: dict = {
     "terminal": _default_terminal(),
     # GUI 外观：dark / light / system
     "appearance": "dark",
-    # GUI 主题名（themes.py）：深海 / 暖夜 / 晴空 / 米白
-    "theme": "深海",
+    # GUI 主题名（themes.py）：玄青 / 黛绿 / 竹青 / 米白
+    "theme": "玄青",
     # GUI 窗口图标（assets/logos/png 里的名字）
     "logo": DEFAULT_LOGO,
 }

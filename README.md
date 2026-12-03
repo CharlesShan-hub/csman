@@ -38,6 +38,9 @@ csman run 合环 all-up
 csman script-hide 合环 deploy
 csman script-show 合环 deploy
 
+# 给脚本写备注（GUI 里悬浮脚本时显示在底部状态栏）
+csman script-note 合环 deploy --text "部署到测试环境"
+
 # SSH：连接全局注册，项目按名字引用（密码存凭据管理器，自动输密码）
 csman connection-add 小院 sysuser 10.15.50.133:5022
 csman project-connection-add 合环 小院
@@ -144,12 +147,12 @@ csman editor-remove TraeCN
 ```bash
 csman config editor <名字或路径>   # 全局默认编辑器
 csman config logo <图标名>         # 窗口图标，不带参数可看全部可选
-csman config appearance [模式] [主题]  # 深色 / 浅色 / 跟随系统，如 light 晴空
+csman config appearance [模式] [主题]  # 深色 / 浅色 / 跟随系统，如 light 竹青
 csman config terminal [终端名]      # 新终端类型（Windows：wt / powershell / cmd；Linux：auto 等）
 csman config show [--json]
 ```
 
-GUI 里点侧栏顶部 ⚙ 打开设置面板：全局连接管理（＋ / ✎ / ✕，支持搜索，连接名和字段都可改，修改同步到所有引用项目，编辑时可勾选清除已存密码）、编辑器管理（勾选＝全局默认）、界面（深色 / 浅色 / 跟随系统，深海 / 暖夜 / 晴空 / 米白 四套配色，切换后自动重启生效）、图标（内置 20 个，点一下立即切换）、命令行（新终端类型随平台变化；Windows 可一键加入 / 移除用户 PATH）、备份与恢复、介绍（logo、版本、简介与 GitHub 仓库入口）。
+GUI 里点侧栏顶部 ⚙ 打开设置面板：全局连接管理（＋ / ✎ / ✕，支持搜索，连接名和字段都可改，修改同步到所有引用项目，编辑时可勾选清除已存密码）、编辑器管理（勾选＝全局默认）、界面（深色 / 浅色 / 跟随系统，玄青 / 黛绿 / 竹青 / 米白 四套配色，切换后自动重启生效）、图标（内置 20 个，点一下立即切换）、命令行（新终端类型随平台变化；Windows 可一键加入 / 移除用户 PATH）、备份与恢复、介绍（品牌横幅、版本、简介与 GitHub 仓库入口）。
 
 图标素材来自 iconfont 的[猫猫合集](https://www.iconfont.cn/collections/detail?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057)，设置面板里也放了入口，觉得好看可以去原帖支持作者。
 
@@ -192,7 +195,7 @@ csman gui        # 直接打开；裸 csman 也会直接打开它
 - 左侧：搜索 + 按分组的项目列表，＋ 添加项目，🩺 体检，⚙ 设置，⟳ 刷新
 - 右侧详情（卡片式）：
   - 顶部项目卡：分组、路径、编辑器打开 / 打开目录 / 修改信息 / 移出项目
-  - 脚本：三列网格，新窗口运行；右键脚本可「隐藏」，卡片右上角眼睛按钮切换显示 / 隐藏已隐藏脚本（只影响 GUI，`csman run` 仍可运行）；没有脚本时显示提示
+  - 脚本：三列网格，新窗口运行；右键脚本可「添加 / 编辑备注」或「隐藏」，悬浮时底部状态栏显示备注（没有备注则显示命令），卡片右上角眼睛按钮切换显示 / 隐藏已隐藏脚本（只影响 GUI，`csman run` 仍可运行）；没有脚本时显示提示
   - 连接：＋ 从已保存的全局连接里选，行内连接、复制密码、✕ 移出项目（全局连接在 ⚙ 里改）
   - 数据库：备忘列表（类型 / 地址 / 用户 / 备注），行内复制地址、复制密码、✎ 编辑、✕ 移出；只记录不连库
   - 链接：记录内网系统 / Git 仓库 / 文档 / Jira，行内打开、✎ 编辑、✕ 移出
@@ -258,12 +261,12 @@ src/csman/
 └── gui/
     ├── app.py          主窗口组装、状态栏、体检、设置、项目增删
     ├── sidebar.py      左侧项目列表与搜索
-    ├── detail.py       右侧项目详情渲染
+    ├── detail/         右侧项目详情（panel 布局、scripts 脚本区、resources 资源行）
     ├── actions.py      详情卡片上的动作与弹窗
     ├── dialogs.py      弹窗门面（保持原有导入路径）
     ├── dialog_base.py  FormDialog 通用表单基类与弹窗辅助
     ├── dialog_forms.py 各业务弹窗
-    ├── settings.py     设置面板
+    ├── settings/       设置面板（dialog 外壳 + pages/ 各设置页）
     ├── message.py      提示 / 确认弹窗（替代系统 messagebox）
     └── theme.py        按当前主题导出颜色常量
 ```
@@ -288,6 +291,6 @@ GUI 依赖已注册的 csman 命令，开发时先 `pip install -e .[dev]`。
 - [x] **M9 加密备份**：`.csmanbak` 口令加密（含密码 + 明文口令提示），GUI 设置面板一键导出 / 恢复
 - [x] **M10 项目体检**：目录 / justfile / 打开方式 / 编辑器失效检查，`doctor` 命令 + GUI 🩺 结果面板
 - [x] **M11 安装与终端**：双击 exe 直接 GUI（自动隐藏控制台）、设置面板一键加入 / 移除用户 PATH、新终端可选 Windows Terminal / PowerShell / cmd；Linux 自动探测终端模拟器（实验性）
-- [x] **M12 界面主题**：设置「界面」页，深色 / 浅色 / 跟随系统，深海 / 暖夜 / 晴空 / 米白 四套配色，切换后自动重启并回到设置页
+- [x] **M12 界面主题**：设置「界面」页，深色 / 浅色 / 跟随系统，玄青 / 黛绿 / 竹青 / 米白 四套配色，切换后自动重启并回到设置页
 - [x] **M13 介绍页**：设置面板新增「介绍」，展示当前图标、版本、简介与 GitHub 入口
 - [x] **M14 Linux 实验支持**：终端自动探测、`xdg-open`、编辑器探测、SSH askpass 脚本、keyring 回退；实测与打包见 [todo.md](todo.md)

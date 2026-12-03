@@ -11,6 +11,7 @@ from .dialogs import (
     ConnectionPickerDialog,
     DatabaseDialog,
     OpenDialog,
+    ScriptNoteDialog,
     SecretDialog,
     SiteDialog,
 )
@@ -79,6 +80,27 @@ class ActionsMixin:
             reload_on_success=True,
         )
 
+    def set_script_note(self, script_name: str, note: str) -> None:
+        if self.selected_name is None:
+            return
+        args = ["script-note", self.selected_name, script_name]
+        if note.strip():
+            args += ["--text", note]
+            ok_msg = f"已保存备注：{script_name}"
+        else:
+            args += ["--clear"]
+            ok_msg = f"已清除备注：{script_name}"
+        self._do_action(*args, ok_msg=ok_msg, reload_on_success=True)
+
+    def edit_script_note(self, script: dict) -> None:
+        if self.selected_name is None:
+            return
+        ScriptNoteDialog(
+            self, f"脚本备注 · {script['name']}",
+            lambda note: self.set_script_note(script["name"], note),
+            note=script.get("description") or "",
+        )
+
     def open_editor(self) -> None:
         if self.selected_name is None:
             return
@@ -123,7 +145,7 @@ class ActionsMixin:
         attached = {c["name"].lower() for c in (project["connections"] if project else [])}
         options = [c for c in available if c["name"].lower() not in attached]
         if not options:
-            self._set_status("没有可添加的全局连接，先在 ⚙ 设置里添加", error=True)
+            self._set_status("没有可添加的全局连接，先在设置里添加", error=True)
             return
 
         def pick(name: str) -> None:

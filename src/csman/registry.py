@@ -41,6 +41,14 @@ def _entry_to_project(
         else:
             scripts.append(Script(name=str(sname), cmd=str(sval), source="yaml"))
 
+    # 脚本备注单独一张表：justfile 脚本每次现解析，不能写进 scripts:
+    notes = {
+        str(k): str(v) for k, v in (entry.get("script_notes") or {}).items() if v
+    }
+    for s in scripts:
+        if s.name in notes:
+            s.description = notes[s.name]
+
     if global_conns is None:
         global_conns = connections.load_connections()
     resolved: dict[str, Connection] = {}
@@ -103,6 +111,7 @@ def _entry_to_project(
         description=str(entry.get("description") or ""),
         default_script=entry.get("default_script"),
         hidden_scripts=[str(n) for n in (entry.get("hidden_scripts") or [])],
+        script_notes=notes,
         scripts=scripts,
         connections=resolved,
         secrets=secs,
@@ -128,6 +137,12 @@ def _project_to_entry(p: Project) -> dict:
     hidden = [n for n in p.hidden_scripts if p.get_script(n) is not None]
     if hidden:
         entry["hidden_scripts"] = hidden
+
+    notes = {
+        n: t for n, t in p.script_notes.items() if t and p.get_script(n) is not None
+    }
+    if notes:
+        entry["script_notes"] = notes
 
     refs = list(p.connections)
     if refs:
@@ -278,6 +293,29 @@ def set_script_hidden(project: str, script: str, hidden: bool) -> Project:
         names.discard(script)
     # 按脚本顺序保存，yaml 稳定
     p.hidden_scripts = [s.name for s in p.scripts if s.name in names]
+    save_projects(projects)
+    return p
+
+
+def set_script_note(project: str, script: str, note: str) -> Project:
+    """设置脚本备注；传空字符串表示清除。"""
+    projects = load_projects()
+    p = _require_project(projects, project)
+    s = p.get_script(script)
+    if s is None:
+        raise ValueError(f"项目 {p.name} 没有脚本「{script}」")
+    note = note.strip()
+    if note:
+        p.script_notes[script] = note
+    else:
+        p.script_notes.pop(script, None)
+    s.description = note
+    # 按脚本顺序保存，yaml 稳定
+    p.script_notes = {
+        x.name: p.script_notes[x.name]
+        for x in p.scripts
+        if x.name in p.script_notes
+    }
     save_projects(projects)
     return p
 
