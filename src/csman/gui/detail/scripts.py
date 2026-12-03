@@ -67,12 +67,42 @@ class ScriptsMixin:
 
         系统自带的 tk.Menu 在 Windows 上无视 fg/bg 配色，只有一块浅灰方块，
         和深色界面很割裂；这里用无边框 Toplevel + CTk 按钮自绘一个。
-        同一时间只保留一个菜单：再次弹出会先关掉旧的。
+        同一时间只保留一个菜单；items 里某项的值是列表时，渲染成二级菜单。
         """
         self._close_menu()
 
+        def close_all(_: object = None) -> None:
+            self._close_menu()
+
+        root = self._build_menu_window(x, y, items, close_all)
+        self._menu = root
+        self._menus = [root]
+
+        def on_click(event) -> None:
+            # 菜单内部的点击交给按钮自己的 ButtonRelease，点外面才关
+            try:
+                if event.widget.winfo_toplevel() in self._menus:
+                    return
+            except Exception:
+                pass
+            close_all()
+
+        def arm() -> None:
+            # 等当前点击事件走完再全局监听左键，避免打开菜单的那一下把菜单关上
+            if self._menu is root:
+                self.bind_all("<Button-1>", on_click)
+
+        self.after_idle(arm)
+        root.bind("<Escape>", close_all)
+        root.bind("<FocusOut>", close_all)  # 点到别的窗口（包括别的应用）也关掉
+        root.focus_force()
+
+    def _build_menu_window(
+        self, x: int, y: int, items: list[tuple[str, object]], close_all,
+        *, flip_from: int | None = None,
+    ) -> tk.Toplevel:
+        """建一个菜单窗口；flip_from 给了就表示是二级菜单，右边放不下时翻到左侧。"""
         top = tk.Toplevel(self)
-        self._menu = top
         top.overrideredirect(True)
         top.attributes("-topmost", True)
         top.configure(bg=CARD)
@@ -81,48 +111,119 @@ class ScriptsMixin:
         )
         frame.pack(fill="both", expand=True)
 
-        def close(_: object = None) -> None:
-            self._close_menu()
-
         for i, (label, cmd) in enumerate(items):
-            def run(c=cmd) -> None:
-                close()
-                c()
-            ctk.CTkButton(
-                frame, text=label, width=132, height=32, corner_radius=6,
-                anchor="w", fg_color="transparent", hover_color=CARD_HOVER,
-                text_color=TEXT, font=ctk.CTkFont(size=12), command=run,
-            ).pack(fill="x", padx=4, pady=(4 if i == 0 else 0, 4))
+            has_sub = isinstance(cmd, list)
+            btn = ctk.CTkButton(
+                frame, text=f"{label}  ›" if has_sub else label, width=132,
+                height=32, corner_radius=6, anchor="w", fg_color="transparent",
+                hover_color=CARD_HOVER, text_color=TEXT,
+                font=ctk.CTkFont(size=12),
+            )
+            btn.pack(fill="x", padx=4, pady=(4 if i == 0 else 0, 4))
+            if has_sub:
+                # 鼠标移上去就展开二级菜单，点击也行
+                btn.configure(
+                    command=lambda b=btn, sub=cmd: self._open_submenu(b, sub, close_all)
+                )
+                btn.bind(
+                    "<Enter>",
+                    lambda _e, b=btn, sub=cmd: self._open_submenu(b, sub, close_all),
+                )
+                btn.bind("<Leave>", lambda _e: self._schedule_submenu_close())
+            else:
+                def run(c=cmd) -> None:
+                    close_all()
+                    c()
+
+                btn.configure(command=run)
+                btn.bind("<Enter>", lambda _e: self._schedule_submenu_close())
 
         top.update_idletasks()
         w, h = top.winfo_reqwidth(), top.winfo_reqheight()
-        x = min(x, top.winfo_screenwidth() - w - 8)
-        y = min(y, top.winfo_screenheight() - h - 8)
-        top.geometry(f"+{max(0, x)}+{max(0, y)}")
+        if flip_from is not None and x + w > top.winfo_screenwidth() - 8:
+            x = flip_from - w - 2
+        x = min(max(0, x), top.winfo_screenwidth() - w - 8)
+        y = min(max(0, y), top.winfo_screenheight() - h - 8)
+        top.geometry(f"+{x}+{y}")
+        return top
 
-        def arm() -> None:
-            # 等当前点击事件走完再全局监听左键，避免打开菜单的那一下把菜单关上
-            if self._menu is top:
-                self.bind_all("<Button-1>", close)
+    def _open_submenu(self, btn, items: list[tuple[str, object]], close_all) -> None:
+        if self._menu is None:
+            return
+        if self._submenu is not None and self._submenu_for is btn:
+            self._cancel_submenu_close()
+            return
+        self._cancel_submenu_close()
+        self._close_submenu()
 
-        self.after_idle(arm)
-        top.bind("<Escape>", close)
-        top.bind("<FocusOut>", close)  # 点到别的窗口（包括别的应用）也关掉
-        top.focus_force()
+        sub = self._build_menu_window(
+            btn.winfo_rootx() + btn.winfo_width() + 2,
+            btn.winfo_rooty(),
+            items,
+            close_all,
+            flip_from=btn.winfo_rootx(),
+        )
+        self._menus.append(sub)
+        self._submenu = sub
+        self._submenu_for = btn
+
+        # 指针停在二级菜单里不算离开；离开后稍等一下再关，留出斜着移过去的时间
+        try:
+            frame = sub.winfo_children()[0]
+            widgets = [sub, frame, *frame.winfo_children()]
+        except Exception:
+            widgets = [sub]
+        for widget in widgets:
+            widget.bind("<Enter>", lambda _e: self._cancel_submenu_close())
+            widget.bind("<Leave>", lambda _e: self._schedule_submenu_close())
+
+    def _schedule_submenu_close(self) -> None:
+        self._cancel_submenu_close()
+        if self._submenu is not None:
+            self._submenu_after = self.after(260, self._close_submenu)
+
+    def _cancel_submenu_close(self) -> None:
+        after_id = getattr(self, "_submenu_after", None)
+        self._submenu_after = None
+        if after_id is not None:
+            try:
+                self.after_cancel(after_id)
+            except Exception:
+                pass
+
+    def _close_submenu(self) -> None:
+        sub = self._submenu
+        self._submenu = None
+        self._submenu_for = None
+        if sub is None:
+            return
+        try:
+            self._menus.remove(sub)
+        except ValueError:
+            pass
+        try:
+            sub.destroy()
+        except Exception:
+            pass
 
     def _close_menu(self) -> None:
-        top = getattr(self, "_menu", None)
-        if top is None:
-            return
+        self._cancel_submenu_close()
+        menus = getattr(self, "_menus", [])
+        self._menus = []
         self._menu = None
+        self._submenu = None
+        self._submenu_for = None
+        if not menus:
+            return
         try:
             self.unbind_all("<Button-1>")
         except Exception:
             pass
-        try:
-            top.destroy()
-        except Exception:
-            pass
+        for top in menus:
+            try:
+                top.destroy()
+            except Exception:
+                pass
 
     def _apply_eye(self, btn: ctk.CTkButton) -> None:
         """按当前开关状态更新眼睛图标与边框颜色（不碰其它控件）。"""

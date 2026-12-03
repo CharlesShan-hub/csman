@@ -60,6 +60,10 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         self._detail_sigs: dict[str, str] = {}
         self._detail_current: ctk.CTkFrame | None = None
         self._menu: tk.Toplevel | None = None  # 当前打开的右键 / 下拉菜单
+        self._menus: list[tk.Toplevel] = []  # 菜单窗口（含二级菜单）
+        self._submenu: tk.Toplevel | None = None
+        self._submenu_for = None  # 二级菜单挂在哪个按钮上
+        self._submenu_after: str | None = None
 
         self._build_statusbar()
         self._build_sidebar()
