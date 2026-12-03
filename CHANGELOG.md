@@ -7,6 +7,7 @@
 
 ### 新增
 
+- 新终端类型 PowerShell 7（`pwsh`）：`csman config terminal pwsh` 或设置 →「命令行」里切换；没装 PowerShell 7 时自动退回 Windows PowerShell
 - 侧栏项目行支持右键菜单：用编辑器打开 / 打开目录 / 修改信息 / 添加（二级菜单：连接、数据库、链接、密钥、打开方式）/ 移出项目，与详情头部操作一致；右键会先选中该项目
 
 ### 修复

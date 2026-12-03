@@ -19,10 +19,11 @@ IS_MACOS = sys.platform == "darwin"
 ASKPASS_FILE = CONFIG_DIR / ("askpass.bat" if IS_WINDOWS else "askpass.sh")
 
 if IS_WINDOWS:
-    # 支持的终端：wt（Windows Terminal + cmd）、PowerShell、经典 cmd
+    # 支持的终端：wt（Windows Terminal + cmd）、PowerShell 7、PowerShell 5.1、经典 cmd
     TERMINALS = {
         "wt": "Windows Terminal",
-        "powershell": "PowerShell",
+        "pwsh": "PowerShell 7",
+        "powershell": "Windows PowerShell",
         "cmd": "命令提示符",
     }
 else:
@@ -54,6 +55,11 @@ def terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
     if IS_WINDOWS:
         if terminal == "wt" and shutil.which("wt"):
             return ["wt", "-d", str(cwd), "cmd", "/k", command]
+        if terminal == "pwsh":
+            # PowerShell 7（scoop / winget 安装）；没装就退回 Windows PowerShell 5.1
+            if shutil.which("pwsh"):
+                return ["pwsh", "-NoExit", "-Command", command]
+            return ["powershell", "-NoExit", "-Command", command]
         if terminal == "powershell":
             return ["powershell", "-NoExit", "-Command", command]
         return ["cmd", "/k", command]
@@ -121,10 +127,10 @@ def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: di
 
     extra_env 会合并进子进程环境并一路继承到终端里的命令（SSH 自动输密码用）。
     """
-    env = {**os.environ, **extra_env} if extra_env else os.environ
-    if IS_WINDOWS and terminal == "powershell":
-        env = _powershell_compatible_env(env)
     argv = terminal_argv(terminal, cwd, command)
+    env = {**os.environ, **extra_env} if extra_env else os.environ
+    if IS_WINDOWS and argv[0] == "powershell":
+        env = _powershell_compatible_env(env)
     if IS_WINDOWS:
         if argv[0] == "wt":
             subprocess.Popen(argv, env=env)

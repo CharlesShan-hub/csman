@@ -39,6 +39,24 @@ def test_terminal_argv(monkeypatch):
     ]
 
 
+def test_terminal_argv_pwsh(monkeypatch):
+    cwd = Path(r"C:\proj")
+    monkeypatch.setattr(
+        runner.shutil, "which",
+        lambda name: r"C:\pwsh.exe" if name == "pwsh" else None,
+    )
+    assert runner.terminal_argv("pwsh", cwd, "just build") == [
+        "pwsh", "-NoExit", "-Command", "just build",
+    ]
+
+
+def test_terminal_pwsh_falls_back_to_windows_powershell(monkeypatch):
+    monkeypatch.setattr(runner.shutil, "which", lambda name: None)
+    assert runner.terminal_argv("pwsh", Path(r"C:\proj"), "just build") == [
+        "powershell", "-NoExit", "-Command", "just build",
+    ]
+
+
 def test_terminal_wt_falls_back_to_cmd(monkeypatch):
     monkeypatch.setattr(runner.shutil, "which", lambda name: None)
     assert runner.terminal_argv("wt", Path(r"C:\proj"), "just build")[0] == "cmd"

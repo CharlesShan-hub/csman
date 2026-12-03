@@ -148,7 +148,7 @@ csman editor-remove TraeCN
 csman config editor <名字或路径>   # 全局默认编辑器
 csman config logo <图标名>         # 窗口图标，不带参数可看全部可选
 csman config appearance [模式] [主题]  # 深色 / 浅色 / 跟随系统，如 light 竹青
-csman config terminal [终端名]      # 新终端类型（Windows：wt / powershell / cmd；Linux：auto 等）
+csman config terminal [终端名]      # 新终端类型（Windows：wt / pwsh / powershell / cmd；Linux：auto 等）
 csman config show [--json]
 ```
 
