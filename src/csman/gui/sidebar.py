@@ -221,6 +221,42 @@ class SidebarMixin:
                 )
                 self._project_buttons[p["name"]] = row
                 self._style_project_button(row, self.selected_name == p["name"])
+                # 右键：先选中该项目，再弹出与详情头部一致的五个操作
+                for seq in ("<Button-3>", "<Button-2>"):
+                    row.button.bind(
+                        seq, lambda e, pp=p: self._show_project_menu(e, pp)
+                    )
+                    row.frame.bind(
+                        seq, lambda e, pp=p: self._show_project_menu(e, pp)
+                    )
+
+    def _show_project_menu(self, event, project: dict) -> None:
+        """侧栏项目行的右键菜单（对齐详情头部五个按钮）。"""
+        self.select_project(project["name"])
+        x, y = event.x_root, event.y_root
+
+        def open_add_menu() -> None:
+            self._popup_menu(
+                x, y,
+                [
+                    ("连接", self.open_add_conn_dialog),
+                    ("数据库", self.open_add_db_dialog),
+                    ("链接", self.open_add_site_dialog),
+                    ("密钥", self.open_add_secret_dialog),
+                    ("打开方式", self.open_add_open_dialog),
+                ],
+            )
+
+        self._popup_menu(
+            x, y,
+            [
+                ("用编辑器打开", self.open_editor),
+                ("打开目录", self.open_folder),
+                ("修改信息", self.open_edit_project_dialog),
+                ("添加…", open_add_menu),
+                ("移出项目", self.remove_project_action),
+            ],
+        )
 
     def _build_group_header(self, title: str, count: int) -> None:
         """组标题：组名 + 数量小胶囊。"""
