@@ -51,9 +51,8 @@ class _MessageDialog(ctk.CTkToplevel):
             pass
 
         icon_name, icon_color = _ICONS.get(kind, _ICONS["info"])
-        lines = sum(max(1, len(line) // 30 + 1) for line in message.splitlines())
-        height = min(440, 168 + lines * 20)
-        self._place(master, 460, height)
+        # 先粗略摆好位置，等内容建完再按实际高度收紧（避免底部留一大片空白）
+        self._place(master, 460, 200)
 
         card = ctk.CTkFrame(
             self, fg_color=CARD, corner_radius=12,
@@ -104,6 +103,10 @@ class _MessageDialog(ctk.CTkToplevel):
                 text_color=MUTED, hover_color=CARD_HOVER,
                 font=ctk.CTkFont(size=12), command=self._cancel,
             ).pack(side="right", padx=(0, 8))
+
+        # 按内容的实际请求高度定窗口大小，短消息不会拖着一截空白
+        self.update_idletasks()
+        self._place(master, 460, min(440, card.winfo_reqheight() + 24))
 
         self.bind("<Return>", lambda _e: self._ok())
         self.bind("<Escape>", lambda _e: self._cancel())
