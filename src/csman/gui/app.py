@@ -59,6 +59,7 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         self._detail_cache: dict[str, ctk.CTkFrame] = {}
         self._detail_sigs: dict[str, str] = {}
         self._detail_current: ctk.CTkFrame | None = None
+        self._menu: tk.Toplevel | None = None  # 当前打开的右键 / 下拉菜单
 
         self._build_statusbar()
         self._build_sidebar()

@@ -67,8 +67,12 @@ class ScriptsMixin:
 
         系统自带的 tk.Menu 在 Windows 上无视 fg/bg 配色，只有一块浅灰方块，
         和深色界面很割裂；这里用无边框 Toplevel + CTk 按钮自绘一个。
+        同一时间只保留一个菜单：再次弹出会先关掉旧的。
         """
+        self._close_menu()
+
         top = tk.Toplevel(self)
+        self._menu = top
         top.overrideredirect(True)
         top.attributes("-topmost", True)
         top.configure(bg=CARD)
@@ -78,15 +82,7 @@ class ScriptsMixin:
         frame.pack(fill="both", expand=True)
 
         def close(_: object = None) -> None:
-            try:
-                self.unbind("<Button-1>", self._menu_bind)
-            except Exception:
-                pass
-            try:
-                top.grab_release()
-            except Exception:
-                pass
-            top.destroy()
+            self._close_menu()
 
         for i, (label, cmd) in enumerate(items):
             def run(c=cmd) -> None:
@@ -103,10 +99,30 @@ class ScriptsMixin:
         x = min(x, top.winfo_screenwidth() - w - 8)
         y = min(y, top.winfo_screenheight() - h - 8)
         top.geometry(f"+{max(0, x)}+{max(0, y)}")
-        # 点主窗口任意处即关闭（菜单是独立 Toplevel，内部点击不会冒泡到这里）
-        self._menu_bind = self.bind("<Button-1>", close, add="+")
+
+        def arm() -> None:
+            # 等当前点击事件走完再全局监听左键，避免打开菜单的那一下把菜单关上
+            if self._menu is top:
+                self.bind_all("<Button-1>", close)
+
+        self.after_idle(arm)
         top.bind("<Escape>", close)
+        top.bind("<FocusOut>", close)  # 点到别的窗口（包括别的应用）也关掉
         top.focus_force()
+
+    def _close_menu(self) -> None:
+        top = getattr(self, "_menu", None)
+        if top is None:
+            return
+        self._menu = None
+        try:
+            self.unbind_all("<Button-1>")
+        except Exception:
+            pass
+        try:
+            top.destroy()
+        except Exception:
+            pass
 
     def _apply_eye(self, btn: ctk.CTkButton) -> None:
         """按当前开关状态更新眼睛图标与边框颜色（不碰其它控件）。"""
