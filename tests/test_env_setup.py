@@ -39,6 +39,28 @@ def test_terminal_argv(monkeypatch):
     ]
 
 
+def test_terminal_argv_wsl(monkeypatch):
+    monkeypatch.setattr(
+        runner.shutil, "which",
+        lambda name: r"C:\Windows\system32\wsl.exe" if name == "wsl" else None,
+    )
+    assert runner.terminal_argv("wsl", Path(r"D:\proj"), "just build") == [
+        "wsl", "--cd", "/mnt/d/proj", "bash", "-lic", "just build; exec bash",
+    ]
+
+
+def test_terminal_wsl_falls_back_to_cmd(monkeypatch):
+    monkeypatch.setattr(runner.shutil, "which", lambda name: None)
+    assert runner.terminal_argv("wsl", Path(r"C:\proj"), "just build")[0] == "cmd"
+
+
+def test_to_wsl_path():
+    assert runner._to_wsl_path(r"C:\Users\u\.csman\askpass-wsl.sh") == (
+        "/mnt/c/Users/u/.csman/askpass-wsl.sh"
+    )
+    assert runner._to_wsl_path(r"relative\path") is None
+
+
 def test_terminal_argv_pwsh(monkeypatch):
     cwd = Path(r"C:\proj")
     monkeypatch.setattr(

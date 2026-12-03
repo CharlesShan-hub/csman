@@ -17,14 +17,17 @@ IS_WINDOWS = os.name == "nt"
 IS_MACOS = sys.platform == "darwin"
 
 ASKPASS_FILE = CONFIG_DIR / ("askpass.bat" if IS_WINDOWS else "askpass.sh")
+# WSL 里要用 POSIX 脚本；Windows 下额外生成一份，通过 /mnt/c/... 路径交给 WSL 里的 ssh
+WSL_ASKPASS_FILE = CONFIG_DIR / "askpass-wsl.sh"
 
 if IS_WINDOWS:
-    # 支持的终端：wt（Windows Terminal + cmd）、PowerShell 7、PowerShell 5.1、经典 cmd
+    # 支持的终端：wt（Windows Terminal + cmd）、PowerShell 7、PowerShell 5.1、经典 cmd、WSL
     TERMINALS = {
         "wt": "Windows Terminal",
         "pwsh": "PowerShell 7",
         "powershell": "Windows PowerShell",
         "cmd": "命令提示符",
+        "wsl": "WSL",
     }
 else:
     TERMINALS = {
@@ -62,6 +65,10 @@ def terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
             return ["powershell", "-NoExit", "-Command", command]
         if terminal == "powershell":
             return ["powershell", "-NoExit", "-Command", command]
+        if terminal == "wsl" and shutil.which("wsl"):
+            # 项目目录映射成 /mnt/d/...；命令跑完留一个交互式 bash（相当于 cmd /k）
+            linux_cwd = _to_wsl_path(str(cwd)) or "/"
+            return ["wsl", "--cd", linux_cwd, "bash", "-lic", f"{command}; exec bash"]
         return ["cmd", "/k", command]
     if IS_MACOS:
         raise ValueError("macOS 终端启动暂未支持，可以先用命令行手动运行")
@@ -122,6 +129,39 @@ def _powershell_compatible_env(env: dict) -> dict:
     return env
 
 
+def _to_wsl_path(path: str) -> str | None:
+    """Windows 路径转 WSL 的 /mnt/... 路径；不是盘符路径就返回 None。"""
+    p = Path(path)
+    if not p.drive or not p.is_absolute():
+        return None
+    drive = p.drive.rstrip(":").lower()
+    rest = str(p)[len(p.drive):].replace("\\", "/")
+    return f"/mnt/{drive}{rest}"
+
+
+def _wsl_env(env: dict) -> dict:
+    """把 ssh 自动输密码用的环境变量带进 WSL。
+
+    WSL 不会自动继承 Windows 环境变量，要在 WSLENV 里点名；
+    SSH_ASKPASS 也得换成 WSL 里能执行的 POSIX 脚本路径。
+    """
+    env = dict(env)
+    if env.get("SSH_ASKPASS") and WSL_ASKPASS_FILE.exists():
+        wsl_askpass = _to_wsl_path(str(WSL_ASKPASS_FILE))
+        if wsl_askpass:
+            env["SSH_ASKPASS"] = wsl_askpass
+    names = [
+        n for n in ("SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY", "CSMAN_SSH_PW")
+        if n in env
+    ]
+    parts = [p for p in env.get("WSLENV", "").split(":") if p]
+    have = {p.split("/")[0] for p in parts}
+    parts.extend(n for n in names if n not in have)
+    if parts:
+        env["WSLENV"] = ":".join(parts)
+    return env
+
+
 def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: dict | None = None) -> None:
     """在新终端窗口执行 command（不阻塞、不捕获输出）。
 
@@ -131,6 +171,8 @@ def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: di
     env = {**os.environ, **extra_env} if extra_env else os.environ
     if IS_WINDOWS and argv[0] == "powershell":
         env = _powershell_compatible_env(env)
+    if IS_WINDOWS and argv[0] == "wsl":
+        env = _wsl_env(env)
     if IS_WINDOWS:
         if argv[0] == "wt":
             subprocess.Popen(argv, env=env)
@@ -175,6 +217,10 @@ def ssh_askpass_env(password: str) -> dict | None:
                 "@echo off\nsetlocal enabledelayedexpansion\necho !CSMAN_SSH_PW!\n",
                 encoding="ascii",
             )
+        # WSL 里的 ssh 要用 POSIX 脚本，必须是 LF 换行，所以按 bytes 写
+        WSL_ASKPASS_FILE.write_bytes(
+            b'#!/bin/sh\nprintf \'%s\\n\' "$CSMAN_SSH_PW"\n'
+        )
     else:
         ASKPASS_FILE.write_text(
             '#!/bin/sh\nprintf \'%s\\n\' "$CSMAN_SSH_PW"\n', encoding="utf-8"

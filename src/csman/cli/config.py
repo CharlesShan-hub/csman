@@ -127,7 +127,7 @@ def config_appearance(
 def config_terminal(
     value: Optional[str] = typer.Argument(None, help="终端名；不给则显示当前设置与可选值"),
 ):
-    """设置新终端窗口类型（Windows：wt / pwsh / powershell / cmd；Linux：auto / gnome-terminal 等）。"""
+    """设置新终端窗口类型（Windows：wt / pwsh / powershell / cmd / wsl；Linux：auto / gnome-terminal 等）。"""
     cfg = _config()
     if value is None:
         cur = str(cfg.get("terminal", next(iter(runner.TERMINALS))))
