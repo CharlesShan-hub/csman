@@ -13,7 +13,7 @@ import yaml
 
 from . import connections, justfile
 from .config import CONFIG_DIR
-from .models import Connection, Database, OpenTarget, Project, Script, Secret, Site
+from .models import Connection, Database, OpenTarget, Project, Script, Secret, Site, Tunnel
 from .storage import atomic_write_text
 
 PROJECTS_FILE = CONFIG_DIR / "projects.yaml"
@@ -85,6 +85,19 @@ def _entry_to_project(
         else:
             sites[str(sname)] = Site(name=str(sname), url=str(sval))
 
+    # 隧道支持两种写法：`名字: 配置路径` 或 `名字: {config: ...}`
+    tunnels: dict[str, Tunnel] = {}
+    raw_tunnels = entry.get("tunnels")
+    if isinstance(raw_tunnels, dict):
+        for tname, tval in raw_tunnels.items():
+            if isinstance(tval, dict):
+                config = tval.get("config")
+                if config is None or not str(config).strip():
+                    continue
+                tunnels[str(tname)] = Tunnel(name=str(tname), config=str(config))
+            elif isinstance(tval, str) and tval.strip():
+                tunnels[str(tname)] = Tunnel(name=str(tname), config=tval)
+
     # 数据库备忘：名字 → {kind, host, port, database, username, note}
     databases: dict[str, Database] = {}
     for dname, dval in (entry.get("databases") or {}).items():
@@ -118,6 +131,7 @@ def _entry_to_project(
         opens=opens,
         default_open=str(entry.get("default_open", "")),
         sites=sites,
+        tunnels=tunnels,
         databases=databases,
         has_project_yaml=False,
         has_justfile=jf is not None,
@@ -173,6 +187,10 @@ def _project_to_entry(p: Project) -> dict:
             site_entries[s.name] = s.url
     if site_entries:
         entry["sites"] = site_entries
+
+    tunnel_entries = {t.name: t.config for t in p.tunnels.values()}
+    if tunnel_entries:
+        entry["tunnels"] = tunnel_entries
 
     db_entries = {}
     for d in p.databases.values():
@@ -234,7 +252,7 @@ def find_project(projects: list[Project], name: str) -> Optional[Project]:
 # 结构完全一样：load → 找项目 → 校验 → 改映射 → save，只有字段名和报错名词不同。
 
 
-_NOUNS = {"sites": "链接", "opens": "打开方式", "databases": "数据库"}
+_NOUNS = {"sites": "链接", "opens": "打开方式", "databases": "数据库", "tunnels": "隧道"}
 
 
 def _require_project(projects: list[Project], name: str) -> Project:
@@ -471,6 +489,21 @@ def update_site(project: str, name: str, **fields) -> Site:
 def remove_site(project: str, name: str) -> Site:
     """移出项目里的一个链接，返回被移除的链接。"""
     return _remove_named(project, "sites", name)
+
+
+def add_tunnel(project: str, name: str, config: str) -> Project:
+    """给项目登记一个 frpc 配置，隧道名在项目内唯一。"""
+    return _add_named(project, "tunnels", Tunnel(name=name, config=config))
+
+
+def update_tunnel(project: str, name: str, **fields) -> Tunnel:
+    """更新隧道字段（只改传入的字段）。"""
+    return _update_named(project, "tunnels", name, fields)
+
+
+def remove_tunnel(project: str, name: str) -> Tunnel:
+    """移出项目里的一个隧道，返回被移除的隧道。"""
+    return _remove_named(project, "tunnels", name)
 
 
 def add_secret(project: str, key: str, description: str = "") -> Project:

@@ -14,6 +14,7 @@ from .dialogs import (
     ScriptNoteDialog,
     SecretDialog,
     SiteDialog,
+    TunnelDialog,
 )
 from .message import ask_yes_no
 
@@ -199,6 +200,37 @@ class ActionsMixin:
             self, f"修改链接 · {s['name']}", submit,
             name=s["name"], url=s["url"], desc=s["description"],
         )
+
+    # ---------- 隧道（全部走 csman 命令） ----------
+
+    def start_tunnel(self, name: str) -> None:
+        if self.selected_name is None:
+            return
+        self._do_action(
+            "tunnel-start", self.selected_name, name,
+            ok_msg=f"已在新窗口启动隧道：{name}",
+        )
+
+    def remove_tunnel(self, name: str) -> None:
+        if self.selected_name is None:
+            return
+        self._confirm_remove(
+            f"确定移出隧道「{name}」？",
+            "tunnel-remove", self.selected_name, name, "-y",
+            ok_msg=f"已移出隧道：{name}",
+        )
+
+    def open_add_tunnel_dialog(self) -> None:
+        if self.selected_name is None:
+            return
+
+        def submit(name: str, config: str) -> None:
+            self._do_action(
+                "tunnel-add", self.selected_name, name, "--config", config,
+                ok_msg=f"已添加隧道：{name}", reload_on_success=True,
+            )
+
+        TunnelDialog(self, f"添加隧道 · {self.selected_name}", submit)
 
     # ---------- 数据库备忘（全部走 csman 命令） ----------
 

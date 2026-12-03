@@ -28,7 +28,7 @@ from .scripts import ScriptsMixin
 
 
 class DetailMixin(ScriptsMixin, ResourcesMixin):
-    """右侧详情：项目卡与脚本 / 连接 / 数据库 / 链接 / 密钥 / 打开方式分区。"""
+    """右侧详情：项目卡与脚本 / 连接 / 数据库 / 隧道 / 链接 / 密钥 / 打开方式分区。"""
 
     def _build_detail(self) -> None:
         self._show_hidden_scripts = False
@@ -252,11 +252,12 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
                     ("链接", self.open_add_site_dialog),
                     ("密钥", self.open_add_secret_dialog),
                     ("打开方式", self.open_add_open_dialog),
+                    ("隧道", self.open_add_tunnel_dialog),
                 ],
             )
 
         add_btn = icon_action(
-            "plus", "添加 · 连接 / 数据库 / 链接 / 密钥 / 打开方式",
+            "plus", "添加 · 连接 / 数据库 / 链接 / 密钥 / 打开方式 / 隧道",
             lambda: None, primary=True,
         )
         add_btn.configure(command=lambda: add_menu(add_btn))
@@ -355,6 +356,13 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
             body = self._section(frame, "数据库", self.open_add_db_dialog, len(dbs))
             for d in dbs:
                 self._render_db_row(body, d)
+
+        # ---- 隧道 ----
+        tunnels = p["tunnels"]
+        if tunnels:
+            body = self._section(frame, "隧道", self.open_add_tunnel_dialog, len(tunnels))
+            for t in tunnels:
+                self._render_tunnel_row(body, t)
 
         # ---- 链接 ----
         sites = p["sites"]

@@ -244,6 +244,7 @@ class SidebarMixin:
                     ("链接", self.open_add_site_dialog),
                     ("密钥", self.open_add_secret_dialog),
                     ("打开方式", self.open_add_open_dialog),
+                    ("隧道", self.open_add_tunnel_dialog),
                 ],
             )
 

@@ -9,7 +9,8 @@
 
 - 新终端类型 WSL（`wsl`）：脚本和 SSH 在 WSL 的 bash 里执行，项目目录自动映射成 `/mnt/...`；SSH 密码经 WSLENV 和 POSIX askpass 脚本自动输入
 - 新终端类型 PowerShell 7（`pwsh`）：`csman config terminal pwsh` 或设置 →「命令行」里切换；没装 PowerShell 7 时自动退回 Windows PowerShell
-- 侧栏项目行支持右键菜单：用编辑器打开 / 打开目录 / 修改信息 / 添加（二级菜单：连接、数据库、链接、密钥、打开方式）/ 移出项目，与详情头部操作一致；右键会先选中该项目
+- 新增「隧道」资源：登记 frpc 配置文件，`tunnel-add` / `tunnel-remove` / `tunnel-start` 三个命令；GUI 详情页一键在新终端启动 frpc
+- 侧栏项目行支持右键菜单：用编辑器打开 / 打开目录 / 修改信息 / 添加（二级菜单：连接、数据库、链接、密钥、打开方式、隧道）/ 移出项目，与详情头部操作一致；右键会先选中该项目
 
 ### 修复
 

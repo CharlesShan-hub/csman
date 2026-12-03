@@ -83,6 +83,14 @@ class Site:
 
 
 @dataclass
+class Tunnel:
+    """一条隧道：登记 frpc 配置文件，csman tunnel 一键在新终端启动。"""
+
+    name: str
+    config: str  # frpc 配置文件路径，相对项目目录或绝对路径
+
+
+@dataclass
 class Database:
     """一条数据库备忘（不连库，只记录地址 / 账号 / 备注）。
 
@@ -151,6 +159,7 @@ class Project:
     opens: dict[str, OpenTarget] = field(default_factory=dict)
     default_open: str = ""  # 项目默认打开方式的名字；空 = 按回退规则选
     sites: dict[str, Site] = field(default_factory=dict)
+    tunnels: dict[str, Tunnel] = field(default_factory=dict)
     databases: dict[str, Database] = field(default_factory=dict)
     secrets: dict[str, Secret] = field(default_factory=dict)
     has_project_yaml: bool = False
@@ -198,6 +207,10 @@ class Project:
             "sites": [
                 {"name": s.name, "url": s.url, "description": s.description}
                 for s in self.sites.values()
+            ],
+            "tunnels": [
+                {"name": t.name, "config": t.config}
+                for t in self.tunnels.values()
             ],
             "databases": [
                 d.to_json_dict(secrets.cred_exists(self.name, secrets.db_key(d.name)))

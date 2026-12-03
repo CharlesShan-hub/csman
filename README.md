@@ -1,6 +1,6 @@
 # csman - 项目资源管理器
 
-一个跨平台（Windows / Linux）的项目管理工具：把多个工程项目的一键启动脚本、SSH 连接、密码、数据库备忘、常用链接、编辑器打开方式集中管理起来。连接全局注册一份，项目按名字引用，公共项目不用重复配置。
+一个跨平台（Windows / Linux）的项目管理工具：把多个工程项目的一键启动脚本、SSH 连接、密码、数据库备忘、常用链接、隧道、编辑器打开方式集中管理起来。连接全局注册一份，项目按名字引用，公共项目不用重复配置。
 
 仓库地址：https://github.com/CharlesShan-hub/csman
 
@@ -49,6 +49,11 @@ csman ssh 合环 --conn 小院
 # 浏览器打开链接（内网系统 / Git 仓库 / 文档 / Jira）
 csman site-add 合环 后台 http://192.168.1.5:8080
 csman site 合环 后台
+
+# 隧道：登记 frpc 配置，一键在新终端启动 frpc
+csman tunnel-add 合环 内网 --config frpc.toml
+csman tunnel-start 合环 内网
+csman tunnel-remove 合环 内网
 
 # 数据库备忘（只记录，不连库）
 csman db-add 合环 主库 --kind MySQL --host 10.15.50.133 --port 3306 --database hehuan --user root
@@ -199,6 +204,7 @@ csman gui        # 直接打开；裸 csman 也会直接打开它
   - 连接：＋ 从已保存的全局连接里选，行内连接、复制密码、✕ 移出项目（全局连接在 ⚙ 里改）
   - 数据库：备忘列表（类型 / 地址 / 用户 / 备注），行内复制地址、复制密码、✎ 编辑、✕ 移出；只记录不连库
   - 链接：记录内网系统 / Git 仓库 / 文档 / Jira，行内打开、✎ 编辑、✕ 移出
+  - 隧道：登记 frpc 配置文件（相对项目或绝对路径），行内一键在新终端启动 frpc、✕ 移出
   - 密钥：项目密码键值，行内复制密码、✎ 改备注、✕ 移除；＋ 添加时可直接录入密码
   - 打开方式：节标题旁 ＋ 添加，行内打开、✎ 编辑、✕ 移出
   - 打开方式行首勾选框 = 项目默认
@@ -222,7 +228,7 @@ just package                    # 等价于 build.ps1，产出 dist\csman\csman.
 
 | 文件 | 内容 |
 |---|---|
-| `~/.csman/projects.yaml` | 项目注册表（脚本、连接引用、打开方式、链接、数据库备忘、密钥声明等） |
+| `~/.csman/projects.yaml` | 项目注册表（脚本、连接引用、打开方式、链接、隧道、数据库备忘、密钥声明等） |
 | `~/.csman/connections.yaml` | 全局连接注册表（host / port / 用户） |
 | `~/.csman/editors.yaml` | 编辑器注册表 |
 | `~/.csman/config.yaml` | 全局配置（editor、terminal、appearance、logo、groups 等） |

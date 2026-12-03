@@ -432,6 +432,72 @@ def test_sites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         registry.remove_site("demo", "wiki")
 
 
+def test_tunnels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
+
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    registry.add_project(str(demo), name="demo")
+
+    # 添加（相对路径 / 绝对路径）
+    registry.add_tunnel("demo", "内网", "frpc.toml")
+    registry.add_tunnel("demo", "测试", "D:/frp/test.toml")
+    p = registry.load_projects()[0]
+    assert p.tunnels["内网"].config == "frpc.toml"
+    assert p.tunnels["测试"].config == "D:/frp/test.toml"
+
+    # 重名 / 未注册项目
+    with pytest.raises(ValueError, match="隧道名已存在"):
+        registry.add_tunnel("demo", "内网", "x.toml")
+    with pytest.raises(ValueError, match="未注册项目"):
+        registry.add_tunnel("nope", "x", "x.toml")
+
+    # 手动编辑注册表：纯字符串 / dict 两种写法都能解析，非法项跳过
+    write(
+        registry.PROJECTS_FILE,
+        """
+        projects:
+        - name: demo
+          path: %s
+          tunnels:
+            web: frpc.toml
+            db:
+              config: conf/db.toml
+            bad: [1, 2]
+            empty: ""
+        """
+        % str(demo).replace("\\", "/"),
+    )
+    loaded = registry.load_projects()[0]
+    assert loaded.tunnels["web"].config == "frpc.toml"
+    assert loaded.tunnels["db"].config == "conf/db.toml"
+    assert list(loaded.tunnels) == ["web", "db"]
+
+    # 局部更新
+    t = registry.update_tunnel("demo", "web", config="conf/web.toml")
+    assert t.config == "conf/web.toml"
+    with pytest.raises(ValueError, match="没有隧道"):
+        registry.update_tunnel("demo", "nope", config="x")
+
+    # 落盘后都是纯字符串写法
+    import yaml
+
+    data = yaml.safe_load(registry.PROJECTS_FILE.read_text(encoding="utf-8"))
+    assert data["projects"][0]["tunnels"]["web"] == "conf/web.toml"
+    assert data["projects"][0]["tunnels"]["db"] == "conf/db.toml"
+
+    # JSON（GUI 直读）结构稳定
+    entry = registry.load_projects()[0].to_json_dict()["tunnels"][0]
+    assert entry == {"name": "web", "config": "conf/web.toml"}
+
+    # 移出
+    t = registry.remove_tunnel("demo", "web")
+    assert t.name == "web"
+    assert list(registry.load_projects()[0].tunnels) == ["db"]
+    with pytest.raises(ValueError, match="没有隧道"):
+        registry.remove_tunnel("demo", "web")
+
+
 def test_update_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(registry, "PROJECTS_FILE", tmp_path / "projects.yaml")
 

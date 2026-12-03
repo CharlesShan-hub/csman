@@ -5,11 +5,13 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from ..dialogs import _ghost_button
+from ..icons import icon
 from ..theme import (
     ACCENT,
     ACCENT_HOVER,
     BORDER,
     CARD_HOVER,
+    DANGER,
     MUTED,
     ON_ACCENT,
     SELECTED,
@@ -71,6 +73,32 @@ class ResourcesMixin:
         info = s["url"] + (f"  ·  {s['description']}" if s["description"] else "")
         ctk.CTkLabel(
             row, text=info, text_color=MUTED,
+            font=ctk.CTkFont(size=12), anchor="w",
+        ).pack(side="left", padx=(8, 0), fill="x", expand=True)
+
+    def _render_tunnel_row(self, parent, t: dict) -> None:
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=3)
+
+        ctk.CTkButton(
+            row, text="", image=icon("x", DANGER, 14),
+            width=32, height=26, corner_radius=8, fg_color="transparent",
+            hover_color=CARD_HOVER,
+            command=lambda nn=t["name"]: self.remove_tunnel(nn),
+        ).pack(side="right")
+        ctk.CTkButton(
+            row, text="", image=icon("play", ACCENT, 14),
+            width=32, height=26, corner_radius=8, fg_color="transparent",
+            hover_color=CARD_HOVER,
+            command=lambda nn=t["name"]: self.start_tunnel(nn),
+        ).pack(side="right")
+
+        ctk.CTkLabel(
+            row, text=t["name"], text_color=TEXT,
+            font=ctk.CTkFont(size=13), anchor="w",
+        ).pack(side="left")
+        ctk.CTkLabel(
+            row, text=t["config"], text_color=MUTED,
             font=ctk.CTkFont(size=12), anchor="w",
         ).pack(side="left", padx=(8, 0), fill="x", expand=True)
 

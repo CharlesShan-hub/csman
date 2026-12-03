@@ -266,6 +266,22 @@ class SiteDialog(FormDialog):
         )
 
 
+class TunnelDialog(FormDialog):
+    """添加 / 修改隧道，提交后 on_submit(name, config)。"""
+
+    def __init__(self, master, title: str, on_submit, name: str | None = None, config: str = ""):
+        super().__init__(
+            master, title,
+            lambda v: on_submit(v["name"], v["config"]),
+            fields=[
+                ("name", "隧道名", name or "", "text"),
+                ("config", "frpc 配置文件（相对项目或绝对路径）", config, "text"),
+            ],
+            required=("name", "config"),
+            size="480x240",
+        )
+
+
 class SecretDialog(FormDialog):
     """添加 / 修改密钥，提交后 on_submit(key, desc, value, clear)。"""
 

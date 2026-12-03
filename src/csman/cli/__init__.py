@@ -24,6 +24,7 @@ from . import (  # noqa: E402,F401  导入即向 app 注册命令
     open,
     project,
     site,
+    tunnel,
 )
 
 
@@ -48,6 +49,9 @@ def _print_help() -> None:
     console.print("  [green]csman site-add <项目> <名字> <网址>[/green]       添加链接（--desc 备注）")
     console.print("  [green]csman site-edit <项目> <名字>[/green]               修改链接（不带选项看当前配置）")
     console.print("  [green]csman site-remove <项目> <名字>[/green]             移出链接")
+    console.print("  [green]csman tunnel-add <项目> <名字> --config <路径>[/green]  登记 frpc 配置")
+    console.print("  [green]csman tunnel-remove <项目> <名字>[/green]         移出隧道")
+    console.print("  [green]csman tunnel-start <项目> <名字>[/green]          新终端窗口启动 frpc")
     console.print("  [green]csman db-add <项目> <名字>[/green]                  添加数据库备忘（--kind --host --port --database --user）")
     console.print("  [green]csman db-list <项目>[/green]                        查看项目的数据库备忘")
     console.print("  [green]csman db-edit <项目> <名字>[/green]                 修改数据库备忘（不带选项看当前配置）")
