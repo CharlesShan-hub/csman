@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import customtkinter as ctk
-from PIL import Image, ImageDraw
 
 from .. import __version__
-from .banner import _font
-from .icons import icon
+from ..backend import load_config_json
+from .icons import avatar, icon
 from .theme import (
     ACCENT,
     ACCENT_HOVER,
@@ -21,49 +20,21 @@ from .theme import (
     TEXT,
 )
 
-# 头像底色：挑一组低饱和颜色，深浅色主题下都不刺眼，也方便靠颜色区分项目
-_AVATAR_COLORS = (
-    "#5B8DEF",
-    "#8B7BF0",
-    "#4FAE9E",
-    "#E0915A",
-    "#C9739B",
-    "#67A06B",
-)
-
-
-def _avatar_image(name: str, size: int = 22) -> ctk.CTkImage:
-    """生成首字母头像（圆角方块 + 白色粗体字），用图片避免 emoji 字宽问题。"""
-    text = (name.strip() or "?")[0].upper()
-    color = _AVATAR_COLORS[sum(map(ord, name)) % len(_AVATAR_COLORS)]
-    s = 2  # 2 倍图，高分屏下不糊
-    px = size * s
-    img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle((0, 0, px - 1, px - 1), radius=7 * s, fill=color)
-    draw.text(
-        (px / 2, px / 2 - 1),
-        text,
-        font=_font(11 * s, True),
-        fill="#ffffff",
-        anchor="mm",
-    )
-    return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
-
-
 class ProjectRow:
-    """侧栏里的一个项目行：左侧选中强调条 + 首字母头像 + 名称。"""
+    """侧栏里的一个项目行：左侧选中强调条 + 头像 + 名称。"""
 
     HEIGHT = 38
 
-    def __init__(self, master, name: str, command) -> None:
+    def __init__(
+        self, master, name: str, command, icon_name: str = "", color: str = ""
+    ) -> None:
         self.frame = ctk.CTkFrame(
             master, fg_color="transparent", corner_radius=8, height=self.HEIGHT
         )
         self.frame.pack_propagate(False)
         self.frame.pack(fill="x", pady=1)
 
-        self._avatar = _avatar_image(name)  # 保持引用，避免被回收
+        self._avatar = avatar(name, icon_name, color=color)  # 保持引用，避免被回收
         self.button = ctk.CTkButton(
             self.frame,
             text=f"  {name}",
@@ -98,6 +69,16 @@ class SidebarMixin:
     """左侧栏：搜索、项目列表渲染与选中样式。"""
 
     def _build_sidebar(self) -> None:
+        try:
+            cfg = load_config_json()
+        except Exception:
+            cfg = {}
+        saved = cfg.get("collapsed_groups")
+        self._collapsed_groups = {
+            str(g) for g in (saved if isinstance(saved, list) else [])
+            if g is not None
+        }
+
         self.sidebar = ctk.CTkFrame(self, width=SIDEBAR_WIDTH, corner_radius=0, fg_color=SIDEBAR)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
@@ -211,13 +192,22 @@ class SidebarMixin:
         for p in projects:
             grouped.setdefault(p["group"] or "", []).append(p)
 
+        searching = bool(keyword)
         for group, items in grouped.items():
-            self._build_group_header(group or "未分组", len(items))
+            # 搜索时强制展开，避免命中的项目被折叠藏住
+            collapsed = not searching and group in self._collapsed_groups
+            self._build_group_header(
+                group or "未分组", len(items), collapsed, searching, group
+            )
+            if collapsed:
+                continue
             for p in items:
                 row = ProjectRow(
                     self.project_list,
                     p["name"],
                     lambda pp=p: self.select_project(pp["name"]),
+                    p.get("icon") or "",
+                    p.get("color") or "",
                 )
                 self._project_buttons[p["name"]] = row
                 self._style_project_button(row, self.selected_name == p["name"])
@@ -259,10 +249,19 @@ class SidebarMixin:
             ],
         )
 
-    def _build_group_header(self, title: str, count: int) -> None:
-        """组标题：组名 + 数量小胶囊。"""
-        header = ctk.CTkFrame(self.project_list, fg_color="transparent")
-        header.pack(fill="x", padx=14, pady=(12, 4))
+    def _build_group_header(
+        self, title: str, count: int, collapsed: bool,
+        searching: bool, key: str,
+    ) -> None:
+        """组标题：箭头 + 组名 + 数量小胶囊；点击整行折叠 / 展开。"""
+        header = ctk.CTkFrame(
+            self.project_list, fg_color="transparent", corner_radius=6
+        )
+        header.pack(fill="x", padx=10, pady=(12, 4))
+        ctk.CTkLabel(
+            header, text="",
+            image=icon("chevron-right" if collapsed else "chevron-down", MUTED, 12),
+        ).pack(side="left", padx=(4, 2))
         ctk.CTkLabel(
             header, text=title, font=ctk.CTkFont(size=11, weight="bold"),
             text_color=MUTED, anchor="w",
@@ -271,6 +270,73 @@ class SidebarMixin:
             header, text=str(count), width=22, height=16, corner_radius=8,
             fg_color=CARD, text_color=MUTED, font=ctk.CTkFont(size=10),
         ).pack(side="left", padx=(6, 0))
+        if searching:
+            return  # 搜索中不响应折叠，保持命中的项目可见
+
+        def enter(_e=None):
+            header.configure(fg_color=CARD_HOVER)
+
+        def leave(_e=None):
+            header.configure(fg_color="transparent")
+
+        def toggle(_e=None):
+            self._toggle_group(key)
+
+        # 整行可点：标题、数量和箭头都绑同一套事件
+        for w in (header, *header.winfo_children()):
+            w.bind("<Button-1>", toggle)
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+            try:
+                w.configure(cursor="hand2")
+            except Exception:
+                pass
+
+    def _toggle_group(self, group: str) -> None:
+        try:
+            position = self.project_list._parent_canvas.yview()[0]
+        except Exception:
+            position = None
+        key = group or ""
+        if key in self._collapsed_groups:
+            self._collapsed_groups.discard(key)
+        else:
+            self._collapsed_groups.add(key)
+        self._save_collapsed_groups()
+        self._render_project_list()
+        if position is not None:
+            # 重建列表会回到顶部，尽量停在刚才的位置
+            self.after_idle(lambda: self._restore_sidebar_scroll(position))
+
+    def _restore_sidebar_scroll(self, position: float) -> None:
+        try:
+            self.project_list._parent_canvas.yview_moveto(position)
+        except Exception:
+            pass
+
+    def _expand_group(self, group: str) -> bool:
+        """展开指定分组（程序化选中时用），返回是否发生了变化。"""
+        key = group or ""
+        if key not in self._collapsed_groups:
+            return False
+        self._collapsed_groups.discard(key)
+        self._save_collapsed_groups()
+        return True
+
+    def _save_collapsed_groups(self) -> None:
+        """折叠状态是纯 GUI 偏好，直接写配置，不值得为每次点击起子进程。"""
+        try:
+            from ..config import load_config, save_config
+
+            cfg = load_config()
+            groups = sorted(self._collapsed_groups)
+            if groups:
+                cfg["collapsed_groups"] = groups
+            else:
+                cfg.pop("collapsed_groups", None)
+            save_config(cfg)
+        except Exception as e:
+            self._set_status(f"保存分组折叠状态失败：{e}", error=True)
 
     def _render_list_empty(self, searching: bool) -> None:
         """列表为空时的占位：图标 + 标题 + 操作提示。"""

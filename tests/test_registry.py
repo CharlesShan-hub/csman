@@ -59,9 +59,14 @@ def test_add_load_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             echo dev
         """)
 
-    p = registry.add_project(str(demo), name="demo", group="工作", default_script="build")
+    p = registry.add_project(
+        str(demo), name="demo", group="工作", default_script="build",
+        icon="rocket", color="#8d99ae",
+    )
     assert p.name == "demo"
     assert p.group == "工作"
+    assert p.icon == "rocket"
+    assert p.color == "#8D99AE"
     assert p.has_justfile
     assert [s.name for s in p.scripts] == ["build", "dev"]
     assert p.scripts[0].cmd == "just build"
@@ -72,6 +77,8 @@ def test_add_load_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     loaded = projects[0]
     assert loaded.path == demo.resolve()
     assert loaded.default_script == "build"
+    assert loaded.icon == "rocket"
+    assert loaded.color == "#8D99AE"
     assert loaded.scripts[0].name == "build"
 
     # 重名 / 重复路径 / 目录不存在
@@ -83,6 +90,10 @@ def test_add_load_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         registry.add_project(str(demo), name="demo2")
     with pytest.raises(ValueError, match="目录不存在"):
         registry.add_project(str(tmp_path / "nope"), name="nope")
+    with pytest.raises(ValueError, match="未知图标"):
+        registry.add_project(str(other), name="other", icon="not-exist")
+    with pytest.raises(ValueError, match="颜色格式"):
+        registry.add_project(str(other), name="other", color="red")
 
     # 注册表内容落盘检查
     import yaml
@@ -508,13 +519,26 @@ def test_update_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     registry.add_project(str(demo), name="demo")
     registry.add_project(str(other), name="other")
 
-    # 改分组 / 描述 / 默认脚本
-    p = registry.update_project("demo", group="工作", description="测试用", default_script="build")
+    # 改分组 / 描述 / 默认脚本 / 图标
+    p = registry.update_project(
+        "demo", group="工作", description="测试用", default_script="build",
+        icon="database", color="#f4a7b9",
+    )
     assert p.group == "工作" and p.description == "测试用" and p.default_script == "build"
+    assert p.icon == "database"
+    assert p.color == "#F4A7B9"
 
     # 空字符串清除
-    p = registry.update_project("demo", group="", description="", default_script="")
+    p = registry.update_project(
+        "demo", group="", description="", default_script="", icon="", color=""
+    )
     assert p.group == "" and p.description == "" and p.default_script is None
+    assert p.icon == "" and p.color == ""
+
+    with pytest.raises(ValueError, match="未知图标"):
+        registry.update_project("demo", icon="not-exist")
+    with pytest.raises(ValueError, match="颜色格式"):
+        registry.update_project("demo", color="#fff")
 
     loaded = registry.load_projects()[0]
     assert loaded.name == "demo" and loaded.group == "" and loaded.default_script is None

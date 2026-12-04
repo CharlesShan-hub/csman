@@ -8,6 +8,7 @@ import customtkinter as ctk
 
 from ..backend import cs_run as _cs, load_connections_json, load_editors_json
 from .dialogs import (
+    ConnectionDialog,
     ConnectionPickerDialog,
     DatabaseDialog,
     OpenDialog,
@@ -84,14 +85,30 @@ class ActionsMixin:
     def set_script_note(self, script_name: str, note: str) -> None:
         if self.selected_name is None:
             return
-        args = ["script-note", self.selected_name, script_name]
+        project_name = self.selected_name
+        args = ["script-note", project_name, script_name]
         if note.strip():
             args += ["--text", note]
             ok_msg = f"已保存备注：{script_name}"
         else:
             args += ["--clear"]
             ok_msg = f"已清除备注：{script_name}"
-        self._do_action(*args, ok_msg=ok_msg, reload_on_success=True)
+
+        def apply(ok: bool, _msg: str) -> None:
+            # 备注只影响悬浮提示，就地改内存即可；全量重载会让整个界面闪一下
+            if not ok:
+                return
+            project = next(
+                (p for p in self.projects if p["name"] == project_name), None
+            )
+            if project is None:
+                return
+            for script in project.get("scripts", []):
+                if script["name"] == script_name:
+                    script["description"] = note.strip()
+                    break
+
+        self._do_action(*args, ok_msg=ok_msg, on_done=apply)
 
     def edit_script_note(self, script: dict) -> None:
         if self.selected_name is None:
@@ -145,9 +162,6 @@ class ActionsMixin:
         project = next((p for p in self.projects if p["name"] == self.selected_name), None)
         attached = {c["name"].lower() for c in (project["connections"] if project else [])}
         options = [c for c in available if c["name"].lower() not in attached]
-        if not options:
-            self._set_status("没有可添加的全局连接，先在设置里添加", error=True)
-            return
 
         def pick(name: str) -> None:
             self._do_action(
@@ -155,7 +169,23 @@ class ActionsMixin:
                 ok_msg=f"已引用连接：{name}", reload_on_success=True,
             )
 
-        ConnectionPickerDialog(self, options, pick)
+        def create() -> None:
+            def submit(
+                name: str, user: str, address: str, password: str, _clear: bool
+            ) -> None:
+                # --password 必须显式传（空串=不存密码），否则子进程会卡在隐藏输入上
+                def attach(ok: bool, _msg: str) -> None:
+                    if ok:
+                        pick(name)
+
+                self._do_action(
+                    "connection-add", name, user, address, "--password", password,
+                    ok_msg=f"已添加连接：{name}", on_done=attach,
+                )
+
+            ConnectionDialog(self, "添加全局连接", submit)
+
+        ConnectionPickerDialog(self, options, pick, on_create=create)
 
     # ---------- 链接（全部走 csman 命令） ----------
 

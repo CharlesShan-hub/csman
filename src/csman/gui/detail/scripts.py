@@ -40,10 +40,13 @@ class ScriptsMixin:
             for seq in ("<Button-3>", "<Button-2>"):
                 btn.bind(seq, lambda e, ss=s: self._show_script_menu(e, ss))
             # 悬浮时在底部状态栏显示备注；没有备注就显示命令
-            note = (s.get("description") or "").strip()
-            hint = f"{s['name']} · {note}" if note else s["cmd"]
-            btn.bind("<Enter>", lambda e, h=hint: self.set_hint(h))
+            # 事件发生时再读，备注保存后不用重建卡片也能立即生效
+            btn.bind("<Enter>", lambda e, ss=s: self._show_script_hint(ss))
             btn.bind("<Leave>", lambda e: self.set_hint(""))
+
+    def _show_script_hint(self, script: dict) -> None:
+        note = (script.get("description") or "").strip()
+        self.set_hint(f"{script['name']} · {note}" if note else script["cmd"])
 
     def _show_script_menu(self, event, script: dict) -> None:
         hidden = bool(script.get("hidden"))
@@ -240,35 +243,37 @@ class ScriptsMixin:
             if self._show_hidden_scripts or not s.get("hidden")
         ]
 
-    def _render_script_body(self, body, all_scripts: list[dict]) -> None:
-        """只重画脚本卡片正文，切换眼睛时不会重建整页。"""
+    def _render_scripts(self, project_name: str, all_scripts: list[dict]) -> None:
+        """只重画当前项目的脚本正文，分区卡片本身不动。"""
+        # 切换很快时，旧项目排队的回调直接丢弃
+        if self.selected_name != project_name:
+            return
+        body = self._script_body
         try:
             if not body.winfo_exists():
                 return
         except Exception:
             return
-        hidden_count = sum(1 for s in all_scripts if s.get("hidden"))
-        scripts = self._visible_scripts(all_scripts)
         self._clear(body)
+        scripts = self._visible_scripts(all_scripts)
         if scripts:
             self._fill_scripts(body, scripts)
         elif all_scripts:
+            hidden_count = sum(1 for s in all_scripts if s.get("hidden"))
             self._empty(body, f"{hidden_count} 个脚本已隐藏 · 点右上角眼睛按钮显示")
         else:
             self._empty(body, "在 justfile 里添加 recipe 后会自动出现")
 
     def _toggle_hidden_scripts(self) -> None:
         self._show_hidden_scripts = not self._show_hidden_scripts
-        for view in self._script_views.values():
-            try:
-                if not view["body"].winfo_exists():
-                    continue
-            except Exception:
-                continue
-            self._apply_eye(view["eye"])
-            hidden_count = sum(1 for s in view["all"] if s.get("hidden"))
-            count = len(self._visible_scripts(view["all"]))
-            view["count"].configure(
-                text=str(f"{count}/{len(view['all'])}" if hidden_count else count)
-            )
-            self._render_script_body(view["body"], view["all"])
+        p = self._selected_project()
+        if p is None:
+            return
+        self._apply_eye(self._eye_btn)
+        all_scripts = p["scripts"]
+        hidden_count = sum(1 for s in all_scripts if s.get("hidden"))
+        shown = len(self._visible_scripts(all_scripts))
+        self._script_count.configure(
+            text=str(f"{shown}/{len(all_scripts)}" if hidden_count else shown)
+        )
+        self._render_scripts(p["name"], all_scripts)

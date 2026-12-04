@@ -47,7 +47,7 @@ class SettingsDialog(
     ):
         super().__init__(master)
         self.title("csman 设置")
-        self.geometry("780x600")
+        self.geometry("780x660")
         self.resizable(False, True)
         self.configure(fg_color=BG)
         self.run_action = run_action

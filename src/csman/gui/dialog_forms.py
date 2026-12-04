@@ -10,12 +10,14 @@ from .. import backup as backup_mod
 from .dialog_base import FormDialog, _ghost_button, _make_modal
 from .icons import icon
 from .theme import (
+    ACCENT,
     BG,
     BORDER,
     CARD,
     CARD_HOVER,
     DANGER,
     MUTED,
+    SELECTED,
     TEXT,
     WARN,
 )
@@ -177,13 +179,14 @@ class HealthDialog(ctk.CTkToplevel):
 class ConnectionPickerDialog(ctk.CTkToplevel):
     """从全局连接里挑一个添加到项目，支持按名字 / 地址 / 用户搜索。"""
 
-    def __init__(self, master, connections_list: list[dict], on_pick):
+    def __init__(self, master, connections_list: list[dict], on_pick, on_create=None):
         super().__init__(master)
         self.title("添加连接")
         self.geometry("520x470")
         self.resizable(False, True)
         self.configure(fg_color=BG)
         self.on_pick = on_pick
+        self.on_create = on_create
         self.all = sorted(
             connections_list,
             key=lambda c: (c["name"].casefold(), c["host"].casefold()),
@@ -209,11 +212,20 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
         self.frame.pack(fill="both", expand=True, padx=18, pady=(6, 0))
         self._render()
 
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(fill="x", padx=18, pady=12)
+        if on_create is not None:
+            ctk.CTkButton(
+                footer, text="＋ 新建连接", width=110, height=30, corner_radius=8,
+                fg_color="transparent", border_width=1, border_color=BORDER,
+                text_color=ACCENT, hover_color=SELECTED,
+                font=ctk.CTkFont(size=12), command=self._create,
+            ).pack(side="left")
         ctk.CTkButton(
-            self, text="取消", width=100, height=30, corner_radius=8,
+            footer, text="取消", width=100, height=30, corner_radius=8,
             fg_color=CARD_HOVER, hover_color=BORDER, text_color=TEXT,
             font=ctk.CTkFont(size=12), command=self.destroy,
-        ).pack(pady=12)
+        ).pack(side="right")
         _make_modal(self)
 
     def _render(self) -> None:
@@ -228,8 +240,13 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
             or q in c["user"].lower()
         ]
         if not items:
+            text = (
+                "还没有全局连接，点左下角「新建连接」"
+                if not self.all
+                else "没有匹配的连接"
+            )
             ctk.CTkLabel(
-                self.frame, text="没有匹配的连接", text_color=MUTED,
+                self.frame, text=text, text_color=MUTED,
                 font=ctk.CTkFont(size=12), anchor="w",
             ).pack(fill="x")
             return
@@ -245,6 +262,12 @@ class ConnectionPickerDialog(ctk.CTkToplevel):
 
     def _pick(self, c: dict) -> None:
         self.on_pick(c["name"])
+        self.destroy()
+
+    def _create(self) -> None:
+        # 先关掉选择框，让新建连接的弹窗独占焦点
+        self.destroy()
+        self.on_create()
         self.destroy()
 
 
@@ -401,21 +424,25 @@ class OpenDialog(FormDialog):
 
 
 class ProjectDialog(FormDialog):
-    """添加 / 修改项目，提交后 on_submit(name, path, group, desc)。"""
+    """添加 / 修改项目，提交后 on_submit(name, path, group, desc, icon, color)。"""
 
-    def __init__(self, master, title: str, on_submit, name: str = "", path: str = "", group: str = "", desc: str = ""):
+    def __init__(self, master, title: str, on_submit, name: str = "", path: str = "", group: str = "", desc: str = "", icon: str = "", color: str = ""):
         super().__init__(
             master, title,
-            lambda v: on_submit(v["name"], v["path"], v["group"], v["desc"]),
+            lambda v: on_submit(
+                v["name"], v["path"], v["group"], v["desc"], v["icon"], v["color"]
+            ),
             fields=[
                 ("name", "项目名（唯一）", name, "text"),
                 ("path", "项目目录", path, "dir"),
                 ("group", "分组（可空，如 工作 / 个人）", group, "text"),
+                ("color", "头像颜色（默认按项目名自动）", color, "color"),
+                ("icon", "项目图标（默认彩色首字母）", icon, "icon"),
                 ("desc", "备注（可空，可多行：注意事项 / 部署说明）", desc, "multiline"),
             ],
             required=("name", "path"),
             validate=lambda v: None if os.path.isdir(v["path"]) else f"目录不存在：{v['path']}",
-            size="520x500",
+            size="520x600",
         )
 
 

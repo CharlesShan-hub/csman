@@ -11,6 +11,21 @@ from pathlib import Path
 
 DEFAULT_LOGO = "牛奶猫"
 
+# 项目图标可选集（Lucide 线性图标）。默认不选 = 侧栏用彩色首字母头像。
+# 都是 assets/icons/png 里的文件名；顺序即图标选择器里的展示顺序。
+PROJECT_ICONS = [
+    "folder", "folder-code", "folder-git-2", "folder-open", "code",
+    "square-code", "file-code", "braces", "git-branch", "package",
+    "box", "layers", "database", "server", "cloud", "globe", "network",
+    "router", "wifi", "cable", "plug", "key", "shield-check", "terminal",
+    "monitor", "smartphone", "cpu", "hard-drive", "bot", "brain",
+    "flask-conical", "test-tube", "bug", "rocket", "zap", "wrench",
+    "hammer", "briefcase", "house", "book-open", "graduation-cap",
+    "gamepad-2", "camera", "music", "palette", "leaf", "coffee", "plane",
+    "ship", "map-pin", "star", "heart", "bell", "calendar", "mail",
+    "message-square", "file-text", "link",
+]
+
 
 def asset_file(name: str) -> Path:
     """assets 目录下的文件路径（源码 / 打包两种布局）。"""
@@ -32,6 +47,23 @@ def list_logos() -> list[str]:
     if not directory.is_dir():
         return []
     return sorted((p.stem for p in directory.glob("*.png")), key=str.casefold)
+
+
+def list_project_icons() -> list[str]:
+    """项目可选图标：PROJECT_ICONS 里实际存在 PNG 的那些。"""
+    directory = asset_file("icons/png")
+    available = {p.stem for p in directory.glob("*.png")} if directory.is_dir() else set()
+    return [name for name in PROJECT_ICONS if name in available]
+
+
+def normalize_project_icon(name: str | None) -> str:
+    """校验项目图标名；空字符串表示用默认首字母头像，未知名字报错。"""
+    value = (name or "").strip()
+    if not value:
+        return ""
+    if value not in PROJECT_ICONS:
+        raise ValueError(f"未知图标：{value}")
+    return value
 
 
 def resolve_logo(name: str | None) -> Path | None:

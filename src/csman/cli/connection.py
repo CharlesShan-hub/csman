@@ -32,7 +32,10 @@ def ssh(
     cfg = _config()
     password = secrets.get_global_secret(c.name)
     env = runner.ssh_askpass_env(password) if password else None
-    runner.run_in_terminal(p.path, f"ssh{port} {target}", cfg.get("terminal", "wt"), extra_env=env)
+    runner.run_in_terminal(
+        p.path, f"ssh{port} {target}", runner.terminal_from_config(cfg),
+        extra_env=env,
+    )
     if env:
         console.print(f"[green]已在新窗口发起连接[/green] {target}  [dim]密码将自动输入[/dim]")
     else:

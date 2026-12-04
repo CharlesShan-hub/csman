@@ -20,9 +20,14 @@ def project_add(
     group: str = typer.Option("", "--group", "-g", help="分组，如 工作 / 个人"),
     desc: str = typer.Option("", "--desc", "-d", help="描述"),
     default: Optional[str] = typer.Option(None, "--default", help="默认脚本（双击/裸 run 时执行）"),
+    icon: str = typer.Option("", "--icon", help="侧栏图标名（如 folder / code / rocket）；不给则用彩色首字母"),
+    color: str = typer.Option("", "--color", help="头像底色 #RRGGBB；不给则按项目名自动取色"),
 ):
     """注册项目到 ~/.csman/projects.yaml，用法：csman project-add <名字> <路径>。"""
-    p = _act(registry.add_project, path, name=name, group=group, description=desc, default_script=default)
+    p = _act(
+        registry.add_project, path, name=name, group=group, description=desc,
+        default_script=default, icon=icon, color=color,
+    )
     console.print(f"[green]已注册[/green] {p.name} → {p.path}")
     if p.group:
         console.print(f"分组：{p.group}")
@@ -71,6 +76,10 @@ def _show_project(p: Project) -> None:
     console.print(f"[bold]{p.name}[/bold]" + (f" · {p.group}" if p.group else ""))
     if p.description:
         console.print(f"  描述：{p.description}")
+    if p.icon:
+        console.print(f"  图标：{p.icon}")
+    if p.color:
+        console.print(f"  颜色：{p.color}")
     console.print(f"  路径：{p.path}")
     console.print(f"  默认脚本：{p.default_script or '-'}")
     scripts = ", ".join(s.name for s in p.scripts) or "-"
@@ -93,16 +102,19 @@ def project_edit(
     group: Optional[str] = typer.Option(None, "--group", "-g", help="分组；传空字符串清除"),
     desc: Optional[str] = typer.Option(None, "--desc", "-d", help="描述；传空字符串清除"),
     default: Optional[str] = typer.Option(None, "--default", help="默认脚本；传空字符串清除"),
+    icon: Optional[str] = typer.Option(None, "--icon", help="侧栏图标名；传空字符串恢复彩色首字母"),
+    color: Optional[str] = typer.Option(None, "--color", help="头像底色 #RRGGBB；传空字符串恢复自动取色"),
 ):
     """修改项目信息。不带任何 -- 选项时显示当前配置。"""
     p = _find_project(project)
-    if all(v is None for v in (new_name, path, group, desc, default)):
+    if all(v is None for v in (new_name, path, group, desc, default, icon, color)):
         _show_project(p)
         return
     keys = list(p.secrets) + [secrets.db_key(n) for n in p.databases]
     p2 = _act(
         registry.update_project,
-        project, new_name=new_name, path=path, group=group, description=desc, default_script=default,
+        project, new_name=new_name, path=path, group=group, description=desc,
+        default_script=default, icon=icon, color=color,
     )
     if new_name and new_name != project:
         moved = secrets.migrate_service(project, new_name, keys)
@@ -170,7 +182,9 @@ def run(
         raise typer.Exit(1)
     cfg = _config()
     try:
-        runner.run_in_terminal(p.path, s.cmd, cfg.get("terminal", "wt"))
+        runner.run_in_terminal(
+            p.path, s.cmd, runner.terminal_from_config(cfg)
+        )
     except OSError as e:
         console.print(f"[red]启动失败：{e}[/red]")
         raise typer.Exit(1)

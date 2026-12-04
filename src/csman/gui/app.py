@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -56,9 +55,6 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         self._load_seq = 0  # 后台加载序号：只应用最新一次的结果，防旧数据覆盖新数据
         self._search_after_id: str | None = None
         self._project_buttons: dict[str, ProjectRow] = {}
-        self._detail_cache: dict[str, ctk.CTkFrame] = {}
-        self._detail_sigs: dict[str, str] = {}
-        self._detail_current: ctk.CTkFrame | None = None
         self._menu: tk.Toplevel | None = None  # 当前打开的右键 / 下拉菜单
         self._menus: list[tk.Toplevel] = []  # 菜单窗口（含二级菜单）
         self._submenu: tk.Toplevel | None = None
@@ -85,10 +81,6 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
     def _clear(frame: ctk.CTkFrame) -> None:
         for w in frame.winfo_children():
             w.destroy()
-
-    @staticmethod
-    def _signature(p: dict) -> str:
-        return json.dumps(p, sort_keys=True, ensure_ascii=False)
 
     def _set_status(self, text: str, error: bool = False) -> None:
         color = DANGER if error else MUTED
@@ -232,23 +224,10 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
             ):
                 self.selected_name = None
 
-        self._prune_detail_cache()
         self._render_project_list()
         self._render_detail()
         if err is not None:
             self._set_status(f"加载失败：{err}", error=True)
-
-    def _prune_detail_cache(self) -> None:
-        """数据变了才销毁对应详情缓存，未变化的面板继续复用。"""
-        signatures = {p["name"]: self._signature(p) for p in self.projects}
-        for name in list(self._detail_cache):
-            if signatures.get(name) == self._detail_sigs.get(name):
-                continue
-            frame = self._detail_cache.pop(name)
-            self._detail_sigs.pop(name, None)
-            if frame is self._detail_current:
-                self._detail_current = None
-            frame.destroy()
 
     # ---------- 设置 ----------
 
@@ -288,14 +267,16 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
     # ---------- 项目管理（增删改） ----------
 
     def open_add_project_dialog(self) -> None:
-        def submit(name: str, path: str, group: str, desc: str) -> None:
+        def submit(name: str, path: str, group: str, desc: str, icon: str, color: str) -> None:
             def done(ok: bool, m: str) -> None:
                 if ok:
                     self.selected_name = name
+                    self._expand_group(group)
                     self.reload_projects()
 
             self._do_action(
                 "project-add", name, path, "--group", group, "--desc", desc,
+                "--icon", icon, "--color", color,
                 ok_msg=f"已注册项目：{name}", on_done=done,
             )
 
@@ -307,21 +288,24 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
             return
         old_name = p["name"]
 
-        def submit(name: str, path: str, group: str, desc: str) -> None:
+        def submit(name: str, path: str, group: str, desc: str, icon: str, color: str) -> None:
             def done(ok: bool, m: str) -> None:
                 if ok:
                     self.selected_name = name  # 可能改了名
+                    self._expand_group(group)
                     self.reload_projects()
 
             self._do_action(
                 "project-edit", old_name,
                 "--name", name, "--path", path, "--group", group, "--desc", desc,
+                "--icon", icon, "--color", color,
                 ok_msg=f"已更新项目：{name}", on_done=done,
             )
 
         ProjectDialog(
             self, f"修改项目 · {old_name}", submit,
             name=old_name, path=p["path"], group=p["group"], desc=p["description"],
+            icon=p.get("icon") or "", color=p.get("color") or "",
         )
 
     def remove_project_action(self) -> None:

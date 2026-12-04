@@ -38,11 +38,25 @@ ICONS = [
     "eye-off",
     "play",
     "code",
+    "chevron-right",
+    "chevron-down",
+    "terminal",
+    "server",
+    "database",
+    "route",
+    "link",
+    "key",
+    "monitor",
 ]
 
 SIZE = 96
 API = "https://api.iconify.design/lucide/{name}.svg?color=white"
 ROOT = Path(__file__).resolve().parents[1]
+# 项目图标集和界面图标放在同一目录，避免两处维护名单
+sys.path.insert(0, str(ROOT / "src"))
+from csman.assets import PROJECT_ICONS  # noqa: E402
+
+ICONS = list(dict.fromkeys([*ICONS, *PROJECT_ICONS]))
 SVG_DIR = ROOT / "assets" / "icons" / "svg"
 PNG_DIR = ROOT / "assets" / "icons" / "png"
 

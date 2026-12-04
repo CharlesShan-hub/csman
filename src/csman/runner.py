@@ -53,22 +53,69 @@ _LINUX_TERMINALS = [
 ]
 
 
+def _exe_stem(path: str) -> str:
+    return Path(path).stem.lower()
+
+
+def _terminal_kind(terminal: str) -> str:
+    """把终端配置解析成类型：已知键原样返回，自定义路径按 exe 名识别。"""
+    if terminal in TERMINALS:
+        return terminal
+    return {
+        "pwsh": "pwsh",
+        "powershell": "powershell",
+        "wt": "wt",
+        "wsl": "wsl",
+        "cmd": "cmd",
+    }.get(_exe_stem(terminal), "")
+
+
+def terminal_from_config(cfg: dict) -> str:
+    """从配置解析实际终端：`terminal` 是类型，`terminal_paths` 可覆盖成 exe 路径。"""
+    terminal = str(cfg.get("terminal") or "wt")
+    paths = cfg.get("terminal_paths") or {}
+    if isinstance(paths, dict):
+        custom = str(paths.get(terminal) or "")
+        if custom:
+            return custom
+    return terminal
+
+
 def terminal_argv(terminal: str, cwd: Path, command: str) -> list[str]:
-    """按终端类型拼出启动参数；Windows Terminal 不存在时回退经典 cmd。"""
+    """按终端类型拼出启动参数。
+
+    terminal 可以是内置类型名，也可以是终端 / shell 的可执行文件路径
+    （例如 scoop 装的 pwsh.exe），按 exe 名匹配启动方式。
+    Windows Terminal 不存在时回退经典 cmd。
+    """
     if IS_WINDOWS:
-        if terminal == "wt" and shutil.which("wt"):
-            return ["wt", "-d", str(cwd), "cmd", "/k", command]
-        if terminal == "pwsh":
+        kind = _terminal_kind(terminal)
+        custom = terminal if kind != terminal else None
+        if kind == "wt":
+            if custom or shutil.which("wt"):
+                return [custom or "wt", "-d", str(cwd), "cmd", "/k", command]
+        elif kind == "pwsh":
             # PowerShell 7（scoop / winget 安装）；没装就退回 Windows PowerShell 5.1
-            if shutil.which("pwsh"):
-                return ["pwsh", "-NoExit", "-Command", command]
+            if custom or shutil.which("pwsh"):
+                return [custom or "pwsh", "-NoExit", "-Command", command]
             return ["powershell", "-NoExit", "-Command", command]
-        if terminal == "powershell":
-            return ["powershell", "-NoExit", "-Command", command]
-        if terminal == "wsl" and shutil.which("wsl"):
-            # 项目目录映射成 /mnt/d/...；命令跑完留一个交互式 bash（相当于 cmd /k）
-            linux_cwd = _to_wsl_path(str(cwd)) or "/"
-            return ["wsl", "--cd", linux_cwd, "bash", "-lic", f"{command}; exec bash"]
+        elif kind == "powershell":
+            return [custom or "powershell", "-NoExit", "-Command", command]
+        elif kind == "wsl":
+            if custom or shutil.which("wsl"):
+                # 项目目录映射成 /mnt/d/...；命令跑完留一个交互式 bash（相当于 cmd /k）
+                linux_cwd = _to_wsl_path(str(cwd)) or "/"
+                return [
+                    custom or "wsl", "--cd", linux_cwd,
+                    "bash", "-lic", f"{command}; exec bash",
+                ]
+        elif kind == "cmd":
+            return [custom or "cmd", "/k", command]
+        if custom:
+            raise ValueError(
+                f"不认识的终端：{terminal}"
+                "（支持 pwsh / powershell / wt / wsl / cmd 的可执行文件）"
+            )
         return ["cmd", "/k", command]
     if IS_MACOS:
         raise ValueError("macOS 终端启动暂未支持，可以先用命令行手动运行")
@@ -169,12 +216,12 @@ def run_in_terminal(cwd: Path, command: str, terminal: str = "wt", extra_env: di
     """
     argv = terminal_argv(terminal, cwd, command)
     env = {**os.environ, **extra_env} if extra_env else os.environ
-    if IS_WINDOWS and argv[0] == "powershell":
+    if IS_WINDOWS and _exe_stem(argv[0]) == "powershell":
         env = _powershell_compatible_env(env)
-    if IS_WINDOWS and argv[0] == "wsl":
+    if IS_WINDOWS and _exe_stem(argv[0]) == "wsl":
         env = _wsl_env(env)
     if IS_WINDOWS:
-        if argv[0] == "wt":
+        if _exe_stem(argv[0]) == "wt":
             subprocess.Popen(argv, env=env)
             return
         # 经典窗口需要自己的工作目录，并保持命令结束后窗口不关

@@ -108,3 +108,28 @@ def test_config_terminal_command(tmp_path, monkeypatch):
     assert config_mod.load_config()["terminal"] == "powershell"
     r = cli.invoke(app, ["config", "terminal", "nope"])
     assert r.exit_code == 1
+
+
+def test_terminal_from_config_uses_override():
+    cfg = {"terminal": "pwsh", "terminal_paths": {"pwsh": r"C:\scoop\pwsh.exe"}}
+    assert runner.terminal_from_config(cfg) == r"C:\scoop\pwsh.exe"
+    assert runner.terminal_from_config({"terminal": "pwsh"}) == "pwsh"
+    assert runner.terminal_from_config({}) == "wt"
+    assert runner.terminal_from_config({"terminal": r"C:\pwsh.exe"}) == r"C:\pwsh.exe"
+
+
+def test_config_terminal_path_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(config_mod, "CONFIG_FILE", tmp_path / "config.yaml")
+    exe = tmp_path / "pwsh.exe"
+    exe.write_text("")
+    cli = CliRunner()
+    r = cli.invoke(app, ["config", "terminal-path", "pwsh", str(exe)])
+    assert r.exit_code == 0, r.output
+    assert config_mod.load_config()["terminal_paths"]["pwsh"] == str(exe)
+
+    r = cli.invoke(app, ["config", "terminal-path", "powershell", str(exe)])
+    assert r.exit_code == 1  # 文件名和终端类型对不上
+
+    r = cli.invoke(app, ["config", "terminal-path", "pwsh", "--clear"])
+    assert r.exit_code == 0, r.output
+    assert "terminal_paths" not in config_mod.load_config()

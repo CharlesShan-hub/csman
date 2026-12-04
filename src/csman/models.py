@@ -149,6 +149,10 @@ class Project:
     path: Path
     group: str = ""
     description: str = ""
+    # 侧栏头像图标（assets/icons 里的名字）；空 = 彩色首字母头像
+    icon: str = ""
+    # 头像底色 #RRGGBB；空 = 按项目名自动取色
+    color: str = ""
     default_script: Optional[str] = None
     # GUI 里被隐藏的脚本名：只是不显示，csman run 仍然可以运行
     hidden_scripts: list[str] = field(default_factory=list)
@@ -187,6 +191,8 @@ class Project:
             "path": str(self.path),
             "group": self.group,
             "description": self.description,
+            "icon": self.icon,
+            "color": self.color,
             "default_script": self.default_script,
             "scripts": [
                 {

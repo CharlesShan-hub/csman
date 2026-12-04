@@ -79,8 +79,8 @@ def tunnel_start(
         raise typer.Exit(1)
 
     cfg = _config()
-    terminal = cfg.get("terminal", "wt")
-    if terminal == "wsl":
+    terminal = runner.terminal_from_config(cfg)
+    if runner._terminal_kind(terminal) == "wsl":
         # WSL 里没有 Windows 路径，转成 /mnt/...；frpc 也要在 WSL 里找
         cfg_text = runner._to_wsl_path(str(cfg_path))
         if cfg_text is None:

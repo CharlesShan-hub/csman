@@ -3,17 +3,23 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.5.0] - 未发布
+## [0.5.0] - 2026-12-04
 
 ### 新增
 
+- 设置「命令行」的终端改成一排终端卡片：每行显示检测到的路径（Windows Terminal / PowerShell 7 / Windows PowerShell / 命令提示符 / WSL），勾选即默认；路径不对或没检测到时点铅笔指定 exe，可清除自定义路径恢复自动探测；配置存在 `terminal_paths`，命令 `csman config terminal-path <类型> <路径>` / `--clear`
+- 项目里添加连接时，选择框新增「＋ 新建连接」：没有可选的全局连接也能直接创建，创建后自动引用到当前项目，不用再跑设置页
 - 新终端类型 WSL（`wsl`）：脚本和 SSH 在 WSL 的 bash 里执行，项目目录自动映射成 `/mnt/...`；SSH 密码经 WSLENV 和 POSIX askpass 脚本自动输入
 - 新终端类型 PowerShell 7（`pwsh`）：`csman config terminal pwsh` 或设置 →「命令行」里切换；没装 PowerShell 7 时自动退回 Windows PowerShell
 - 新增「隧道」资源：登记 frpc 配置文件，`tunnel-add` / `tunnel-remove` / `tunnel-start` 三个命令；GUI 详情页一键在新终端启动 frpc
+- 项目支持自定义头像图标和颜色：添加 / 修改项目时点「选择图标」从 58 个 Lucide 线性图标里挑；底色可选莫兰迪 / 马卡龙 / 鲜明三组预设，也能用系统取色器自定义 RGB，浅色底自动配深色字形；默认仍是彩色首字母。命令行用 `--icon <名字>` / `--color #RRGGBB` 设置，传空字符串恢复默认；图标随 assets 一起打包
+- 侧栏分组可折叠：点击组标题整行收起 / 展开，箭头指示状态，数量胶囊保留；搜索时自动展开命中的分组，清空搜索后恢复原来的折叠状态；折叠项存进配置 `collapsed_groups`，重启后保持；新建、编辑或定位到收起分组里的项目时自动展开
 - 侧栏项目行支持右键菜单：用编辑器打开 / 打开目录 / 修改信息 / 添加（二级菜单：连接、数据库、链接、密钥、打开方式、隧道）/ 移出项目，与详情头部操作一致；右键会先选中该项目
 
 ### 修复
 
+- 保存脚本备注后不再全量重载项目：只更新内存里的备注，悬浮提示立即生效，整个界面不再闪一下
+- 切换项目时右侧骨架不再重建：顶部项目卡和各分区卡片（脚本 / 连接 / 数据库 / 隧道 / 链接 / 密钥 / 打开方式）常驻，只替换框里的内容、文字和显隐；各分区标题前补了单色线性图标，方便快速定位；加号等按钮在点击时才读取当前项目，不会绑错
 - 右键菜单同时只保留一个：再次右键会先关掉上一个，点击别处（包括其它窗口）或按 Esc 也会关闭
 - 确认 / 提示弹窗按内容实际高度定尺寸，「移出项目」等短消息不再在底部拖着一大片空白
 - 通过 PowerShell 终端打开时不再继承 PowerShell 7 的模块路径：避免 Windows PowerShell 5.1 里 `Import-PowerShellDataFile` 不可用，导致个人配置（如 Terminal-Icons）报错
@@ -143,5 +149,6 @@
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
-[未发布]: https://github.com/CharlesShan-hub/csman/compare/v0.1.0...HEAD
+[未发布]: https://github.com/CharlesShan-hub/csman/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.5.0
 [0.1.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.1.0

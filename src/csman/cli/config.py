@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 from typing import Optional
 
 import typer
@@ -125,21 +127,90 @@ def config_appearance(
 
 @config_app.command("terminal")
 def config_terminal(
-    value: Optional[str] = typer.Argument(None, help="终端名；不给则显示当前设置与可选值"),
+    value: Optional[str] = typer.Argument(None, help="终端名或终端可执行文件路径；不给则显示当前设置与可选值"),
 ):
-    """设置新终端窗口类型（Windows：wt / pwsh / powershell / cmd / wsl；Linux：auto / gnome-terminal 等）。"""
+    """设置新终端窗口类型。
+
+    Windows 内置：wt / pwsh / powershell / cmd / wsl；也可以直接给 exe 路径
+    （例如 scoop 安装的 pwsh.exe），按 exe 名决定启动方式。
+    Linux：auto / gnome-terminal 等。
+    """
     cfg = _config()
     if value is None:
         cur = str(cfg.get("terminal", next(iter(runner.TERMINALS))))
-        console.print(f"当前终端：[green]{cur}[/green]  [dim]{runner.TERMINALS.get(cur, '')}[/dim]")
+        console.print(
+            f"当前终端：[green]{cur}[/green]  "
+            f"[dim]{runner.TERMINALS.get(cur, '自定义路径')}[/dim]"
+        )
         return
-    key = value.strip().lower()
-    if key not in runner.TERMINALS:
-        console.print(f"[red]不支持的终端：{value}[/red]，可选：{', '.join(runner.TERMINALS)}")
-        raise typer.Exit(1)
-    cfg["terminal"] = key
+    raw = value.strip()
+    key = raw.lower()
+    if key in runner.TERMINALS:
+        cfg["terminal"] = key
+        label = runner.TERMINALS[key]
+    else:
+        p = Path(raw).expanduser()
+        found = str(p) if p.is_file() else (shutil.which(raw) or "")
+        if not found:
+            console.print(
+                f"[red]不支持的终端：{value}[/red]，"
+                f"可选：{', '.join(runner.TERMINALS)}，或给可执行文件路径"
+            )
+            raise typer.Exit(1)
+        cfg["terminal"] = found
+        label = "自定义路径"
     save_config(cfg)
-    console.print(f"[green]已保存[/green] terminal = {key}  [dim]{runner.TERMINALS[key]}[/dim]")
+    console.print(f"[green]已保存[/green] terminal = {cfg['terminal']}  [dim]{label}[/dim]")
+
+
+@config_app.command("terminal-path")
+def config_terminal_path(
+    key: str = typer.Argument(..., help="终端类型：wt / pwsh / powershell / cmd / wsl"),
+    path: Optional[str] = typer.Argument(None, help="终端可执行文件路径；不给则显示当前设置"),
+    clear: bool = typer.Option(False, "--clear", help="清除自定义路径，恢复自动探测"),
+):
+    """为某个终端类型指定可执行文件路径（例如 scoop 安装的 pwsh.exe）。"""
+    cfg = _config()
+    term = key.strip().lower()
+    if term not in runner.TERMINALS:
+        console.print(
+            f"[red]不支持的终端：{key}[/red]，可选：{', '.join(runner.TERMINALS)}"
+        )
+        raise typer.Exit(1)
+    paths = cfg.get("terminal_paths")
+    if not isinstance(paths, dict):
+        paths = {}
+    if clear:
+        paths.pop(term, None)
+    elif path is None:
+        cur = str(paths.get(term) or "")
+        console.print(
+            f"{term}：[green]{cur}[/green]" if cur
+            else f"{term}：未设置自定义路径（自动探测）"
+        )
+        return
+    else:
+        p = Path(path).expanduser()
+        if not p.is_file():
+            console.print(f"[red]文件不存在：{path}[/red]")
+            raise typer.Exit(1)
+        kind = runner._terminal_kind(str(p))
+        if runner.IS_WINDOWS and kind != term:
+            console.print(
+                f"[red]{p.name} 不是 {runner.TERMINALS[term]} 的可执行文件[/red]"
+                f"（按文件名识别，需要 {term}.exe）"
+            )
+            raise typer.Exit(1)
+        paths[term] = str(p)
+    if paths:
+        cfg["terminal_paths"] = paths
+    else:
+        cfg.pop("terminal_paths", None)
+    save_config(cfg)
+    if clear:
+        console.print(f"[green]已清除[/green] {term} 的自定义路径")
+    else:
+        console.print(f"[green]已保存[/green] {term} → {paths[term]}")
 
 
 @config_app.command("show")

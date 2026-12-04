@@ -6,17 +6,30 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Optional
 
 import yaml
 
-from . import connections, justfile
+from . import assets, connections, justfile
 from .config import CONFIG_DIR
 from .models import Connection, Database, OpenTarget, Project, Script, Secret, Site, Tunnel
 from .storage import atomic_write_text
 
 PROJECTS_FILE = CONFIG_DIR / "projects.yaml"
+
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _clean_color(value: str | None) -> str:
+    """头像颜色：空 = 自动；否则只接受 #RRGGBB，统一存大写。"""
+    color = (value or "").strip()
+    if not color:
+        return ""
+    if not _HEX_COLOR.match(color):
+        raise ValueError(f"颜色格式应为 #RRGGBB：{color}")
+    return color.upper()
 
 
 def _entry_to_project(
@@ -122,6 +135,8 @@ def _entry_to_project(
         path=path,
         group=str(entry.get("group") or ""),
         description=str(entry.get("description") or ""),
+        icon=str(entry.get("icon") or ""),
+        color=str(entry.get("color") or ""),
         default_script=entry.get("default_script"),
         hidden_scripts=[str(n) for n in (entry.get("hidden_scripts") or [])],
         script_notes=notes,
@@ -144,6 +159,10 @@ def _project_to_entry(p: Project) -> dict:
         entry["group"] = p.group
     if p.description:
         entry["description"] = p.description
+    if p.icon:
+        entry["icon"] = p.icon
+    if p.color:
+        entry["color"] = p.color
     if p.default_script:
         entry["default_script"] = p.default_script
 
@@ -344,11 +363,15 @@ def add_project(
     group: str = "",
     description: str = "",
     default_script: Optional[str] = None,
+    icon: str = "",
+    color: str = "",
 ) -> Project:
     """注册一个项目。name 必填且唯一；同一目录也不能重复注册。"""
     d = Path(path).expanduser().resolve()
     if not d.is_dir():
         raise ValueError(f"目录不存在：{d}")
+    icon = assets.normalize_project_icon(icon)
+    color = _clean_color(color)
     projects = load_projects()
     if find_project(projects, name) is not None:
         raise ValueError(f"项目名已存在：{name}")
@@ -360,6 +383,10 @@ def add_project(
         entry["group"] = group
     if description:
         entry["description"] = description
+    if icon:
+        entry["icon"] = icon
+    if color:
+        entry["color"] = color
     if default_script:
         entry["default_script"] = default_script
 
@@ -612,6 +639,8 @@ def update_project(
     group: Optional[str] = None,
     description: Optional[str] = None,
     default_script: Optional[str] = None,
+    icon: Optional[str] = None,
+    color: Optional[str] = None,
 ) -> Project:
     """修改项目信息。传 None 表示不改；传空字符串表示清除该字段。
 
@@ -636,6 +665,10 @@ def update_project(
         p.group = group
     if description is not None:
         p.description = description
+    if icon is not None:
+        p.icon = assets.normalize_project_icon(icon)
+    if color is not None:
+        p.color = _clean_color(color)
     if default_script is not None:
         p.default_script = default_script or None
     save_projects(projects)

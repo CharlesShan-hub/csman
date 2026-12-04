@@ -31,6 +31,8 @@ DEFAULTS: dict = {
     "theme": "玄青",
     # GUI 窗口图标（assets/logos/png 里的名字）
     "logo": DEFAULT_LOGO,
+    # GUI 侧栏里收起的分组名（空字符串代表「未分组」）
+    "collapsed_groups": [],
 }
 
 
