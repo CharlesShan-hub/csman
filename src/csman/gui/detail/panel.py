@@ -6,6 +6,7 @@ import os
 
 import customtkinter as ctk
 
+from ...backend import load_config_json
 from ..banner import Banner
 from ..icons import icon
 from ..theme import (
@@ -119,12 +120,13 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
                 btn.winfo_rootx(),
                 btn.winfo_rooty() + btn.winfo_height() + 6,
                 [
-                    ("连接", self.open_add_conn_dialog),
-                    ("数据库", self.open_add_db_dialog),
-                    ("链接", self.open_add_site_dialog),
-                    ("密钥", self.open_add_secret_dialog),
-                    ("打开方式", self.open_add_open_dialog),
-                    ("隧道", self.open_add_tunnel_dialog),
+                    ("连接", self.open_add_conn_dialog, "terminal"),
+                    ("数据库", self.open_add_db_dialog, "database"),
+                    ("链接", self.open_add_site_dialog, "link"),
+                    ("密钥", self.open_add_secret_dialog, "key"),
+                    ("打开方式", self.open_add_open_dialog, "folder-open"),
+                    ("隧道", self.open_add_tunnel_dialog, "route"),
+                    ("从 YAML 导入", self.open_import_yaml_dialog, "file-text"),
                 ],
             )
 
@@ -255,6 +257,10 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
             return
 
         self._empty_view.place_forget()
+        try:
+            self._row_cfg = load_config_json()
+        except Exception:
+            self._row_cfg = {}
         self._update_detail_header(p)
         self._render_sections(p)
         try:
@@ -382,8 +388,15 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
             if items:
                 visible[key] = True
                 self._sec[key]["count"].configure(text=str(len(items)))
-                for item in items:
-                    renderer(body, item)
+                if key in ("connections", "sites"):
+                    # 名字列按最长名字定宽，右侧信息从同一列开始
+                    font = ctk.CTkFont(size=13)
+                    name_w = max(font.measure(item["name"]) for item in items) + 14
+                    for item in items:
+                        renderer(body, item, name_w)
+                else:
+                    for item in items:
+                        renderer(body, item)
 
         # ---- 密钥（字典） ----
         secrets_list = p["secrets"]
@@ -402,13 +415,11 @@ class DetailMixin(ScriptsMixin, ResourcesMixin):
         if opens:
             visible["opens"] = True
             self._sec["opens"]["count"].configure(text=str(len(opens)))
-            ctk.CTkLabel(
-                body, text="勾选一项作为项目默认打开方式", text_color=MUTED,
-                font=ctk.CTkFont(size=11), anchor="w",
-            ).pack(fill="x", pady=(0, 2))
             default_var = ctk.StringVar(value=p.get("default_open", ""))
+            font = ctk.CTkFont(size=13)
+            name_w = max(font.measure(t["name"]) for t in opens) + 14
             for t in opens:
-                self._render_open_row(body, t, default_var)
+                self._render_open_row(body, t, default_var, name_w)
 
         # 按固定顺序重排，避免隐藏后再显示跑到最后
         for key in self._sec_order:

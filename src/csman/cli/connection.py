@@ -28,12 +28,14 @@ def ssh(
         )
         raise typer.Exit(1)
     target = f"{c.user}@{c.host}" if c.user else c.host
-    port = f" -p {c.port}" if c.port else ""
     cfg = _config()
     password = secrets.get_global_secret(c.name)
     env = runner.ssh_askpass_env(password) if password else None
+    # 首连自动接受新主机密钥：askpass 被强制接管时，确认指纹会反复弹同一问题
+    # 导致死循环；已记录且发生变更的密钥仍然会直接失败。
+    command = runner.ssh_command(c.user, c.host, c.port, accept_new=True)
     runner.run_in_terminal(
-        p.path, f"ssh{port} {target}", runner.terminal_from_config(cfg),
+        p.path, command, runner.terminal_from_config(cfg),
         extra_env=env,
     )
     if env:

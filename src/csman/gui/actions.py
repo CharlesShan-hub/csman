@@ -5,12 +5,15 @@ from __future__ import annotations
 import threading
 
 import customtkinter as ctk
+import yaml
 
 from ..backend import cs_run as _cs, load_connections_json, load_editors_json
+from .. import runner, secrets
 from .dialogs import (
     ConnectionDialog,
     ConnectionPickerDialog,
     DatabaseDialog,
+    FormDialog,
     OpenDialog,
     ScriptNoteDialog,
     SecretDialog,
@@ -140,6 +143,270 @@ class ActionsMixin:
     def copy_conn_password(self, name: str) -> None:
         self._do_action(
             "connection-copy-password", name, ok_msg=f"密码已复制到剪贴板（{name}）"
+        )
+
+    def copy_conn_command(self, conn: dict) -> None:
+        """复制手动连接用的 ssh 命令（不依赖 csman）。"""
+        command = runner.ssh_command(
+            conn.get("user") or "", conn.get("host") or "", conn.get("port")
+        )
+        self.clipboard_clear()
+        self.clipboard_append(command)
+        self._set_status(f"已复制 SSH 命令：{command}")
+
+    def edit_conn(self, c: dict) -> None:
+        """修改全局连接；项目只存连接名，改完所有引用项目会同步。"""
+        address = c["host"] + (f":{c['port']}" if c["port"] else "")
+
+        def submit(
+            name: str, user: str, addr: str, password: str, clear: bool
+        ) -> None:
+            args = ["connection-edit", c["name"], "--name", name, "--user", user, "--host", addr]
+            if clear:
+                args += ["--password", ""]
+            elif password:
+                args += ["--password", password]
+            self._do_action(
+                *args, ok_msg=f"已更新连接：{name}", reload_on_success=True
+            )
+
+        ConnectionDialog(
+            self, f"修改 SSH 连接 · {c['name']}", submit,
+            name=c["name"], user=c["user"], address=address,
+        )
+
+    # ---------- 导出单条资源 ----------
+
+    def _export_yaml(self, kind: str, name: str, fields: dict) -> None:
+        """把一条资源生成 YAML 并复制到剪贴板，方便直接粘贴给别人。"""
+        payload = {"type": kind, **fields}
+        self.clipboard_clear()
+        self.clipboard_append(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False))
+        self._set_status(f"已复制 YAML：{name}")
+
+    def export_conn_yaml(self, c: dict) -> None:
+        fields = {"name": c["name"], "host": c["host"]}
+        if c.get("port"):
+            fields["port"] = c["port"]
+        if c.get("user"):
+            fields["user"] = c["user"]
+        if c.get("url"):
+            fields["url"] = c["url"]
+        if c.get("has_password"):
+            password = secrets.get_global_secret(c["name"])
+            if password:
+                fields["password"] = password
+        self._export_yaml("ssh-connection", c["name"], fields)
+
+    def export_db_yaml(self, d: dict) -> None:
+        project = self.selected_name or ""
+        fields = {"project": project, "name": d["name"]}
+        for key in ("kind", "host", "port", "database", "username", "note"):
+            if d.get(key):
+                fields[key] = d[key]
+        if d.get("has_password"):
+            password = secrets.get_secret(project, secrets.db_key(d["name"]))
+            if password:
+                fields["password"] = password
+        self._export_yaml("database", d["name"], fields)
+
+    def export_secret_yaml(self, key: str, s: dict) -> None:
+        project = self.selected_name or ""
+        fields = {"project": project, "key": key}
+        if s.get("description"):
+            fields["description"] = s["description"]
+        if s.get("has_value"):
+            value = secrets.get_secret(project, key)
+            if value:
+                fields["value"] = value
+        self._export_yaml("secret", key, fields)
+
+    def export_site_yaml(self, s: dict) -> None:
+        fields = {"name": s["name"], "url": s["url"]}
+        if s.get("description"):
+            fields["description"] = s["description"]
+        self._export_yaml("site", s["name"], fields)
+
+    def export_tunnel_yaml(self, t: dict) -> None:
+        self._export_yaml(
+            "tunnel", t["name"], {"name": t["name"], "config": t["config"]}
+        )
+
+    def export_open_yaml(self, t: dict) -> None:
+        fields = {"name": t["name"]}
+        if t.get("editor"):
+            fields["editor"] = t["editor"]
+        if t.get("dir"):
+            fields["dir"] = t["dir"]
+        self._export_yaml("open", t["name"], fields)
+
+    # ---------- 从导出的 YAML 导入 ----------
+
+    _IMPORT_ALIASES = {
+        "ssh-connection": "ssh-connection", "connection": "ssh-connection",
+        "ssh": "ssh-connection",
+        "database": "database", "db": "database",
+        "secret": "secret", "key": "secret",
+        "site": "site", "link": "site",
+        "tunnel": "tunnel",
+        "open": "open",
+    }
+
+    def open_import_yaml_dialog(self) -> None:
+        if self.selected_name is None:
+            return
+        try:
+            initial = self.clipboard_get()
+        except Exception:
+            initial = ""
+
+        def submit(values: dict) -> None:
+            self._import_yaml(str(values.get("yaml") or ""))
+
+        FormDialog(
+            self, f"从 YAML 导入 · {self.selected_name}", submit,
+            [("yaml", "粘贴 YAML（已尝试读取剪贴板）", initial, "multiline")],
+            required=("yaml",), size="540x430",
+            note="支持导出的六种类型：SSH、数据库、密钥、链接、隧道、打开方式；会导入到当前项目。",
+        )
+
+    @staticmethod
+    def _yaml_str(data: dict, key: str, label: str, required: bool = False) -> str:
+        value = data.get(key)
+        text = "" if value is None else str(value).strip()
+        if required and not text:
+            raise ValueError(f"缺少 {label}（{key}）")
+        return text
+
+    @staticmethod
+    def _yaml_port(data: dict) -> str:
+        port = data.get("port")
+        if port in (None, ""):
+            return ""
+        try:
+            value = int(port)
+        except (TypeError, ValueError):
+            raise ValueError(f"port 不是数字：{port}")
+        if not 0 < value < 65536:
+            raise ValueError(f"port 超出范围：{value}")
+        return str(value)
+
+    def _import_yaml(self, raw: str) -> None:
+        raw = raw.strip()
+        if not raw:
+            self._set_status("没有可导入的内容", error=True)
+            return
+        try:
+            data = yaml.safe_load(raw)
+        except yaml.YAMLError as e:
+            self._set_status(f"YAML 解析失败：{e}", error=True)
+            return
+        if not isinstance(data, dict):
+            self._set_status("YAML 内容必须是一个映射（type / name …）", error=True)
+            return
+        kind = self._IMPORT_ALIASES.get(str(data.get("type") or "").strip().lower())
+        if kind is None:
+            self._set_status(
+                "无法识别 type，应为 ssh-connection / database / secret / site / tunnel / open",
+                error=True,
+            )
+            return
+        try:
+            getattr(self, f"_import_{kind.replace('-', '_')}")(data)
+        except ValueError as e:
+            self._set_status(f"导入失败：{e}", error=True)
+
+    def _import_ssh_connection(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        name = self._yaml_str(data, "name", "连接名", required=True)
+        host = self._yaml_str(data, "host", "host", required=True)
+        user = self._yaml_str(data, "user", "user")
+        password = self._yaml_str(data, "password", "password")
+        url = self._yaml_str(data, "url", "url")
+        port = self._yaml_port(data)
+
+        args = ["connection-add", name, user, host, "--password", password]
+        if port:
+            args += ["--port", port]
+        if url:
+            args += ["--url", url]
+
+        def attach(ok: bool, _msg: str) -> None:
+            if ok:
+                self._do_action(
+                    "project-connection-add", project, name,
+                    ok_msg=f"已导入连接：{name}", reload_on_success=True,
+                )
+
+        self._do_action(*args, ok_msg=f"已添加连接：{name}", on_done=attach)
+
+    def _import_database(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        name = self._yaml_str(data, "name", "数据库名", required=True)
+        args = ["db-add", project, name, "--password", self._yaml_str(data, "password", "password")]
+        for key, flag in (
+            ("kind", "--kind"), ("host", "--host"), ("database", "--database"),
+            ("username", "--user"), ("note", "--note"),
+        ):
+            value = self._yaml_str(data, key, key)
+            if value:
+                args += [flag, value]
+        port = self._yaml_port(data)
+        if port:
+            args += ["--port", port]
+        self._do_action(*args, ok_msg=f"已导入数据库：{name}", reload_on_success=True)
+
+    def _import_secret(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        key = self._yaml_str(data, "key", "密钥名", required=True)
+        self._do_action(
+            "secret", "add", project, key,
+            "--desc", self._yaml_str(data, "description", "备注"),
+            "--value", self._yaml_str(data, "value", "密码"),
+            ok_msg=f"已导入密钥：{key}", reload_on_success=True,
+        )
+
+    def _import_site(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        name = self._yaml_str(data, "name", "链接名", required=True)
+        url = self._yaml_str(data, "url", "网址", required=True)
+        self._do_action(
+            "site-add", project, name, url,
+            "--desc", self._yaml_str(data, "description", "描述"),
+            ok_msg=f"已导入链接：{name}", reload_on_success=True,
+        )
+
+    def _import_tunnel(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        name = self._yaml_str(data, "name", "隧道名", required=True)
+        config = self._yaml_str(data, "config", "配置路径", required=True)
+        self._do_action(
+            "tunnel-add", project, name, "--config", config,
+            ok_msg=f"已导入隧道：{name}", reload_on_success=True,
+        )
+
+    def _import_open(self, data: dict) -> None:
+        project = self.selected_name
+        if project is None:
+            return
+        name = self._yaml_str(data, "name", "打开方式名", required=True)
+        editor = self._yaml_str(data, "editor", "编辑器")
+        directory = self._yaml_str(data, "dir", "目录")
+        if not editor and not directory:
+            raise ValueError("editor 和 dir 至少给一个")
+        self._do_action(
+            "open-add", project, name, "--editor", editor, "--dir", directory,
+            ok_msg=f"已导入打开方式：{name}", reload_on_success=True,
         )
 
     def remove_conn(self, name: str) -> None:

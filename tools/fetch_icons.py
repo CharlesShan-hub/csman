@@ -40,6 +40,7 @@ ICONS = [
     "code",
     "chevron-right",
     "chevron-down",
+    "ellipsis",
     "terminal",
     "server",
     "database",

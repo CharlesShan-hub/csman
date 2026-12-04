@@ -46,7 +46,11 @@ class ConnectionDialog(FormDialog):
             ),
             fields=fields,
             required=("name", "address"),
-            size="420x420" if name is not None else "420x320",
+            size="420x450" if name is not None else "420x320",
+            note=(
+                "这是全局连接配置，修改会同步到所有引用它的项目。"
+                if name is not None else ""
+            ),
         )
 
 

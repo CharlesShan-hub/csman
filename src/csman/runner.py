@@ -248,6 +248,16 @@ def _ssh_supports_askpass() -> bool:
     return (int(m.group(1)), int(m.group(2))) >= (8, 4)
 
 
+def ssh_command(
+    user: str, host: str, port: int | None = None, *, accept_new: bool = False
+) -> str:
+    """拼 ssh 命令。accept_new 用于自动输密码的场景。"""
+    target = f"{user}@{host}" if user else host
+    port_arg = f" -p {port}" if port else ""
+    check = " -o StrictHostKeyChecking=accept-new" if accept_new else ""
+    return f"ssh{check}{port_arg} {target}"
+
+
 def ssh_askpass_env(password: str) -> dict | None:
     """构造让 ssh 自动输密码的环境变量；ssh 版本不支持时返回 None。
 

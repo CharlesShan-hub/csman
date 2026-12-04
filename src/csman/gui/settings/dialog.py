@@ -19,11 +19,13 @@ from .pages.command import CommandPageMixin
 from .pages.connections import ConnectionsPageMixin
 from .pages.editors import EditorsPageMixin
 from .pages.logo import LogoPageMixin
+from .pages.row_actions import RowActionsPageMixin
 
 
 class SettingsDialog(
     ConnectionsPageMixin,
     EditorsPageMixin,
+    RowActionsPageMixin,
     AppearancePageMixin,
     LogoPageMixin,
     CommandPageMixin,
@@ -31,7 +33,7 @@ class SettingsDialog(
     AboutPageMixin,
     ctk.CTkToplevel,
 ):
-    """全局设置弹窗：左侧分类导航 + 右侧内容（连接 / 编辑器 / 界面 / 图标 / 命令行 / 备份 / 介绍）。"""
+    """全局设置弹窗：左侧分类导航 + 右侧内容（连接 / 编辑器 / 行内操作 / 界面 / 图标 / 命令行 / 备份 / 介绍）。"""
 
     def __init__(
         self,
@@ -43,6 +45,7 @@ class SettingsDialog(
         logo: str | None = None,
         on_logo_change=None,
         on_theme_change=None,
+        on_row_actions_change=None,
         start_page: str = "连接",
     ):
         super().__init__(master)
@@ -57,6 +60,7 @@ class SettingsDialog(
         self.logo = logo or DEFAULT_LOGO
         self.on_logo_change = on_logo_change
         self.on_theme_change = on_theme_change
+        self.on_row_actions_change = on_row_actions_change
         self.appearance, self.theme = resolve_theme(self.config)
         self._applying_theme = False
         try:
@@ -91,7 +95,7 @@ class SettingsDialog(
 
         self.pages: dict[str, ctk.CTkFrame] = {}
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
-        for name in ("连接", "编辑器", "界面", "图标", "命令行", "备份与恢复", "介绍"):
+        for name in ("连接", "编辑器", "行内操作", "界面", "图标", "命令行", "备份与恢复", "介绍"):
             frame = ctk.CTkFrame(self.content, fg_color="transparent")
             frame.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = frame
@@ -106,6 +110,7 @@ class SettingsDialog(
 
         self._build_connections_page(self.pages["连接"])
         self._build_editors_page(self.pages["编辑器"])
+        self._build_row_actions_page(self.pages["行内操作"])
         self._build_appearance_page(self.pages["界面"])
         self._build_logo_page(self.pages["图标"])
         self._build_command_page(self.pages["命令行"])

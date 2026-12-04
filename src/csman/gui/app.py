@@ -251,6 +251,7 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
             run_action=run_action, config=cfg, start_page=page,
             logo=str(cfg.get("logo") or ""), on_logo_change=self.apply_logo,
             on_theme_change=self._restart,
+            on_row_actions_change=self._render_detail,
         )
         if page != "连接":
             # 重启后自动打开时，CustomTkinter 可能把窗口留在 withdrawn（启动早期

@@ -7,7 +7,7 @@ import tkinter as tk
 import customtkinter as ctk
 
 from ..icons import icon
-from ..theme import ACCENT, BORDER, CARD, CARD_HOVER, MUTED, TEXT
+from ..theme import ACCENT, BORDER, CARD, CARD_HOVER, DANGER, MUTED, TEXT
 
 
 class ScriptsMixin:
@@ -57,10 +57,12 @@ class ScriptsMixin:
                 (
                     "编辑备注…" if note else "添加备注…",
                     lambda: self.edit_script_note(script),
+                    "file-text",
                 ),
                 (
                     "取消隐藏" if hidden else "隐藏",
                     lambda: self.set_script_hidden(script["name"], not hidden),
+                    "eye" if hidden else "eye-off",
                 ),
             ],
         )
@@ -114,12 +116,19 @@ class ScriptsMixin:
         )
         frame.pack(fill="both", expand=True)
 
-        for i, (label, cmd) in enumerate(items):
+        for i, (label, cmd, *extra) in enumerate(items):
             has_sub = isinstance(cmd, list)
+            danger = "danger" in extra
+            icon_name = next(
+                (e for e in extra if isinstance(e, str) and e != "danger"), None
+            )
+            color = DANGER if danger else TEXT
             btn = ctk.CTkButton(
-                frame, text=f"{label}  ›" if has_sub else label, width=132,
+                frame, text=f"{label}  ›" if has_sub else label, width=150,
                 height=32, corner_radius=6, anchor="w", fg_color="transparent",
-                hover_color=CARD_HOVER, text_color=TEXT,
+                hover_color=CARD_HOVER, text_color=color,
+                image=icon(icon_name, color, 14) if icon_name else None,
+                compound="left" if icon_name else "center",
                 font=ctk.CTkFont(size=12),
             )
             btn.pack(fill="x", padx=4, pady=(4 if i == 0 else 0, 4))

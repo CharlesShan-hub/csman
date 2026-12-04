@@ -35,13 +35,18 @@ def _glyph(name: str) -> Image.Image | None:
 
 
 @lru_cache(maxsize=256)
-def icon(name: str, color: str, size: int = 16) -> ctk.CTkImage | None:
-    """按名字取着色后的图标；资源缺失时返回 None（控件按无图处理）。"""
+def icon(name: str, color: str, size: int = 16, rotate: int = 0) -> ctk.CTkImage | None:
+    """按名字取着色后的图标；资源缺失时返回 None（控件按无图处理）。
+
+    rotate 用于复用现有图标（如 chevron-down 旋转 180° 当上箭头）。
+    """
     base = _glyph(name)
     if base is None:
         return None
     img = Image.new("RGBA", base.size, color)
     img.putalpha(base.getchannel("A"))
+    if rotate:
+        img = img.rotate(rotate, expand=False)
     return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
 
 

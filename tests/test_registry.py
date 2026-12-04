@@ -641,6 +641,14 @@ def test_secret_declarations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         registry.remove_secret("demo", "db_password")
 
 
+def test_ssh_command_accept_new():
+    assert runner.ssh_command("admin", "host") == "ssh admin@host"
+    assert runner.ssh_command("", "host", 22) == "ssh -p 22 host"
+    assert runner.ssh_command("admin", "host", 7465, accept_new=True) == (
+        "ssh -o StrictHostKeyChecking=accept-new -p 7465 admin@host"
+    )
+
+
 def test_ssh_askpass_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(runner, "ASKPASS_FILE", tmp_path / "askpass")
     monkeypatch.setattr(runner, "CONFIG_DIR", tmp_path)

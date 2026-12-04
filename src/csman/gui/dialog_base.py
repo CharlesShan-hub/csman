@@ -97,6 +97,7 @@ class FormDialog(ctk.CTkToplevel):
         validate=None,
         combo_options: dict[str, list[str]] | None = None,
         size: str = "460x320",
+        note: str = "",
     ):
         super().__init__(master)
         self.title(title)
@@ -122,6 +123,12 @@ class FormDialog(ctk.CTkToplevel):
         body.grid(row=0, column=0, sticky="nsew", padx=(8, 2), pady=(2, 0))
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.grid(row=1, column=0, sticky="ew", padx=18, pady=(6, 12))
+
+        if note:
+            ctk.CTkLabel(
+                body, text=note, text_color=MUTED, font=ctk.CTkFont(size=12),
+                anchor="w", justify="left", wraplength=380,
+            ).pack(fill="x", padx=10, pady=(10, 0))
 
         combo_options = combo_options or {}
         first = None

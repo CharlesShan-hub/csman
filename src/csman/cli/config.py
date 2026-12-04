@@ -213,6 +213,100 @@ def config_terminal_path(
         console.print(f"[green]已保存[/green] {term} → {paths[term]}")
 
 
+@config_app.command("row-action")
+def config_row_action(
+    key: str = typer.Argument(..., help="资源动作，如 connection.edit"),
+    state: Optional[str] = typer.Argument(None, help="on / off；不给则显示当前状态"),
+):
+    """设置某个资源动作是否直接显示在行尾（off 即收进「…」菜单）。"""
+    from ..row_actions import ACTION_KEYS, ROW_ACTIONS
+
+    for kind, actions in ROW_ACTIONS.items():
+        for action in actions:
+            if f"{kind}.{action['id']}" == key:
+                label = action["label"]
+                break
+        else:
+            continue
+        break
+    else:
+        console.print(
+            f"[red]未知动作：{key}[/red]，可选：{'、'.join(sorted(ACTION_KEYS))}"
+        )
+        raise typer.Exit(1)
+
+    cfg = _config()
+    overrides = cfg.get("row_actions")
+    if not isinstance(overrides, dict):
+        overrides = {}
+    if state is None:
+        kind = key.split(".", 1)[0]
+        action_id = key.split(".", 1)[1]
+        value = overrides.get(key)
+        if value is None:
+            value = next(
+                (a.get("default", False) for a in ROW_ACTIONS[kind]
+                 if a["id"] == action_id),
+                False,
+            )
+        console.print(
+            f"{key}（{label}）："
+            f"{'行内显示' if value else '收进「…」菜单'}"
+        )
+        return
+
+    text = state.strip().lower()
+    if text not in ("on", "off"):
+        console.print(f"[red]state 只能是 on / off：{state}[/red]")
+        raise typer.Exit(1)
+    overrides[key] = text == "on"
+    cfg["row_actions"] = overrides
+    save_config(cfg)
+    console.print(
+        f"[green]已保存[/green] {key}（{label}）= "
+        f"{'行内显示' if text == 'on' else '收进「…」菜单'}"
+    )
+
+
+@config_app.command("row-action-move")
+def config_row_action_move(
+    key: str = typer.Argument(..., help="资源动作，如 connection.edit"),
+    direction: str = typer.Argument(..., help="up / down"),
+):
+    """调整某个资源动作在行尾图标和「…」菜单里的先后顺序。"""
+    from ..row_actions import ACTION_KEYS, move_action
+
+    if key not in ACTION_KEYS:
+        console.print(
+            f"[red]未知动作：{key}[/red]，可选：{'、'.join(sorted(ACTION_KEYS))}"
+        )
+        raise typer.Exit(1)
+    text = direction.strip().lower()
+    if text not in ("up", "down"):
+        console.print(f"[red]direction 只能是 up / down：{direction}[/red]")
+        raise typer.Exit(1)
+
+    cfg = _config()
+    kind, order = move_action(cfg, key, text)
+    orders = cfg.get("row_action_order")
+    if not isinstance(orders, dict):
+        orders = {}
+    orders[kind] = order
+    cfg["row_action_order"] = orders
+    save_config(cfg)
+    console.print(f"[green]已保存[/green] {kind} 的动作顺序：{' → '.join(order)}")
+
+
+@config_app.command("row-action-reset")
+def config_row_action_reset():
+    """恢复默认：清空行内操作的勾选与排序配置。"""
+    cfg = _config()
+    cfg.pop("row_actions", None)
+    cfg.pop("row_action_order", None)
+    save_config(cfg)
+    console.print("[green]已恢复默认[/green] 行内操作")
+
+
 @config_app.command("show")
 def config_show(
     json_output: bool = typer.Option(False, "--json", help="以 JSON 输出（供 GUI 读取）"),

@@ -229,23 +229,23 @@ class SidebarMixin:
             self._popup_menu(
                 x, y,
                 [
-                    ("连接", self.open_add_conn_dialog),
-                    ("数据库", self.open_add_db_dialog),
-                    ("链接", self.open_add_site_dialog),
-                    ("密钥", self.open_add_secret_dialog),
-                    ("打开方式", self.open_add_open_dialog),
-                    ("隧道", self.open_add_tunnel_dialog),
+                    ("连接", self.open_add_conn_dialog, "terminal"),
+                    ("数据库", self.open_add_db_dialog, "database"),
+                    ("链接", self.open_add_site_dialog, "link"),
+                    ("密钥", self.open_add_secret_dialog, "key"),
+                    ("打开方式", self.open_add_open_dialog, "folder-open"),
+                    ("隧道", self.open_add_tunnel_dialog, "route"),
                 ],
             )
 
         self._popup_menu(
             x, y,
             [
-                ("用编辑器打开", self.open_editor),
-                ("打开目录", self.open_folder),
-                ("修改信息", self.open_edit_project_dialog),
-                ("添加…", open_add_menu),
-                ("移出项目", self.remove_project_action),
+                ("用编辑器打开", self.open_editor, "code"),
+                ("打开目录", self.open_folder, "folder-open"),
+                ("修改信息", self.open_edit_project_dialog, "pencil"),
+                ("添加…", open_add_menu, "plus"),
+                ("移出项目", self.remove_project_action, "x", "danger"),
             ],
         )
 

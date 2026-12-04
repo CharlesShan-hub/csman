@@ -3,6 +3,25 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-04
+
+### 新增
+
+- 连接行的「连接 / 复制密码」改成终端与钥匙图标；新增「…」菜单，可直接复制手动连接用的 `ssh -p 端口 用户@主机` 命令，也可修改 SSH 信息
+- 「修改 SSH 信息」直接改全局连接的用户 / 地址 / 密码，弹窗里注明修改会同步到所有引用它的项目
+- 详情页各资源行（连接 / 数据库 / 隧道 / 链接 / 密钥 / 打开方式）统一：「移出」不再占用行内图标，收进行尾灰色「…」菜单；普通操作用常规色，菜单入口用灰色弱化，菜单里的移出项显示为红色并保留二次确认
+- 资源行操作全部改成图标：数据库行用钥匙复制密码、链接图标复制地址（「编辑数据库」收进「…」）；链接行用外链图标在浏览器打开，密钥行用钥匙复制密码，打开方式行用强调色文件夹图标打开；行尾按钮统一 32×28 与 4px 间距，各分区图标严格对齐
+- 所有弹出菜单（资源「…」、项目右键、脚本右键）都加上 SVG 图标，危险项的图标与文字统一为红色，菜单项宽度一致更整齐
+- 各资源行的「…」菜单新增「导出 YAML」：SSH 连接（含明文密码）、数据库（含密码）、密钥（含值）、链接、隧道、打开方式都会生成一段 YAML 并复制到剪贴板，直接粘贴给同事即可
+- 打开方式的「勾选一项作为默认打开方式」不再单独占一行，鼠标悬浮复选框时显示在底部提示区
+- 设置新增「行内操作」页：按资源类型分组列出全部动作（含编辑、导出、移出），勾选即直接显示在行尾，不勾则收进「…」菜单；每项可用上下箭头调整先后顺序，行内图标始终排在「…」之前，改完立即生效；配置存在 `row_actions` 与 `row_action_order`，命令 `csman config row-action <类型.动作> [on|off]`、`csman config row-action-move <类型.动作> up|down`
+- 「行内操作」页新增「恢复默认」：清空勾选与排序配置，回到初始布局（命令 `csman config row-action-reset`）
+- 新增 YAML 导入：资源行「…」菜单里「导入 YAML」紧跟在「导出 YAML」后面；项目卡「+」菜单也保留入口，空项目同样可用。粘贴导出的内容即可把 SSH / 数据库 / 密钥 / 链接 / 隧道 / 打开方式导入当前项目，默认直接从剪贴板读取
+
+### 修复
+
+- SSH 首次连接不再卡在主机指纹确认：自动输密码时加 `StrictHostKeyChecking=accept-new`，新主机密钥直接登记，避免 askpass 反复回答 yes/no 造成死循环；已记录且发生变更的密钥仍会直接报错
+
 ## [0.5.0] - 2026-12-04
 
 ### 新增
@@ -149,6 +168,9 @@
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
-[未发布]: https://github.com/CharlesShan-hub/csman/compare/v0.5.0...HEAD
+[0.6.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.6.0
 [0.5.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.5.0
+[0.4.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.4.0
+[0.3.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.3.0
+[0.2.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.2.0
 [0.1.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.1.0
