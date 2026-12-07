@@ -1,0 +1,187 @@
+use super::*;
+
+pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
+    let project = &app.projects[index];
+    let visible: Vec<(usize, &crate::model::Script)> = project
+        .scripts
+        .iter()
+        .enumerate()
+        .filter(|(_, script)| !script.hidden || app.show_hidden)
+        .collect();
+    let hidden_count = project.scripts.iter().filter(|s| s.hidden).count();
+
+    let mut head = div()
+        .px(px(16.))
+        .pt(px(12.))
+        .pb(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(widgets::section_title("terminal", "脚本", project.scripts.len()))
+        .child(div().flex_1());
+
+    if hidden_count > 0 {
+        head = head.child(div().child(widgets::pill(
+            format!("隐藏 {hidden_count}"),
+            MUTED,
+            CARD_HOVER,
+        )));
+    }
+    head = head.child(
+        div()
+            .id("toggle-hidden-scripts")
+            .w(px(26.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .child(widgets::icon(
+                if app.show_hidden { "eye" } else { "eye-off" },
+                14.,
+                0.7,
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_script_visibility();
+                cx.notify();
+            })),
+    );
+
+    let mut body = div().px(px(16.)).pb(px(12.));
+    if visible.is_empty() {
+        let hint = if hidden_count > 0 {
+            format!("{hidden_count} 个脚本已隐藏 · 点右上角眼睛按钮显示")
+        } else {
+            "在 justfile 里添加 recipe 后会自动出现".to_string()
+        };
+        body = body.child(
+            div()
+                .pt(px(2.))
+                .pb(px(4.))
+                .text_size(px(12.))
+                .text_color(widgets::text_color(MUTED))
+                .child(hint),
+        );
+    } else {
+        let mut grid = div().flex().flex_col().w_full().gap(px(6.));
+        for chunk in visible.chunks(3) {
+            let mut row = div().flex().w_full().gap(px(6.));
+            // 每行固定三个等宽格子，末行不足三个时用空格子占位，
+            // 保证最后一行按钮的宽度和上面的行一致。
+            for slot in 0..3 {
+                let mut cell = div().flex_1().min_w(px(0.));
+                if let Some((script_index, script)) = chunk.get(slot) {
+                    cell = cell.child(script_button(app, index, *script_index, script, cx));
+                }
+                row = row.child(cell);
+            }
+            grid = grid.child(row);
+        }
+        body = body.child(grid);
+    }
+
+    div()
+        .mb(px(10.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(CARD))
+        .child(head)
+        .child(body)
+}
+
+fn script_button(
+    _app: &CsmanApp,
+    project_index: usize,
+    script_index: usize,
+    script: &crate::model::Script,
+    cx: &mut Context<CsmanApp>,
+) -> impl IntoElement {
+    let name = script.name.clone();
+    let hidden = script.hidden;
+    let status_hide = if hidden { "取消隐藏" } else { "隐藏" }.to_string();
+    let hover_text = {
+        let note = script.description.trim();
+        if note.is_empty() {
+            format!("{} · {}", script.name, script.cmd)
+        } else {
+            format!("{} · {}", script.name, note)
+        }
+    };
+    div()
+        .id(("script", project_index * 1000 + script_index))
+        .w_full()
+        .min_w(px(0.))
+        .h(px(30.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(BG))
+        .cursor_pointer()
+        .hover(|style| style.bg(color(CARD_HOVER)))
+        .when(hidden, |el| el.opacity(0.55))
+        .child(widgets::icon(
+            if hidden { "eye-off" } else { "play" },
+            12.,
+            0.7,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(px(12.))
+                .text_color(widgets::text_color(if hidden { MUTED } else { TEXT }))
+                .child(name),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let result = this
+                .projects
+                .get(project_index)
+                .and_then(|project| {
+                    project.scripts.get(script_index).map(|script| {
+                        (
+                            project.clone(),
+                            script.name.clone(),
+                            script.cmd.clone(),
+                        )
+                    })
+                });
+            this.status = match result {
+                Some((project, name, cmd)) => {
+                    actions::run_script(&this.config, &project, &name, &cmd)
+                        .map(|_| format!("已在新窗口运行脚本：{name}"))
+                        .unwrap_or_else(|err| err)
+                }
+                None => "脚本不存在".into(),
+            };
+            cx.notify();
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                this.hint = status_hide.clone();
+                this.open_menu(
+                    MenuKind::Script,
+                    script_index,
+                    event.position.x,
+                    event.position.y,
+                );
+                cx.notify();
+            }),
+        )
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            if *hovered {
+                this.hint = hover_text.clone();
+            } else if this.hint == hover_text {
+                this.hint.clear();
+            }
+            cx.notify();
+        }))
+}

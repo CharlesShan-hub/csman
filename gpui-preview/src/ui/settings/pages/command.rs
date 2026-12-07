@@ -1,0 +1,282 @@
+//! 设置 · 命令行：终端选择与 PATH 设置。
+
+use std::env;
+use std::path::Path;
+
+use gpui::{
+    Context, Div, FontWeight, ParentElement, PathPromptOptions, Styled, div, prelude::*, px,
+};
+
+use super::card;
+use crate::app::CsmanApp;
+use crate::path_env;
+use crate::theme::{ACCENT, BORDER, MUTED, SELECTED, TEXT, color};
+use crate::ui::widgets;
+
+const TERMINALS: [(&str, &str); 5] = [
+    ("wt", "Windows Terminal"),
+    ("pwsh", "PowerShell 7"),
+    ("powershell", "Windows PowerShell"),
+    ("cmd", "命令提示符"),
+    ("wsl", "WSL"),
+];
+
+pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let default_key = app.config.terminal_name();
+    let detected = TERMINALS
+        .iter()
+        .filter(|(key, _)| terminal_path(app, key).is_some())
+        .count();
+
+    let mut page = div().flex().flex_col().child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(widgets::text_color(TEXT))
+                    .child("终端"),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child(format!("检测到 {detected}/{}", TERMINALS.len())),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child("勾选即默认；运行脚本 / SSH / 隧道都用它。找不到时点铅笔指定 exe"),
+            ),
+    );
+
+    let mut list = div().flex().flex_col().mt(px(6.));
+    for (key, label) in TERMINALS {
+        let selected = key == default_key;
+        let custom = app
+            .config
+            .terminal_paths
+            .get(key)
+            .cloned()
+            .filter(|s| !s.trim().is_empty());
+        let path = terminal_path(app, key);
+        let shown = match (&path, &custom) {
+            (Some(path), Some(_)) => format!("{path}  (自定义)"),
+            (Some(path), None) => path.clone(),
+            (None, _) => "未检测到，点铅笔指定路径".to_string(),
+        };
+
+        let mut right = div().flex().items_center().gap(px(2.));
+        if selected {
+            right = right.child(div().mr(px(4.)).child(widgets::pill(
+                "默认",
+                ACCENT,
+                SELECTED,
+            )));
+        }
+        right = right.child(
+            super::tool("pencil", false)
+                .id(("terminal-pencil", widgets::hash_id("terminal-pencil", key)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let terminal_key = key.to_string();
+                    let receiver = cx.prompt_for_paths(PathPromptOptions {
+                        files: true,
+                        directories: false,
+                        multiple: false,
+                        prompt: Some("选择终端可执行文件".into()),
+                    });
+                    cx.spawn(async move |weak, cx| {
+                        let picked = match receiver.await {
+                            Ok(Ok(Some(mut paths))) => paths.pop(),
+                            _ => None,
+                        };
+                        if let Some(path) = picked {
+                            weak.update(cx, |this, cx| {
+                                this.set_terminal_path(
+                                    &terminal_key,
+                                    Some(path.display().to_string()),
+                                );
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    })
+                    .detach();
+                })),
+        );
+        if custom.is_some() {
+            right = right.child(
+                super::tool("x", true)
+                    .id(("terminal-clear", widgets::hash_id("terminal-clear", key)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_terminal_path(key, None);
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let toggle_key = key;
+        list = list.child(
+            card()
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .child(
+                    div()
+                        .id(("terminal-default", widgets::hash_id("terminal-default", key)))
+                        .cursor_pointer()
+                        .child(widgets::checkbox(selected))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.config.terminal = Some(toggle_key.to_string());
+                            this.persist_config();
+                            cx.notify();
+                        })),
+                )
+                .child(widgets::icon("terminal", 15., 0.6))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(widgets::text_color(TEXT))
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(widgets::text_color(MUTED))
+                                .child(shown),
+                        ),
+                )
+                .child(right),
+        );
+    }
+    page = page.child(list);
+
+    page = page.child(div().h(px(1.)).w_full().bg(color(BORDER)).my(px(14.)));
+
+    page = page.child(
+        div()
+            .text_size(px(13.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(widgets::text_color(TEXT))
+            .child("直接使用 csman 命令"),
+    );
+    page = page.child(
+        div()
+            .text_size(px(11.))
+            .text_color(widgets::text_color(MUTED))
+            .child("把 exe 所在目录加入用户 PATH，之后任意终端都能敲 csman"),
+    );
+
+    let exe = env::current_exe().ok();
+    let exe_dir = exe.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+    let user_path_value = path_env::read_user_path().unwrap_or_default();
+    let in_path = exe_dir
+        .as_ref()
+        .map(|dir| path_env::path_has_dir(&user_path_value, dir))
+        .unwrap_or(false);
+    let toggle_dir = exe_dir.clone();
+
+    page = page.child(
+        div()
+            .mt(px(8.))
+            .truncate()
+            .text_size(px(11.))
+            .text_color(widgets::text_color(MUTED))
+            .child(format!(
+                "csman：{}",
+                exe.as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "找不到可执行文件".into())
+            )),
+    );
+
+    page = page.child(
+        div()
+            .mt(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child(if in_path {
+                        "已在用户 PATH，新终端可直接运行 csman"
+                    } else {
+                        "未加入 PATH，加入后新终端可直接运行 csman"
+                    }),
+            )
+            .child(
+                div()
+                    .id("toggle-path")
+                    .h(px(26.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(color(crate::theme::CARD_HOVER)))
+                    .text_size(px(12.))
+                    .text_color(widgets::text_color(TEXT))
+                    .child(if in_path { "从 PATH 移除" } else { "加入 PATH" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = toggle_dir.as_ref() {
+                            this.status = match path_env::toggle_user_path(dir, !in_path) {
+                                Ok(()) if in_path => format!("已从用户 PATH 移除：{}", dir.display()),
+                                Ok(()) => format!("已加入用户 PATH：{}（新终端生效）", dir.display()),
+                                Err(err) => err,
+                            };
+                        }
+                        cx.notify();
+                    })),
+            ),
+    );
+    page
+}
+
+fn terminal_path(app: &CsmanApp, key: &str) -> Option<String> {
+    if let Some(custom) = app
+        .config
+        .terminal_paths
+        .get(key)
+        .cloned()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Some(custom);
+    }
+    which(key)
+}
+
+fn which(name: &str) -> Option<String> {
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        for ext in ["exe", "cmd", "bat"] {
+            let candidate = dir.join(format!("{name}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate.display().to_string());
+            }
+        }
+        let direct = dir.join(name);
+        if direct.is_file() {
+            return Some(direct.display().to_string());
+        }
+    }
+    None
+}

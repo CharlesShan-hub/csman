@@ -1,0 +1,204 @@
+use super::*;
+
+// ---------- 配置 ----------
+
+#[derive(Default, Clone, Deserialize)]
+pub struct ConfigFile {
+    #[serde(default)]
+    pub groups: Vec<String>,
+    #[serde(default)]
+    pub appearance: Option<String>,
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub logo: Option<String>,
+    #[serde(default)]
+    pub editor: Option<String>,
+    #[serde(default)]
+    pub terminal: Option<String>,
+    #[serde(default)]
+    pub terminal_paths: BTreeMap<String, String>,
+    #[serde(default)]
+    pub collapsed_groups: Vec<String>,
+    #[serde(default)]
+    pub row_actions: BTreeMap<String, bool>,
+    #[serde(default)]
+    pub row_action_order: BTreeMap<String, Vec<String>>,
+}
+
+impl ConfigFile {
+    pub fn appearance(&self) -> String {
+        match self.appearance.as_deref().unwrap_or("dark") {
+            mode @ ("light" | "system" | "dark") => mode.to_string(),
+            _ => "dark".to_string(),
+        }
+    }
+
+    pub fn theme_name(&self) -> String {
+        crate::theme::resolve(&self.appearance(), self.theme.as_deref().unwrap_or(""))
+            .to_string()
+    }
+
+    pub fn logo(&self) -> String {
+        self.logo
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_LOGO.to_string())
+    }
+
+    pub fn editor_name(&self) -> String {
+        self.editor
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "code".into())
+    }
+
+    pub fn terminal_name(&self) -> String {
+        self.terminal
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "wt".into())
+    }
+
+    pub fn row_action_on(&self, kind: &str, action: &str, default: bool) -> bool {
+        let key = format!("{kind}.{action}");
+        self.row_actions.get(&key).copied().unwrap_or(default)
+    }
+
+    pub fn set_row_action(&mut self, kind: &str, action: &str, on: bool) {
+        self.row_actions.insert(format!("{kind}.{action}"), on);
+    }
+
+    pub fn action_order(&self, kind: &str) -> Option<&Vec<String>> {
+        self.row_action_order.get(kind)
+    }
+}
+
+/// 把设置写回 config.yaml，保留文件里其它未知字段。
+pub fn save_config(config: &ConfigFile) -> Result<(), String> {
+    let dir = config_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    let path = config_path();
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let mut value: Value = serde_yaml::from_str(&text)
+        .unwrap_or_else(|_| Value::Mapping(Default::default()));
+    if !value.is_mapping() {
+        value = Value::Mapping(Default::default());
+    }
+    let Value::Mapping(map) = &mut value else {
+        unreachable!();
+    };
+
+    map.insert(
+        Value::String("groups".into()),
+        string_sequence(&config.groups),
+    );
+    set_string(map, "appearance", &config.appearance);
+    set_string(map, "theme", &config.theme);
+    set_string(map, "logo", &config.logo);
+    set_string(map, "editor", &config.editor);
+    set_string(map, "terminal", &config.terminal);
+
+    set_or_remove(
+        map,
+        "collapsed_groups",
+        (!config.collapsed_groups.is_empty()).then(|| string_sequence(&config.collapsed_groups)),
+    );
+    set_or_remove(
+        map,
+        "terminal_paths",
+        (!config.terminal_paths.is_empty()).then(|| string_mapping(&config.terminal_paths)),
+    );
+    set_or_remove(
+        map,
+        "row_actions",
+        (!config.row_actions.is_empty()).then(|| bool_mapping(&config.row_actions)),
+    );
+    set_or_remove(
+        map,
+        "row_action_order",
+        (!config.row_action_order.is_empty()).then(|| list_mapping(&config.row_action_order)),
+    );
+
+    let yaml = serde_yaml::to_string(&value).map_err(|e| format!("序列化配置失败：{e}"))?;
+    fs::write(&path, yaml).map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+}
+
+fn set_string(map: &mut serde_yaml::Mapping, key: &str, value: &Option<String>) {
+    if let Some(text) = value {
+        map.insert(
+            Value::String(key.to_string()),
+            Value::String(text.clone()),
+        );
+    }
+}
+
+fn set_or_remove(map: &mut serde_yaml::Mapping, key: &str, value: Option<Value>) {
+    let key = Value::String(key.to_string());
+    match value {
+        Some(value) => {
+            map.insert(key, value);
+        }
+        None => {
+            map.remove(&key);
+        }
+    }
+}
+
+fn string_sequence(items: &[String]) -> Value {
+    Value::Sequence(items.iter().cloned().map(Value::String).collect())
+}
+
+fn string_mapping(items: &BTreeMap<String, String>) -> Value {
+    let mut map = serde_yaml::Mapping::new();
+    for (key, value) in items {
+        map.insert(
+            Value::String(key.clone()),
+            Value::String(value.clone()),
+        );
+    }
+    Value::Mapping(map)
+}
+
+fn bool_mapping(items: &BTreeMap<String, bool>) -> Value {
+    let mut map = serde_yaml::Mapping::new();
+    for (key, value) in items {
+        map.insert(Value::String(key.clone()), Value::Bool(*value));
+    }
+    Value::Mapping(map)
+}
+
+fn list_mapping(items: &BTreeMap<String, Vec<String>>) -> Value {
+    let mut map = serde_yaml::Mapping::new();
+    for (key, value) in items {
+        map.insert(Value::String(key.clone()), string_sequence(value));
+    }
+    Value::Mapping(map)
+}
+
+/// 内置终端类型名。
+pub fn terminal_kind(terminal: &str) -> &'static str {
+    match terminal {
+        "wt" | "pwsh" | "powershell" | "wsl" | "cmd" => match terminal {
+            "wt" => "wt",
+            "pwsh" => "pwsh",
+            "powershell" => "powershell",
+            "wsl" => "wsl",
+            _ => "cmd",
+        },
+        path => match Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase()
+            .as_str()
+        {
+            "wt" => "wt",
+            "pwsh" => "pwsh",
+            "powershell" => "powershell",
+            "wsl" => "wsl",
+            "cmd" => "cmd",
+            _ => "",
+        },
+    }
+}

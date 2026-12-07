@@ -246,12 +246,20 @@ class CsmanApp(SidebarMixin, DetailMixin, ActionsMixin, ctk.CTk):
         ) -> None:
             self._do_action(*args, ok_msg=ok_msg, on_done=on_done, env=env)
 
+        # 项目已按分组顺序排好，取首次出现顺序即是侧栏的分组顺序
+        groups: list[str] = []
+        for p in self.projects:
+            g = str(p.get("group") or "")
+            if g and g not in groups:
+                groups.append(g)
+
         dialog = SettingsDialog(
-            self, connections_list=conns, editors_list=eds,
+            self, connections_list=conns, editors_list=eds, groups_list=groups,
             run_action=run_action, config=cfg, start_page=page,
             logo=str(cfg.get("logo") or ""), on_logo_change=self.apply_logo,
             on_theme_change=self._restart,
             on_row_actions_change=self._render_detail,
+            on_groups_change=self.reload_projects,
         )
         if page != "连接":
             # 重启后自动打开时，CustomTkinter 可能把窗口留在 withdrawn（启动早期

@@ -93,12 +93,27 @@ def _readable_on(color: str) -> str:
     return "#2B2B2B" if luminance > 165 else "#ffffff"
 
 
+def normalize_color(color: str) -> str:
+    """兼容 GPUI 写入的无 # 六位十六进制（如 b5a8a8）：补上 # 让 Tk / PIL 认识。
+
+    其它值（颜色名、带 # 的 hex、空值）原样返回，交给调用方的回退逻辑。
+    """
+    c = (color or "").strip()
+    if len(c) == 6 and not c.startswith("#"):
+        try:
+            int(c, 16)
+        except ValueError:
+            return c
+        return "#" + c
+    return c
+
+
 def avatar(
     name: str, icon_name: str = "", size: int = 22, color: str = ""
 ) -> ctk.CTkImage:
     """项目头像：彩色圆角方块 + 图标；没有图标时用首字母。"""
     text = (name.strip() or "?")[0].upper()
-    bg = (color or "").strip() or avatar_color(name)
+    bg = normalize_color(color) or avatar_color(name)
     ink = _readable_on(bg)
     s = 2  # 2 倍图，高分屏下不糊
     px = size * s

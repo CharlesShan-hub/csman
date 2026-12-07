@@ -18,6 +18,7 @@ from .pages.backup import BackupPageMixin
 from .pages.command import CommandPageMixin
 from .pages.connections import ConnectionsPageMixin
 from .pages.editors import EditorsPageMixin
+from .pages.groups import GroupsPageMixin
 from .pages.logo import LogoPageMixin
 from .pages.row_actions import RowActionsPageMixin
 
@@ -26,6 +27,7 @@ class SettingsDialog(
     ConnectionsPageMixin,
     EditorsPageMixin,
     RowActionsPageMixin,
+    GroupsPageMixin,
     AppearancePageMixin,
     LogoPageMixin,
     CommandPageMixin,
@@ -33,19 +35,21 @@ class SettingsDialog(
     AboutPageMixin,
     ctk.CTkToplevel,
 ):
-    """全局设置弹窗：左侧分类导航 + 右侧内容（连接 / 编辑器 / 行内操作 / 界面 / 图标 / 命令行 / 备份 / 介绍）。"""
+    """全局设置弹窗：左侧分类导航 + 右侧内容（连接 / 编辑器 / 行内操作 / 分组 / 界面 / 图标 / 命令行 / 备份 / 介绍）。"""
 
     def __init__(
         self,
         master,
         connections_list: list[dict] | None = None,
         editors_list: list[dict] | None = None,
+        groups_list: list[str] | None = None,
         run_action=None,
         config: dict | None = None,
         logo: str | None = None,
         on_logo_change=None,
         on_theme_change=None,
         on_row_actions_change=None,
+        on_groups_change=None,
         start_page: str = "连接",
     ):
         super().__init__(master)
@@ -56,11 +60,13 @@ class SettingsDialog(
         self.run_action = run_action
         self.connections = list(connections_list or [])
         self.editors = list(editors_list or [])
+        self.groups_list = list(groups_list or [])
         self.config = dict(config or {})
         self.logo = logo or DEFAULT_LOGO
         self.on_logo_change = on_logo_change
         self.on_theme_change = on_theme_change
         self.on_row_actions_change = on_row_actions_change
+        self.on_groups_change = on_groups_change
         self.appearance, self.theme = resolve_theme(self.config)
         self._applying_theme = False
         try:
@@ -95,7 +101,7 @@ class SettingsDialog(
 
         self.pages: dict[str, ctk.CTkFrame] = {}
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
-        for name in ("连接", "编辑器", "行内操作", "界面", "图标", "命令行", "备份与恢复", "介绍"):
+        for name in ("连接", "编辑器", "行内操作", "分组", "界面", "图标", "命令行", "备份与恢复", "介绍"):
             frame = ctk.CTkFrame(self.content, fg_color="transparent")
             frame.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = frame
@@ -111,6 +117,7 @@ class SettingsDialog(
         self._build_connections_page(self.pages["连接"])
         self._build_editors_page(self.pages["编辑器"])
         self._build_row_actions_page(self.pages["行内操作"])
+        self._build_groups_page(self.pages["分组"])
         self._build_appearance_page(self.pages["界面"])
         self._build_logo_page(self.pages["图标"])
         self._build_command_page(self.pages["命令行"])

@@ -24,6 +24,18 @@ def sort_projects(projects: list["Project"], group_order: list[str]) -> None:
     projects.sort(key=sort_key)
 
 
+def group_order(projects: list["Project"]) -> list[str]:
+    """项目里实际存在的分组，按 sort_projects 之后的展示顺序排列（未分组除外）。
+
+    供分组排序的 GUI 设置页与 CLI 共用：先出现的分组就是侧栏里先显示的分组。
+    """
+    order: list[str] = []
+    for p in projects:
+        if p.group and p.group not in order:
+            order.append(p.group)
+    return order
+
+
 @dataclass
 class Script:
     """一条可执行脚本，来源可以是 justfile 或 project.yaml。"""

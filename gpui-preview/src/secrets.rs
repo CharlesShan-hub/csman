@@ -1,0 +1,147 @@
+//! 密码存取：Windows 凭据管理器。
+//!
+//! 与 Python 版共用同一套命名，保证两边可以互相读取：
+//! - 全局连接：service = `csman/_connections`，key = 连接名
+//! - 项目密钥：service = `csman/<项目>`，key = 密钥名
+//! - 数据库：service = `csman/<项目>`，key = `db:<备忘名>`
+//!
+//! keyring 的 Windows 后端把凭据写成 `target = "<key>@<service>"`、
+//! `UserName = key`、密码为 UTF-16LE，这里保持同样格式。
+
+const SERVICE_PREFIX: &str = "csman";
+
+pub fn service(project: &str) -> String {
+    format!("{SERVICE_PREFIX}/{project}")
+}
+
+pub fn global_service() -> String {
+    format!("{SERVICE_PREFIX}/_connections")
+}
+
+pub fn db_key(name: &str) -> String {
+    format!("db:{name}")
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::ffi::c_void;
+
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Security::Credentials::{
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
+        CredReadW, CredWriteW,
+    };
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn read_blob(cred: &CREDENTIALW) -> Option<String> {
+        if cred.CredentialBlob.is_null() || cred.CredentialBlobSize == 0 {
+            return Some(String::new());
+        }
+        let units = (cred.CredentialBlobSize as usize) / 2;
+        let slice = unsafe { std::slice::from_raw_parts(cred.CredentialBlob as *const u16, units) };
+        Some(String::from_utf16_lossy(slice).trim_end_matches('\0').to_string())
+    }
+
+    fn read_target(target: &str, key: &str) -> Option<String> {
+        let target_w = wide(target);
+        let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
+        let ok = unsafe { CredReadW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr) };
+        if ok == 0 || ptr.is_null() {
+            return None;
+        }
+        let cred = unsafe { &*ptr };
+        let username = if cred.UserName.is_null() {
+            String::new()
+        } else {
+            let mut len = 0;
+            unsafe {
+                while *cred.UserName.add(len) != 0 {
+                    len += 1;
+                }
+                String::from_utf16_lossy(std::slice::from_raw_parts(cred.UserName, len))
+            }
+        };
+        // 旧格式 target=service 时靠 UserName 区分；新格式 target=key@service。
+        let matched = username.is_empty() || username == key;
+        let value = if matched { read_blob(cred) } else { None };
+        unsafe { CredFree(ptr as *const c_void) };
+        value
+    }
+
+    pub fn get(service: &str, key: &str) -> Option<String> {
+        let modern = format!("{key}@{service}");
+        read_target(&modern, key).or_else(|| read_target(service, key))
+    }
+
+    pub fn exists(service: &str, key: &str) -> bool {
+        get(service, key).is_some()
+    }
+
+    pub fn set(service: &str, key: &str, value: &str) -> Result<(), String> {
+        let mut blob: Vec<u16> = value.encode_utf16().collect();
+        let mut target = wide(&format!("{key}@{service}"));
+        let mut username = wide(key);
+        let credential = CREDENTIALW {
+            Flags: 0,
+            Type: CRED_TYPE_GENERIC,
+            TargetName: target.as_mut_ptr(),
+            Comment: std::ptr::null_mut(),
+            LastWritten: FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            },
+            CredentialBlobSize: (blob.len() * 2) as u32,
+            CredentialBlob: blob.as_mut_ptr() as *mut u8,
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            AttributeCount: 0,
+            Attributes: std::ptr::null_mut(),
+            TargetAlias: std::ptr::null_mut(),
+            UserName: username.as_mut_ptr(),
+        };
+        let ok = unsafe { CredWriteW(&credential, 0) };
+        if ok == 0 {
+            Err(format!(
+                "写入凭据失败：{}",
+                std::io::Error::last_os_error()
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn delete(service: &str, key: &str) -> bool {
+        let mut removed = false;
+        for target in [format!("{key}@{service}"), service.to_string()] {
+            let target_w = wide(&target);
+            let ok = unsafe { CredDeleteW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0) };
+            removed |= ok != 0;
+        }
+        removed
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    pub fn get(_service: &str, _key: &str) -> Option<String> {
+        None
+    }
+    pub fn exists(_service: &str, _key: &str) -> bool {
+        false
+    }
+    pub fn set(_service: &str, _key: &str, _value: &str) -> Result<(), String> {
+        Err("当前平台暂不支持凭据存储".into())
+    }
+    pub fn delete(_service: &str, _key: &str) -> bool {
+        false
+    }
+}
+
+pub use platform::{delete, exists, get, set};
+
+/// 是否已保存密码。
+pub fn has(service: &str, key: &str) -> bool {
+    exists(service, key)
+}

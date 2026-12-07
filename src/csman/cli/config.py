@@ -307,6 +307,36 @@ def config_row_action_reset():
     console.print("[green]已恢复默认[/green] 行内操作")
 
 
+@config_app.command("group-move")
+def config_group_move(
+    name: str = typer.Argument(..., help="分组名"),
+    direction: str = typer.Argument(..., help="up / down"),
+):
+    """调整分组在侧栏里的显示顺序。"""
+    from ..models import group_order, sort_projects
+    from ..registry import load_projects
+
+    text = direction.strip().lower()
+    if text not in ("up", "down"):
+        console.print(f"[red]direction 只能是 up / down：{direction}[/red]")
+        raise typer.Exit(1)
+
+    cfg = _config()
+    projects = load_projects()
+    sort_projects(projects, list(cfg.get("groups") or []))
+    order = group_order(projects)
+    if name not in order:
+        console.print(f"[red]没有这个分组：{name}[/red]，可选：{'、'.join(order)}")
+        raise typer.Exit(1)
+    index = order.index(name)
+    target = index - 1 if text == "up" else index + 1
+    if 0 <= target < len(order):
+        order[index], order[target] = order[target], order[index]
+    cfg["groups"] = order
+    save_config(cfg)
+    console.print(f"[green]已保存[/green] 分组顺序：{' → '.join(order)}")
+
+
 @config_app.command("show")
 def config_show(
     json_output: bool = typer.Option(False, "--json", help="以 JSON 输出（供 GUI 读取）"),

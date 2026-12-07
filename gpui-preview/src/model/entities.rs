@@ -1,0 +1,359 @@
+use super::*;
+
+// ---------- 界面数据 ----------
+
+#[derive(Clone)]
+pub struct Script {
+    pub name: String,
+    pub cmd: String,
+    pub description: String,
+    pub hidden: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct Connection {
+    pub name: String,
+    pub host: String,
+    pub port: Option<String>,
+    pub user: String,
+    pub url: String,
+    pub has_password: bool,
+}
+
+impl Connection {
+    pub fn address(&self) -> String {
+        if self.host.is_empty() && !self.url.is_empty() {
+            return self.url.clone();
+        }
+        let mut text = String::new();
+        if !self.user.is_empty() {
+            text.push_str(&self.user);
+            text.push('@');
+        }
+        text.push_str(&self.host);
+        if let Some(port) = self.port.as_deref().filter(|p| !p.is_empty()) {
+            text.push(':');
+            text.push_str(port);
+        }
+        text
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Editor {
+    pub name: String,
+    pub path: String,
+    pub args: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Site {
+    pub name: String,
+    pub url: String,
+    pub description: String,
+}
+
+impl Site {
+    pub fn info(&self) -> String {
+        if self.description.is_empty() {
+            self.url.clone()
+        } else {
+            format!("{}  ·  {}", self.url, self.description)
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Tunnel {
+    pub name: String,
+    pub config: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Database {
+    pub name: String,
+    pub kind: String,
+    pub host: String,
+    pub port: Option<String>,
+    pub database: String,
+    pub username: String,
+    pub note: String,
+    pub has_password: bool,
+}
+
+impl Database {
+    pub fn address(&self) -> String {
+        let mut text = self.host.clone();
+        if let Some(port) = self.port.as_deref().filter(|p| !p.is_empty()) {
+            text.push(':');
+            text.push_str(port);
+        }
+        if !self.database.is_empty() {
+            text.push('/');
+            text.push_str(&self.database);
+        }
+        text
+    }
+
+    pub fn info(&self) -> String {
+        let address = self.address();
+        let parts: Vec<&str> = [
+            self.kind.as_str(),
+            address.as_str(),
+            self.username.as_str(),
+            self.note.as_str(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+        parts.join("  ·  ")
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct OpenTarget {
+    pub name: String,
+    pub editor: String,
+    pub dir: String,
+}
+
+impl OpenTarget {
+    pub fn info(&self) -> String {
+        let mut text = if self.dir.is_empty() {
+            "(项目根)".to_string()
+        } else {
+            self.dir.clone()
+        };
+        if !self.editor.is_empty() {
+            text.push_str("  ·  ");
+            text.push_str(&self.editor);
+        }
+        text
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct SecretEntry {
+    pub key: String,
+    pub description: String,
+    pub has_value: bool,
+}
+
+impl SecretEntry {
+    pub fn info(&self) -> String {
+        let status = if self.has_value { "已设置" } else { "未设置" };
+        if self.description.is_empty() {
+            status.to_string()
+        } else {
+            format!("{}  ·  {}", self.description, status)
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Project {
+    pub name: String,
+    pub path: String,
+    pub group: String,
+    pub description: String,
+    pub icon: String,
+    pub color: String,
+    pub default_script: Option<String>,
+    pub scripts: Vec<Script>,
+    pub connections: Vec<Connection>,
+    pub opens: Vec<OpenTarget>,
+    pub default_open: String,
+    pub sites: Vec<Site>,
+    pub tunnels: Vec<Tunnel>,
+    pub databases: Vec<Database>,
+    pub secrets: Vec<SecretEntry>,
+    pub path_exists: bool,
+}
+
+impl Project {
+    pub(crate) fn from_entry(entry: ProjectEntry, global: &BTreeMap<String, Connection>) -> Option<Self> {
+        if entry.path.trim().is_empty() {
+            return None;
+        }
+        let name = if entry.name.trim().is_empty() {
+            Path::new(&entry.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("未命名")
+                .to_string()
+        } else {
+            entry.name.clone()
+        };
+        let cred_service = crate::secrets::service(&name);
+        let hidden: BTreeSet<String> = entry.hidden_scripts.iter().cloned().collect();
+        let notes = entry.script_notes.clone();
+
+        // 先放 justfile 里的 recipe，再追加 YAML 里显式声明的脚本（对齐 Python 版顺序）。
+        let mut scripts: Vec<Script> = justfile_recipes(Path::new(&entry.path))
+            .into_iter()
+            .map(|recipe| Script {
+                cmd: format!("just {recipe}"),
+                name: recipe,
+                description: String::new(),
+                hidden: false,
+            })
+            .collect();
+        for (script_name, value) in entry.scripts {
+            let (cmd, description) = match value {
+                Value::String(cmd) => (cmd, String::new()),
+                Value::Mapping(map) => (
+                    map_get_str(&map, "cmd"),
+                    map_get_str(&map, "description"),
+                ),
+                _ => (String::new(), String::new()),
+            };
+            scripts.push(Script {
+                name: script_name,
+                cmd,
+                description,
+                hidden: false,
+            });
+        }
+        for script in &mut scripts {
+            if let Some(note) = notes.get(&script.name).filter(|s| !s.is_empty()) {
+                script.description = note.clone();
+            }
+            if hidden.contains(&script.name) {
+                script.hidden = true;
+            }
+        }
+
+        let connections = entry
+            .connections
+            .iter()
+            .filter_map(|reference| {
+                global
+                    .get(&reference.to_lowercase())
+                    .cloned()
+            })
+            .collect();
+
+        let opens = entry
+            .opens
+            .into_iter()
+            .map(|(open_name, value)| match value {
+                Value::String(dir) => OpenTarget {
+                    name: open_name,
+                    editor: String::new(),
+                    dir,
+                },
+                Value::Mapping(map) => OpenTarget {
+                    name: open_name,
+                    editor: map_get_str(&map, "editor"),
+                    dir: map_get_str(&map, "dir"),
+                },
+                _ => OpenTarget {
+                    name: open_name,
+                    ..Default::default()
+                },
+            })
+            .collect();
+
+        let sites = entry
+            .sites
+            .into_iter()
+            .map(|(site_name, value)| match value {
+                Value::String(url) => Site {
+                    name: site_name,
+                    url,
+                    description: String::new(),
+                },
+                Value::Mapping(map) => Site {
+                    name: site_name,
+                    url: map_get_str(&map, "url"),
+                    description: map_get_str(&map, "description"),
+                },
+                _ => Site {
+                    name: site_name,
+                    ..Default::default()
+                },
+            })
+            .collect();
+
+        let tunnels = entry
+            .tunnels
+            .into_iter()
+            .filter_map(|(tunnel_name, value)| {
+                let config = match value {
+                    Value::String(config) => config,
+                    Value::Mapping(map) => map_get_str(&map, "config"),
+                    _ => String::new(),
+                };
+                if config.trim().is_empty() {
+                    None
+                } else {
+                    Some(Tunnel {
+                        name: tunnel_name,
+                        config,
+                    })
+                }
+            })
+            .collect();
+
+        let databases = entry
+            .databases
+            .into_iter()
+            .filter_map(|(db_name, value)| {
+                let Value::Mapping(map) = value else {
+                    return None;
+                };
+                let has_password = crate::secrets::exists(
+                    &cred_service,
+                    &crate::secrets::db_key(&db_name),
+                );
+                Some(Database {
+                    name: db_name,
+                    kind: map_get_str(&map, "kind"),
+                    host: map_get_str(&map, "host"),
+                    port: map_get_value(&map, "port").and_then(value_to_string),
+                    database: map_get_str(&map, "database"),
+                    username: map_get_str(&map, "username"),
+                    note: map_get_str(&map, "note"),
+                    has_password,
+                })
+            })
+            .collect();
+
+        let secrets = entry
+            .secrets
+            .into_iter()
+            .map(|(key, value)| {
+                let description = match value {
+                    Value::String(text) => text,
+                    Value::Mapping(map) => map_get_str(&map, "description"),
+                    _ => String::new(),
+                };
+                let has_value = crate::secrets::exists(&cred_service, &key);
+                SecretEntry {
+                    key,
+                    description,
+                    has_value,
+                }
+            })
+            .collect();
+
+        Some(Project {
+            name,
+            path_exists: Path::new(&entry.path).is_dir(),
+            path: entry.path,
+            group: entry.group,
+            description: entry.description,
+            icon: entry.icon,
+            color: entry.color,
+            default_script: entry.default_script,
+            scripts,
+            connections,
+            opens,
+            default_open: entry.default_open,
+            sites,
+            tunnels,
+            databases,
+            secrets,
+        })
+    }
+}

@@ -12,7 +12,7 @@ from tkinter import colorchooser, filedialog
 import customtkinter as ctk
 
 from ..assets import list_project_icons
-from .icons import AVATAR_PALETTES, avatar, avatar_color, icon
+from .icons import AVATAR_PALETTES, avatar, avatar_color, icon, normalize_color
 from .message import show_warning
 from .theme import (
     ACCENT,
@@ -237,7 +237,7 @@ class FormDialog(ctk.CTkToplevel):
 
         def refresh() -> None:
             color = var.get().strip()
-            swatch.configure(fg_color=color or avatar_color(self._sample_name()))
+            swatch.configure(fg_color=normalize_color(color) or avatar_color(self._sample_name()))
             name_lb.configure(text=color.upper() if color else "自动（按项目名）")
             if self._icon_refresh is not None:
                 self._icon_refresh()
@@ -463,7 +463,7 @@ class ColorPickerDialog(ctk.CTkToplevel):
                 font=ctk.CTkFont(size=12, weight="bold"),
             ).pack(side="left")
             for color in colors:
-                active = color.upper() == self._current
+                active = color.upper() == normalize_color(self._current).upper()
                 ctk.CTkButton(
                     row, text="", width=30, height=30, corner_radius=8,
                     fg_color=color, hover_color=color,
@@ -496,7 +496,7 @@ class ColorPickerDialog(ctk.CTkToplevel):
         _make_modal(self)
 
     def _custom(self) -> None:
-        initial = self._current or avatar_color(self._sample)
+        initial = normalize_color(self._current) or avatar_color(self._sample)
         _rgb, hex_color = colorchooser.askcolor(
             color=initial, parent=self, title="自定义头像颜色"
         )

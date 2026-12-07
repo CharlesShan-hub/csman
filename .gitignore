@@ -14,4 +14,3 @@ gpui-preview/target/
 # 工具临时文件
 .screenshots/
 gpui-preview/check.log
-gpui-preview/Cargo.lock
