@@ -1,0 +1,116 @@
+//! 弹窗保存逻辑：按弹窗类型分发到各实现。
+//!
+//! 拆分：
+//! - `project`    项目表单（含改名后的密码迁移）；
+//! - `connection` 全局连接表单（新建 / 编辑 / 为项目新建）；
+//! - `row`        项目内命名条目（链接 / 隧道 / 密钥 / 数据库 / 打开方式）；
+//! - 本文件保留小表单（编辑器 / 脚本备注 / YAML 导入 / 备份）。
+
+use super::*;
+
+mod connection;
+mod project;
+mod row;
+
+pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    match overlay {
+        Overlay::Project(index) => project::save(app, index, cx),
+        Overlay::Connection(index) => connection::save(app, index, cx),
+        Overlay::ProjectConnection => connection::save_new_for_project(app, cx),
+        Overlay::Editor(index) => save_editor(app, index, cx),
+        Overlay::Site(index) => row::save_site(app, index, cx),
+        Overlay::Tunnel(index) => row::save_tunnel(app, index, cx),
+        Overlay::Secret(index) => row::save_secret(app, index, cx),
+        Overlay::Database(index) => row::save_database(app, index, cx),
+        Overlay::Open(index) => row::save_open(app, index, cx),
+        Overlay::ScriptNote(index) => save_script_note(app, index, cx),
+        Overlay::ImportYaml => save_import_yaml(app, cx),
+        Overlay::BackupExport => save_backup_export(app, cx),
+        Overlay::BackupRestore => save_backup_restore(app, cx),
+        _ => Ok("设置已保存".into()),
+    }
+}
+
+fn save_editor(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let original = index.and_then(|i| app.editors.get(i)).map(|e| e.name.clone());
+    let name = form_value(app, "name", cx).trim().to_string();
+    let path = form_value(app, "path", cx).trim().to_string();
+    if name.is_empty() || path.is_empty() {
+        return Err("编辑器名和可执行文件都不能为空".into());
+    }
+    if app.editors.iter().enumerate().any(|(position, editor)| {
+        Some(position) != index && editor.name.eq_ignore_ascii_case(&name)
+    }) {
+        return Err(format!("编辑器名已存在：{name}"));
+    }
+    let path = crate::actions::resolve_editor_path(&path)?;
+    model::put_editor(&name, &path, form_value(app, "args", cx).trim())?;
+    if let Some(old) = original.filter(|old| !old.eq_ignore_ascii_case(&name)) {
+        model::remove_editor(&old)?;
+    }
+    app.reload_data();
+    Ok(format!("已保存编辑器：{name}"))
+}
+
+fn save_script_note(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let project_index = app.selected.ok_or("请先选择一个项目")?;
+    let note = form_value(app, "note", cx);
+    app.set_script_note(project_index, index, &note);
+    Ok("已更新脚本备注".into())
+}
+
+fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let raw = form_value(app, "yaml", cx);
+    if raw.trim().is_empty() {
+        return Err("请先粘贴 YAML".into());
+    }
+    crate::actions::import_yaml(app, &raw, cx)
+}
+
+fn save_backup_export(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let target = app.backup_target.clone();
+    if target.trim().is_empty() {
+        return Err("请选择备份保存位置".into());
+    }
+    let password = form_value(app, "password", cx);
+    let hint = form_value(app, "hint", cx);
+    let result = crate::backup::create_backup(
+        std::path::Path::new(&target),
+        &password,
+        &hint,
+    )?;
+    let name = result
+        .path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("备份文件");
+    Ok(format!(
+        "已导出加密备份：{name} · {} 个文件 · {} 个项目密码 · {} 个连接密码",
+        result.files.len(),
+        result.project_passwords,
+        result.connection_passwords
+    ))
+}
+
+fn save_backup_restore(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let source = app.backup_source.clone();
+    if source.trim().is_empty() {
+        return Err("请选择备份文件".into());
+    }
+    let password = form_value(app, "password", cx);
+    let result = crate::backup::restore_backup(
+        std::path::Path::new(&source),
+        &password,
+    )?;
+    app.reload_data();
+    Ok(format!(
+        "恢复完成：{} 个文件 · {} 个密码{}",
+        result.files.len(),
+        result.passwords,
+        if result.backup_dir.is_empty() {
+            String::new()
+        } else {
+            format!(" · 原配置已留底到 {}", result.backup_dir)
+        }
+    ))
+}

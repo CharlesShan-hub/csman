@@ -145,13 +145,7 @@ fn empty_state(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .text_size(px(17.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(widgets::text_color(TEXT))
-                .child("还没有选择项目"),
-        )
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(widgets::text_color(MUTED))
-                .child("从左侧选择一个项目，或者先添加一个"),
+                .child("从左侧选择或者新建项目"),
         )
         .child(
             div()

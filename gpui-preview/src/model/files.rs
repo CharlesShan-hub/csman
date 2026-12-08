@@ -87,6 +87,10 @@ pub fn config_dir() -> PathBuf {
     if let Some(home) = env::var_os("CSMAN_HOME") {
         return PathBuf::from(home);
     }
+    // 安装标记里自定义的数据目录（exe 旁 install.json 的 data_dir）
+    if let Some(dir) = crate::install::data_dir_override() {
+        return dir;
+    }
     let base = env::var_os("USERPROFILE")
         .or_else(|| env::var_os("HOME"))
         .map(PathBuf::from)

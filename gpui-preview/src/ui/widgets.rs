@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::theme::{
     self, ACCENT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, ON_ACCENT, TEXT,
-    alpha, avatar_color, color, hsla, logo_path, readable_on,
+    alpha, avatar_color, color, hsla, readable_on,
 };
 
 pub fn text_color(value: impl Into<u32>) -> Hsla {
@@ -60,12 +60,11 @@ pub fn icon(name: &str, size: f32, opacity: f32) -> Div {
 }
 
 pub fn logo(name: &str, size: f32) -> Div {
-    let path = logo_path(name);
     div()
         .w(px(size))
         .h(px(size))
         .flex_shrink_0()
-        .child(img(path).w(px(size)).h(px(size)))
+        .child(img(format!("logos/png/{name}.png")).w(px(size)).h(px(size)))
 }
 
 /// 22px 项目头像；有图标时显示图标，否则显示首字母。
@@ -131,6 +130,28 @@ pub fn checkbox(checked: bool) -> Div {
     } else {
         base.border_color(color(BORDER)).bg(color(BG))
     }
+}
+
+/// 主操作按钮（描边 pill）：accent = true 时用强调色文字与描边，false 走普通色。
+/// 事件由调用方 `.on_click(cx.listener(...))` 绑定。
+pub fn pill_button(id: &'static str, label: &str, accent: bool) -> gpui::Stateful<Div> {
+    let fg = if accent { ACCENT } else { TEXT };
+    div()
+        .id(id)
+        .h(px(30.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(color(if accent { ACCENT } else { BORDER }))
+        .cursor_pointer()
+        .hover(|style| style.bg(color(CARD_HOVER)))
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(text_color(fg))
+        .child(label.to_string())
 }
 
 pub fn search_box(placeholder: &str) -> Div {

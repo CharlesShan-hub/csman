@@ -50,12 +50,21 @@ fn section_shell(
 pub(super) fn connections_section(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
     let project = &app.projects[index];
     let mut body = div().px(px(16.)).pb(px(14.));
-    for (row_index, connection) in project.connections.iter().enumerate() {
+    // 连接是全局引用：行的 index 统一传全局 app.connections 的下标，
+    // 编辑 / 连接 / 复制密码等动作都按它定位，避免与项目内顺序错位。
+    for connection in &project.connections {
+        let Some(global_index) = app
+            .connections
+            .iter()
+            .position(|c| c.name.eq_ignore_ascii_case(&connection.name))
+        else {
+            continue;
+        };
         let row = resource_row(
             app,
             index,
             "connection",
-            row_index,
+            global_index,
             "terminal",
             &connection.name,
             &connection.address(),

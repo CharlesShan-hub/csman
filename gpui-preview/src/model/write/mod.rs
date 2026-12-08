@@ -1,0 +1,114 @@
+//! YAML 写回的共享基础设施：条目定位、字段写入与文件落盘。
+//!
+//! 按目标文件拆分：
+//! - `project`    projects.yaml（项目条目、脚本、默认打开、连接引用、命名条目）；
+//! - `connection` connections.yaml（全局连接增删）；
+//! - `editor`     editors.yaml（编辑器增删）。
+
+use super::*;
+
+mod connection;
+mod editor;
+mod project;
+
+pub use connection::*;
+pub use editor::*;
+pub use project::*;
+
+fn mutate_project<F>(project: &str, mutate: F) -> Result<(), String>
+where
+    F: FnOnce(&mut serde_yaml::Mapping),
+{
+    let path = projects_path();
+    let mut root = read_value(&path);
+    {
+        let map = mapping_mut(&mut root);
+        let entries = map
+            .entry(Value::String("projects".into()))
+            .or_insert_with(|| Value::Sequence(Vec::new()));
+        if !entries.is_sequence() {
+            *entries = Value::Sequence(Vec::new());
+        }
+        let Value::Sequence(entries) = entries else {
+            unreachable!();
+        };
+        let Some(index) = find_entry_index(entries, project) else {
+            return Err(format!("未注册项目：{project}"));
+        };
+        let Value::Mapping(entry) = &mut entries[index] else {
+            return Err(format!("项目条目格式不正确：{project}"));
+        };
+        mutate(entry);
+    }
+    write_value(&path, &root)
+}
+
+fn set_entry_field(map: &mut serde_yaml::Mapping, key: &str, value: &str) {
+    let key = Value::String(key.to_string());
+    if value.trim().is_empty() {
+        map.remove(&key);
+    } else {
+        map.insert(key, Value::String(value.to_string()));
+    }
+}
+
+/// 头像颜色统一存 #RRGGBB：无 # 的六位十六进制自动补 #，
+/// 否则 Python 版（Tk / PIL）不认识这种格式会崩。颜色名等其它值原样保留。
+fn normalize_color(value: &str) -> String {
+    let raw = value.trim();
+    match crate::theme::parse_hex(raw) {
+        Some(hex) => format!("#{hex:06x}"),
+        None => raw.to_string(),
+    }
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn expand_user_path(raw: &str) -> PathBuf {
+    let raw = raw.trim();
+    if raw == "~" {
+        return home_dir();
+    }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        return home_dir().join(rest);
+    }
+    PathBuf::from(raw)
+}
+
+pub(super) fn entry_name(entry: &Value) -> String {
+    entry
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            entry
+                .get("path")
+                .and_then(Value::as_str)
+                .and_then(|path| Path::new(path).file_name())
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+fn same_path(a: &str, b: &Path) -> bool {
+    let a = Path::new(a);
+    a.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(
+            b.to_string_lossy().trim_end_matches(['\\', '/']),
+        )
+}
+
+pub(super) fn write_value(path: &Path, value: &Value) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    }
+    let text = serde_yaml::to_string(value).map_err(|e| format!("序列化失败：{e}"))?;
+    fs::write(path, text).map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+}

@@ -2,7 +2,7 @@ use gpui::{Entity, Pixels};
 
 use crate::ui::input::TextInput;
 
-pub const SETTINGS_PAGES: [&str; 9] = [
+pub const SETTINGS_PAGES: [&str; 10] = [
     "连接",
     "编辑器",
     "行内操作",
@@ -11,6 +11,7 @@ pub const SETTINGS_PAGES: [&str; 9] = [
     "图标",
     "命令行",
     "备份与恢复",
+    "存储",
     "介绍",
 ];
 

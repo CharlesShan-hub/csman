@@ -16,7 +16,8 @@ pub fn apply(_window: &gpui::Window, _name: &str) {}
 fn apply_inner(window: &gpui::Window, name: &str) -> Option<()> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    let image = image::open(crate::theme::logo_path(name)).ok()?.to_rgba8();
+    let bytes = crate::bundled::asset(&format!("logos/png/{name}.png"))?;
+    let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
     let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(win32) = handle.as_raw() else {
         return None;

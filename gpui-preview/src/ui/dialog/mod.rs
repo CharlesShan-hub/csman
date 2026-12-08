@@ -1,8 +1,7 @@
 //! 弹窗层：项目 / 连接 / 编辑器 / 资源表单、连接选择、体检与确认框。
 
 use gpui::{
-    App, Context, Div, Entity, FontWeight, ParentElement, PathPromptOptions, Styled, div, prelude::*,
-    px,
+    App, Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px,
 };
 
 use crate::app::{ConfirmKind, CsmanApp, FormState, Overlay};
@@ -14,16 +13,22 @@ use crate::theme::{
 };
 use crate::ui::widgets;
 
+mod backup;
 mod connection;
+mod confirm;
 mod forms;
+mod health;
 mod misc;
 mod project;
 mod resource;
 mod save;
 mod shared;
 
+use backup::*;
 use connection::*;
+use confirm::*;
 use forms::*;
+use health::*;
 use misc::*;
 use project::*;
 use resource::*;

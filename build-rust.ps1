@@ -31,9 +31,14 @@ $zip = Join-Path $root "dist\csman-v$ver-win64.zip"
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
 Remove-Item -Recurse -Force $stage
 
+# 应用内自动更新下载的就是裸 exe（updater.rs 找 csman-v{ver}-win64.exe）
+$bare = Join-Path $root "dist\csman-v$ver-win64.exe"
+Copy-Item (Join-Path $crate "target\release\csman.exe") $bare -Force
+
 $size = "{0:N1} MB" -f ((Get-Item $zip).Length / 1MB)
 Write-Host ""
 Write-Host "打包完成：$zip（$size）"
+Write-Host "更新用裸 exe：$bare"
 Write-Host "自检："
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $z = [System.IO.Compression.ZipFile]::OpenRead($zip)

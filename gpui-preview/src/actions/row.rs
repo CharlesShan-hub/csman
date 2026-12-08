@@ -39,9 +39,10 @@ pub fn row_action(
                 .unwrap_or_default();
             let service = crate::secrets::service(&project_name);
             let password = match kind {
+                // 连接行的 row 是全局 app.connections 下标（见 detail::connections_section）
                 "connection" => app
-                    .current_project()
-                    .and_then(|p| p.connections.get(row))
+                    .connections
+                    .get(row)
                     .and_then(|c| {
                         crate::secrets::get(&crate::secrets::global_service(), &c.name)
                     }),

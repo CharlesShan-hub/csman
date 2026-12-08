@@ -4,7 +4,6 @@
 //! 这里只保留“当前颜色槽 + 读取/切换逻辑”，不再内置具体色值。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -91,7 +90,7 @@ pub const WARN: ThemeColor = ThemeColor::new(17);
 
 pub const SIDEBAR_WIDTH: f32 = 300.0;
 
-pub const APP_VERSION: &str = "0.7.0";
+pub const APP_VERSION: &str = "0.8.0";
 pub const PYTHON_VERSION: &str = "0.6.0";
 pub const DEFAULT_LOGO: &str = "牛奶猫";
 pub const GITHUB_URL: &str = "https://github.com/CharlesShan-hub/csman";
@@ -115,27 +114,6 @@ pub fn hsla(value: u32) -> Hsla {
 }
 
 // ---------- 资源 ----------
-
-/// 资源目录：发布包里优先 exe 旁边的 assets/；开发时（target\debug 下没有）
-/// 回退到仓库根目录的 assets/（编译期路径）。
-pub fn assets_dir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let bundled = dir.join("assets");
-            if bundled.join("icons").is_dir() {
-                return bundled;
-            }
-        }
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(|p| p.join("assets"))
-        .unwrap_or_else(|| PathBuf::from("assets"))
-}
-
-pub fn logo_path(name: &str) -> PathBuf {
-    assets_dir().join("logos").join("png").join(format!("{name}.png"))
-}
 
 /// 图标 SVG 相对 assets 目录的路径（GPUI 的 AssetSource 使用 `/` 分隔）。
 pub fn icon_asset(name: &str) -> String {
@@ -274,11 +252,11 @@ struct Registry {
 
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
 
-/// 启动时读取 `assets/themes.json`。重复调用是安全的。
+/// 启动时读取 `assets/themes.json`（release 嵌入包 / 磁盘回退）。重复调用是安全的。
 pub fn load() -> Result<(), String> {
-    let path = assets_dir().join("themes.json");
-    let text = std::fs::read_to_string(&path)
-        .map_err(|err| format!("读取 {} 失败：{err}", path.display()))?;
+    let data = crate::bundled::asset("themes.json")
+        .ok_or_else(|| "themes.json 未找到（嵌入包与磁盘都没有）".to_string())?;
+    let text = String::from_utf8_lossy(&data);
     let file: ThemeFile =
         serde_json::from_str(&text).map_err(|err| format!("解析 themes.json 失败：{err}"))?;
     if file.themes.is_empty() {

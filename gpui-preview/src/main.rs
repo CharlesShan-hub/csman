@@ -16,12 +16,15 @@
 mod actions;
 mod app;
 mod backup;
+mod bundled;
+mod install;
 mod model;
 mod path_env;
 mod secrets;
 mod row_actions;
 mod theme;
 mod ui;
+mod updater;
 mod window_icon;
 
 use std::borrow::Cow;
@@ -34,28 +37,24 @@ use gpui::{
 
 use app::CsmanApp;
 
-/// 从仓库 assets/ 目录按需读取资源，供 GPUI 渲染 SVG 图标。
+/// GPUI 资源源：release 构建全部来自嵌入包（bundled），磁盘仅作开发回退。
 struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(std::fs::read(theme::assets_dir().join(path))
-            .ok()
-            .map(Cow::Owned))
+        Ok(bundled::asset(path))
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut items = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(theme::assets_dir().join(path)) {
-            for entry in entries.flatten() {
-                items.push(entry.file_name().to_string_lossy().to_string().into());
-            }
-        }
-        Ok(items)
+        Ok(bundled::asset_list(path)
+            .into_iter()
+            .map(SharedString::from)
+            .collect())
     }
 }
 
 fn main() {
+    updater::cleanup_old();
     if let Err(err) = theme::load() {
         panic!("{err}");
     }

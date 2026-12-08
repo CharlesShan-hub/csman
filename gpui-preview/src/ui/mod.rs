@@ -3,6 +3,7 @@
 pub mod detail;
 pub mod dialog;
 pub mod input;
+pub mod install;
 pub mod menu;
 pub mod settings;
 pub mod sidebar;
@@ -23,6 +24,11 @@ pub fn main_view(app: &mut CsmanApp, window: &Window, cx: &mut Context<CsmanApp>
         .font_family("Microsoft YaHei UI")
         .text_color(widgets::text_color(TEXT))
         .overflow_hidden();
+
+    // 裸 exe 首次启动：先过安装引导
+    if app.install_mode {
+        return install::render(app, cx);
+    }
 
     if app.settings.is_some() {
         root = root.child(settings::render(app, cx));

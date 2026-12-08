@@ -9,6 +9,7 @@ mod editors;
 mod groups;
 mod logo;
 mod row_actions;
+mod storage;
 
 use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px};
 
@@ -26,6 +27,7 @@ pub fn render(index: usize, app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> D
         5 => logo::render(app, cx),
         6 => command::render(app, cx),
         7 => backup::render(app, cx),
+        8 => storage::render(app, cx),
         _ => about::render(app, cx),
     }
 }

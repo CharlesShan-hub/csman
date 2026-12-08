@@ -1,6 +1,6 @@
 [package]
 name = "csman"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "csman 的 GPUI 原型"
 
@@ -9,6 +9,8 @@ aes-gcm = "0.10"
 anyhow = "1"
 base64 = "0.22"
 gpui = "0.2.2"
+rust-embed = "8"
+ureq = "2"
 pbkdf2 = "0.12"
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }

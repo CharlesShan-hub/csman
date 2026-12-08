@@ -10,7 +10,7 @@ use crate::theme::{
 };
 use crate::ui::widgets;
 
-const PAGE_ICONS: [&str; 9] = [
+const PAGE_ICONS: [&str; 10] = [
     "cable",
     "square-code",
     "layers",
@@ -19,6 +19,7 @@ const PAGE_ICONS: [&str; 9] = [
     "heart",
     "terminal",
     "package",
+    "database",
     "info",
 ];
 
@@ -155,12 +156,6 @@ fn nav(active: usize, cx: &mut Context<CsmanApp>) -> Div {
                             this.close_settings();
                             cx.notify();
                         })),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(widgets::text_color(MUTED))
-                        .child(format!("v{}", crate::theme::APP_VERSION)),
                 ),
         )
 }

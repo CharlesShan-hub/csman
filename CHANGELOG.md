@@ -3,6 +3,31 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0] - 2026-12-08
+
+### 新增
+
+- 应用内更新：设置「介绍」页可检查 GitHub 最新发布，发现新版本自动下载并替换程序文件，提示重启即生效；下载带进度显示，替换前自动备份旧版（`csman.exe.old`），失败自动回滚
+- 全部资源（76 个界面图标、20 个猫咪 logo、主题定义）嵌入 exe：发布物单文件自足，拷到任何目录都能直接运行；debug 构建仍读磁盘，改图标即时生效
+- `just package` 在 zip 之外额外产出裸 `csman-v{版本}-win64.exe`，作为应用内更新的下载源
+- 安装引导：裸 exe（旁边没有 `install.json` 标记）首次启动进入安装页——选安装位置、可选加入 PATH、可选自定义数据目录（记入 exe 旁 `install.json`，优先于默认 `~/.csman`）、老用户可一键迁移现有数据；也可「直接开始用」就地安装，仅写标记不再引导
+- 设置新增「存储」页：查看安装位置与数据目录及其来源，支持修改数据目录并可选把现有数据复制过去（重启生效）；支持移动安装——整个文件夹搬到新位置并从新位置启动（自定义资源、数据标记随行，旧目录自动删除）；安装与移动都要求目标为空文件夹；一键打开安装目录与数据目录；两个动作都在页内二次确认后才执行
+- 数据目录三层解析：`CSMAN_HOME` 环境变量 → `install.json` 的 `data_dir` → 默认 `~/.csman`
+- 安装器即应用本体（自复制安装）：安装 = 复制自身到目标目录 + 建 `assets/custom/` + 写标记，无额外安装器产物、无注册表卸载项，卸载只需删目录
+
+### 变更
+
+- 介绍页重新排版：简介收进特性卡片（图标 + 短句）、更新卡片带状态图标与进度条、按钮独立成行不再被长文字挤出卡片，底部链接合并为一行
+- 未选中项目时的空状态精简为「从左侧选择或者新建项目」一句
+- 设置侧栏左下角移除冗余版本号（介绍页横幅与更新卡片已有）
+
+### 修复
+
+- 项目详情页连接行的行号错位：编辑、发起连接、复制密码、移出引用原按项目内顺序取全局连接，项目只引用部分连接时会打开或操作到错误的连接；现统一按全局连接列表定位
+- 项目结构梳理：应用状态、输入控件、弹窗保存与 YAML 写回等大文件按职责拆分模块，行为不变
+
+
+
 ## [0.7.0] - 2026-12-07
 
 ### 重构
@@ -33,6 +58,12 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 ### 变更
 
 - 命令行子命令暂未迁移：Rust 版 `csman` 目前只启动图形界面，`project-list`、`run`、`ssh` 等命令行功能等后续版本再扩展
+- 命令名从 `csman-gpui` 改为 `csman`，构建产物直接就是可进 PATH 的单文件；release 构建改为 GUI 子系统，终端运行不阻塞、双击不闪控制台窗口
+
+### 修复
+
+- 设置「命令行」页的加入 / 移除 PATH 重写为直接读写注册表：不再起 PowerShell 子进程（打开设置快约 0.5 秒），保留 `REG_EXPAND_SZ` 类型与 `%变量%` 引用，写后广播 `WM_SETTINGCHANGE`，新开终端立即生效
+- GPUI 保存的项目颜色（6 位无 `#` 十六进制）在 Python 版侧栏崩溃：Python 侧统一补 `#` 容错，GPUI 侧保存时规范为 `#rrggbb`
 
 ## [0.6.0] - 2026-12-07
 
@@ -199,6 +230,8 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.8.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.8.0
+[0.7.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.7.0
 [0.6.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.6.0
 [0.5.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.5.0
 [0.4.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.4.0
