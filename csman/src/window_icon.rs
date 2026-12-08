@@ -14,7 +14,7 @@ pub fn apply(_window: &gpui::Window, _name: &str) {}
 
 #[cfg(windows)]
 fn apply_inner(window: &gpui::Window, name: &str) -> Option<()> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use raw_window_handle::RawWindowHandle;
 
     let bytes = crate::bundled::asset(&format!("logos/png/{name}.png"))?;
     let image = image::load_from_memory(&bytes).ok()?.to_rgba8();

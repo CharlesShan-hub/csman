@@ -3,9 +3,9 @@
 $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
-$crate = Join-Path $root "gpui-preview"
+$crate = Join-Path $root "csman"
 
-# 版本号取 gpui-preview/Cargo.toml 里第一个 version = "x.y.z"
+# 版本号取 csman/Cargo.toml 里第一个 version = "x.y.z"
 $ver = (Select-String -Path (Join-Path $crate "Cargo.toml") -Pattern 'version\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
 

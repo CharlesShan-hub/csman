@@ -9,7 +9,7 @@ package-linux:
     #!/usr/bin/env bash
     set -euo pipefail
     root='{{justfile_directory()}}'
-    crate="$root/gpui-preview"
+    crate="$root/csman"
     ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)"
     echo "cargo build --release（csman v$ver）…"
     (cd "$crate" && cargo build --release)
