@@ -1,12 +1,13 @@
-//! 应用更新：检查 GitHub Release、下载新 exe 并替换自身。
+//! 应用更新：检查 GitHub Release、下载新版本 zip 并替换自身。
 //!
 //! 资源已全部嵌入 exe（`bundled.rs`），更新只需要替换这一个文件：
 //!
 //! 1. `GET releases/latest` 拿 `tag_name`，与 `CARGO_PKG_VERSION` 比较；
-//! 2. 在 assets 里找 `csman-{tag}-win64.exe`（`build-rust.ps1` 产出）；
-//! 3. 流式下载到临时目录（带进度回调）；
-//! 4. 应用更新：当前 exe 先改名 `csman.exe.old`（Windows 允许改名运行中的
-//!    exe），再复制新 exe 到位，失败自动回滚；提示重启后生效；
+//! 2. 在 assets 里找 `csman-{tag}-win64.zip`（`build-rust.ps1` 产出，也是
+//!    用户手动下载的同一份文件——Release 上只有一个发布物）；
+//! 3. 流式下载 zip 到临时目录（带进度回调）；
+//! 4. 应用更新：从 zip 里解出 `csman.exe`，当前 exe 先改名 `csman.exe.old`
+//!    （Windows 允许改名运行中的 exe），再写入新 exe，失败自动回滚；
 //! 5. 下次启动清理 `.old`。
 //!
 //! HTTP 用 ureq（同步阻塞）：检查与下载都跑在 GPUI 的后台线程上，
@@ -54,16 +55,17 @@ pub struct ReleaseInfo {
     pub download_url: String,
 }
 
-fn find_exe_asset(release: &Release) -> Option<ReleaseInfo> {
-    let expected = format!("csman-{}-win64.exe", release.tag_name);
+fn find_zip_asset(release: &Release) -> Option<ReleaseInfo> {
+    let expected = format!("csman-{}-win64.zip", release.tag_name);
     release
         .assets
         .iter()
         .find(|asset| asset.name == expected)
         .or_else(|| {
-            release.assets.iter().find(|asset| {
-                asset.name.starts_with("csman-") && asset.name.ends_with(".exe")
-            })
+            release
+                .assets
+                .iter()
+                .find(|asset| asset.name.starts_with("csman-") && asset.name.ends_with(".zip"))
         })
         .map(|asset| ReleaseInfo {
             tag: release.tag_name.clone(),
@@ -88,11 +90,11 @@ pub fn latest_release() -> Result<Option<ReleaseInfo>, String> {
     if !version_is_newer(&release.tag_name, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
-    find_exe_asset(&release)
+    find_zip_asset(&release)
         .map(Some)
         .ok_or_else(|| {
         format!(
-            "发现新版本 {}，但发布页上还没有可用的 exe 更新包",
+            "发现新版本 {}，但发布页上还没有可用的 zip 更新包",
             release.tag_name
         )
     })
@@ -170,22 +172,56 @@ pub fn download(
 /// 下载文件大小下限（防止把错误页 / 空响应当成新版本）。
 const MIN_EXE_BYTES: u64 = 1_000_000;
 
-/// 把下载好的 exe 应用到当前安装位置。
-/// 返回旧版本的备份路径（提示文案用）。失败时自动回滚改名。
-pub fn apply(downloaded: &Path) -> Result<PathBuf, String> {
-    let size = std::fs::metadata(downloaded)
-        .map_err(|err| format!("读取下载文件失败：{err}"))?
-        .len();
+/// 从下载好的 zip 里解出 `csman.exe` 到 `to`，返回新 exe 的字节数。
+/// 只认文件名（zip 根目录或任意层级都可以）。
+pub fn extract_exe(zip_path: &Path, to: &Path) -> Result<u64, String> {
+    let file =
+        std::fs::File::open(zip_path).map_err(|err| format!("打开更新包失败：{err}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|err| format!("读取更新包失败：{err}"))?;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|err| format!("读取更新包条目失败：{err}"))?;
+        let name = entry.name().replace('\\', "/");
+        let is_exe = name == "csman.exe" || name.ends_with("/csman.exe");
+        if !entry.is_file() || !is_exe {
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("创建临时目录失败：{err}"))?;
+        }
+        let mut out = std::fs::File::create(to)
+            .map_err(|err| format!("创建临时文件失败：{err}"))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|err| format!("解压失败：{err}"))?;
+        out.flush().map_err(|err| format!("解压失败：{err}"))?;
+        let size = out
+            .metadata()
+            .map(|meta| meta.len())
+            .map_err(|err| format!("读取解压结果失败：{err}"))?;
+        return Ok(size);
+    }
+    Err("更新包里没有找到 csman.exe".into())
+}
+
+/// 把下载好的 zip 应用到当前安装位置：解出 csman.exe → 备份旧版 → 替换。
+/// 返回 (旧版本备份路径, 新 exe 字节数)。失败时自动回滚改名。
+pub fn apply(downloaded_zip: &Path) -> Result<(PathBuf, u64), String> {
+    let extracted = temp_dir().join("csman-new.exe");
+    let _ = std::fs::remove_file(&extracted);
+    let size = extract_exe(downloaded_zip, &extracted)?;
     if size < MIN_EXE_BYTES {
-        return Err(format!("下载的文件不完整（{size} 字节），已放弃替换"));
+        return Err(format!("解压出的程序不完整（{size} 字节），已放弃替换"));
     }
 
     let current = std::env::current_exe().map_err(|err| format!("定位当前程序失败：{err}"))?;
     let backup = current.with_extension("exe.old");
     let _ = std::fs::remove_file(&backup);
     std::fs::rename(&current, &backup).map_err(|err| format!("备份当前版本失败：{err}"))?;
-    match std::fs::copy(downloaded, &current) {
-        Ok(_) => Ok(backup),
+    match std::fs::copy(&extracted, &current) {
+        Ok(_) => Ok((backup, size)),
         Err(err) => {
             let _ = std::fs::rename(&backup, &current);
             Err(format!("写入新版本失败：{err}"))
@@ -209,9 +245,9 @@ pub fn cleanup_old() {
     }
 }
 
-/// 下载暂存路径。
-pub fn temp_exe_path() -> PathBuf {
-    temp_dir().join("csman-new.exe")
+/// 下载暂存路径（更新 zip）。
+pub fn temp_zip_path() -> PathBuf {
+    temp_dir().join("csman-update.zip")
 }
 
 // ---------- 介绍页状态 ----------
@@ -263,9 +299,9 @@ mod tests {
                 },
             ],
         };
-        let info = find_exe_asset(&release).unwrap();
+        let info = find_zip_asset(&release).unwrap();
         assert_eq!(info.tag, "v0.8.0");
-        assert_eq!(info.download_url, "https://x/exe");
+        assert_eq!(info.download_url, "https://x/zip");
     }
 
     #[test]
@@ -273,10 +309,46 @@ mod tests {
         let release = Release {
             tag_name: "v0.8.0".into(),
             assets: vec![Asset {
-                name: "csman-somewhere.exe".into(),
-                browser_download_url: "https://x/exe".into(),
+                name: "csman-somewhere.zip".into(),
+                browser_download_url: "https://x/zip".into(),
             }],
         };
-        assert!(find_exe_asset(&release).is_some());
+        assert!(find_zip_asset(&release).is_some());
+    }
+
+    #[test]
+    fn extract_exe_pulls_exe_from_zip() {
+        let dir = std::env::temp_dir().join(format!(
+            "csman-ut-zip-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("pkg.zip");
+        let file = std::fs::File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options: zip::write::FileOptions<'_, ()> =
+            zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        writer.start_file("csman.exe", options).unwrap();
+        std::io::Write::write_all(&mut writer, &vec![7u8; 2_000_000]).unwrap();
+        writer.finish().unwrap();
+
+        let out = dir.join("extracted.exe");
+        let size = extract_exe(&zip_path, &out).unwrap();
+        assert_eq!(size, 2_000_000);
+        assert_eq!(std::fs::metadata(&out).unwrap().len(), 2_000_000);
+
+        // 缺 exe 的 zip 报错
+        let empty_zip = dir.join("empty.zip");
+        let file = std::fs::File::create(&empty_zip).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer
+            .start_file("readme.txt", options)
+            .unwrap();
+        std::io::Write::write_all(&mut writer, b"hi").unwrap();
+        writer.finish().unwrap();
+        assert!(extract_exe(&empty_zip, &dir.join("x.exe")).is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -11,6 +11,7 @@ base64 = "0.22"
 gpui = "0.2.2"
 rust-embed = "8"
 ureq = "2"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 pbkdf2 = "0.12"
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }

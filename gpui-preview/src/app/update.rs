@@ -44,19 +44,14 @@ impl CsmanApp {
 
         let (progress_tx, progress_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
-        let target = crate::updater::temp_exe_path();
+        let target = crate::updater::temp_zip_path();
         let url = info.download_url.clone();
         let tag = info.tag.clone();
         std::thread::spawn(move || {
             let applied = crate::updater::download(&url, &target, &mut |received, total| {
                 let _ = progress_tx.send((received, total));
             })
-            .and_then(|()| {
-                let size = std::fs::metadata(&target)
-                    .map(|meta| meta.len())
-                    .unwrap_or(0);
-                crate::updater::apply(&target).map(|_| size)
-            });
+            .and_then(|()| crate::updater::apply(&target).map(|(_backup, size)| size));
             let _ = done_tx.send((tag, applied));
         });
 
