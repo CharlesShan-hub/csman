@@ -29,27 +29,6 @@ pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl 
         }))
 }
 
-pub(super) fn close_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
-    div()
-        .id("dialog-close")
-        .h(px(32.))
-        .px(px(18.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.))
-        .bg(color(ACCENT))
-        .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(widgets::text_color(ON_ACCENT))
-        .child("关闭")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.close_overlay();
-            cx.notify();
-        }))
-}
-
 pub(super) fn cancel_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
     div()
         .id("dialog-cancel")

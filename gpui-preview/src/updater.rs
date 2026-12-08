@@ -51,7 +51,6 @@ struct Asset {
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
     pub tag: String,
-    pub asset_name: String,
     pub download_url: String,
 }
 
@@ -69,7 +68,6 @@ fn find_zip_asset(release: &Release) -> Option<ReleaseInfo> {
         })
         .map(|asset| ReleaseInfo {
             tag: release.tag_name.clone(),
-            asset_name: asset.name.clone(),
             download_url: asset.browser_download_url.clone(),
         })
 }

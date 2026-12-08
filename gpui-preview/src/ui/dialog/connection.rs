@@ -8,12 +8,6 @@ pub(super) fn connection_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let connection = index.and_then(|i| app.connections.get(i));
-    let name = connection.map(|c| c.name.as_str()).unwrap_or("");
-    let user = connection.map(|c| c.user.as_str()).unwrap_or("");
-    let host = connection.map(|c| c.host.as_str()).unwrap_or("");
-    let port = connection
-        .and_then(|c| c.port.as_deref())
-        .unwrap_or("");
     let has_password = connection.map(|c| c.has_password).unwrap_or(false);
 
     let mut body = div()

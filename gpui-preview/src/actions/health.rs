@@ -24,16 +24,6 @@ pub struct HealthReport {
 }
 
 impl HealthReport {
-    pub fn summary(&self) -> String {
-        if self.items.is_empty() {
-            return "没有发现失效项".into();
-        }
-        format!(
-            "{} 个错误 · {} 个提示",
-            self.errors, self.warnings
-        )
-    }
-
     pub fn as_text(&self) -> String {
         let mut lines = vec![format!(
             "csman 体检：{} 个项目，{} 个错误，{} 个提示",

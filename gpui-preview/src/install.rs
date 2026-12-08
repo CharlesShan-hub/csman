@@ -147,32 +147,40 @@ pub fn launch_and_exit(exe: &Path) -> Result<(), String> {
     std::process::exit(0);
 }
 
-/// 安排延迟删除：起一个脱离的 cmd 后台任务，约 2 秒后 `rd /s /q` 整个目录。
-/// 用 ping 做延迟（timeout 需要控制台 stdin，在无控制台的隐藏进程里会直接
-/// 报错退出）。各 token 分开传给 cmd：整串传会被 Rust 的 `\"` 转义搞坏，
-/// cmd 不认这种转义，`rd` 会拿不到正确路径而悄悄失败。
+/// 清理旧安装目录。Windows：起一个脱离的 cmd 后台任务，约 2 秒后 `rd /s /q`
+/// 整个目录（运行中的 exe 删不掉，必须等退出；用 ping 做延迟，timeout 需要
+/// 控制台 stdin，在无控制台的隐藏进程里会直接报错退出。各 token 分开传给
+/// cmd：整串传会被 Rust 的 `\"` 转义搞坏，cmd 不认这种转义，`rd` 会拿不到
+/// 正确路径而悄悄失败）。Unix：允许删除运行中的程序自己，直接同步删。
 pub fn remove_dir_delayed(dir: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("cmd")
-        .args([
-            "/C",
-            "ping",
-            "-n",
-            "3",
-            "127.0.0.1",
-            ">nul",
-            "&",
-            "rd",
-            "/s",
-            "/q",
-        ])
-        .arg(dir)
-        .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("安排清理旧目录失败：{e}"))
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "ping",
+                "-n",
+                "3",
+                "127.0.0.1",
+                ">nul",
+                "&",
+                "rd",
+                "/s",
+                "/q",
+            ])
+            .arg(dir)
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("安排清理旧目录失败：{e}"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::fs::remove_dir_all(dir).map_err(|e| format!("清理旧目录失败：{e}"))
+    }
 }
 
 /// 移动安装收尾：新位置程序启动成功 → 延迟删除旧目录 → 退出当前进程。

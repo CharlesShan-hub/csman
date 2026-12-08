@@ -9,9 +9,6 @@ pub(super) fn project_form(
 ) -> (&'static str, f32, Div, Div) {
     let project = index.and_then(|i| app.projects.get(i));
     let name = project.map(|p| p.name.as_str()).unwrap_or("");
-    let path = project.map(|p| p.path.as_str()).unwrap_or("");
-    let group = project.map(|p| p.group.as_str()).unwrap_or("");
-    let description = project.map(|p| p.description.as_str()).unwrap_or("");
     let icon = project.map(|p| p.icon.clone()).unwrap_or_default();
     let color_hex = project.map(|p| p.color.as_str()).unwrap_or("");
     let color_input = app

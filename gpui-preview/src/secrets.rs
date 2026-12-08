@@ -140,8 +140,3 @@ mod platform {
 }
 
 pub use platform::{delete, exists, get, set};
-
-/// 是否已保存密码。
-pub fn has(service: &str, key: &str) -> bool {
-    exists(service, key)
-}

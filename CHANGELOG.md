@@ -3,6 +3,17 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0] - 开发中
+
+### 新增
+
+- Linux（x86_64 / aarch64）支持打通：GPUI 版在 WSL（Ubuntu）完成从编译到 GUI 运行的跨平台冒烟——xattr 依赖的 libc ENOATTR 缺常量问题用本地补丁修复（随仓库走）、安装/清理流程补齐 Unix 分支、Wayland 不可用时自动回退 X11；`just package-linux` 一键产出 `csman-v{版本}-linux-{arch}.zip`（arch 取 uname -m，两台 Linux 机共用）
+
+### 变更
+
+- Python（Tkinter）旧版代码归档至 `deprecated/`，仓库主线只保留 GPUI 版
+- 清理 37 条编译警告（表单死变量、未用函数与常量）
+
 ## [0.8.0] - 2026-12-08
 
 ### 新增
@@ -149,7 +160,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 版本号收敛为单一来源：只在 `src/csman/__init__.py` 维护，`pyproject.toml` 动态读取
 - 拆分过大的 GUI 模块：`app.py` 拆出侧栏、详情渲染与卡片动作，`dialogs.py` 拆出通用表单基类、业务弹窗和设置面板，行为保持不变
 
-## [0.2.0] - 2026-12-01
+## [0.2.0] - 2026-12-01 - 更多内容管理（数据库、密钥、链接、备份）
 
 ### 新增
 
@@ -193,7 +204,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 去掉命令里重复的 `from . import secrets` 懒导入，以及 `project-list` 的多余包装函数
 - 命令行为、帮助文本与输出保持不变
 
-## [0.1.0] - 2026-11-30
+## [0.1.0] - 2026-11-30 - 首个公开版本
 
 首个公开版本：命令行 + 图形界面双形态，连接全局注册、密码集中存储。
 
@@ -230,6 +241,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.9.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.9.0
 [0.8.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.8.0
 [0.7.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.7.0
 [0.6.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.6.0

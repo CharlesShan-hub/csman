@@ -1,6 +1,6 @@
 [package]
 name = "csman"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 description = "csman 的 GPUI 原型"
 
@@ -38,3 +38,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# gpui 0.2.2 的依赖 zed-async-tar 锁死 xattr 0.2.3，而 libc 0.2.155 起在
+# Linux 移除了 ENOATTR 常量，导致 Linux 编译失败。用上游 master（已改用
+# rustix）做本地补丁；目录内版本号伪装回 0.2.3 以满足 semver 要求。
+[patch.crates-io]
+xattr = { path = "xattr-patched" }

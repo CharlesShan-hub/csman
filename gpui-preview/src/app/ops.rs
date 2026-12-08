@@ -128,15 +128,6 @@ impl CsmanApp {
         }
     }
 
-    pub fn editor_label(&self) -> String {
-        let name = self.config.editor_name();
-        self.editors
-            .iter()
-            .find(|e| e.name == name)
-            .map(|e| e.name.clone())
-            .unwrap_or_else(|| "未配置".into())
-    }
-
     /// 切换主题：立即刷新全窗口颜色，并写回 config.yaml。
     pub fn apply_theme(&mut self, name: &str, mode: &str) {
         self.config.theme = Some(name.to_string());

@@ -82,7 +82,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         right = right.child(
             super::tool("pencil", false)
                 .id(("terminal-pencil", widgets::hash_id("terminal-pencil", key)))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |_, _, _, cx| {
                     let terminal_key = key.to_string();
                     let receiver = cx.prompt_for_paths(PathPromptOptions {
                         files: true,

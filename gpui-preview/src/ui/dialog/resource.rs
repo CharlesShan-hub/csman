@@ -7,11 +7,6 @@ pub(super) fn site_form(
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let site = current_project(app).and_then(|p| index.and_then(|i| p.sites.get(i)));
-    let name = site.map(|s| s.name.as_str()).unwrap_or("");
-    let url = site.map(|s| s.url.as_str()).unwrap_or("");
-    let description = site.map(|s| s.description.as_str()).unwrap_or("");
-
     let body = div()
         .child(input_field(app, "name", "链接名"))
         .child(input_field(app, "url", "网址"))
@@ -37,10 +32,6 @@ pub(super) fn tunnel_form(
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let tunnel = current_project(app).and_then(|p| index.and_then(|i| p.tunnels.get(i)));
-    let name = tunnel.map(|t| t.name.as_str()).unwrap_or("");
-    let config = tunnel.map(|t| t.config.as_str()).unwrap_or("");
-
     let body = div()
         .child(input_field(app, "name", "隧道名"))
         .child(browse_field(app, "config", "frpc 配置文件", "浏览", false, cx))
@@ -72,8 +63,6 @@ pub(super) fn secret_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let secret = current_project(app).and_then(|p| index.and_then(|i| p.secrets.get(i)));
-    let key = secret.map(|s| s.key.as_str()).unwrap_or("");
-    let description = secret.map(|s| s.description.as_str()).unwrap_or("");
     let has_value = secret.map(|s| s.has_value).unwrap_or(false);
 
     let mut body = div()
@@ -121,13 +110,6 @@ pub(super) fn database_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let database = current_project(app).and_then(|p| index.and_then(|i| p.databases.get(i)));
-    let name = database.map(|d| d.name.as_str()).unwrap_or("");
-    let kind = database.map(|d| d.kind.as_str()).unwrap_or("");
-    let host = database.map(|d| d.host.as_str()).unwrap_or("");
-    let port = database.and_then(|d| d.port.as_deref()).unwrap_or("");
-    let db_name = database.map(|d| d.database.as_str()).unwrap_or("");
-    let username = database.map(|d| d.username.as_str()).unwrap_or("");
-    let note = database.map(|d| d.note.as_str()).unwrap_or("");
     let has_password = database.map(|d| d.has_password).unwrap_or(false);
 
     let mut body = div()
@@ -180,9 +162,7 @@ pub(super) fn open_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let open = current_project(app).and_then(|p| index.and_then(|i| p.opens.get(i)));
-    let name = open.map(|o| o.name.as_str()).unwrap_or("");
     let current = open.map(|o| o.editor.as_str()).unwrap_or("");
-    let dir = open.map(|o| o.dir.as_str()).unwrap_or("");
 
     let editor_input = app
         .form

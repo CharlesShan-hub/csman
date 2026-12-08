@@ -154,23 +154,6 @@ pub fn pill_button(id: &'static str, label: &str, accent: bool) -> gpui::Statefu
         .child(label.to_string())
 }
 
-pub fn search_box(placeholder: &str) -> Div {
-    div()
-        .h(px(32.))
-        .flex_1()
-        .min_w(px(0.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .px(px(10.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(color(BORDER))
-        .bg(color(CARD))
-        .child(icon("search", 14., 0.55))
-        .child(muted(placeholder))
-}
-
 pub fn field_label(text: impl Into<String>) -> Div {
     div()
         .mb(px(5.))

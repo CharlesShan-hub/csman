@@ -7,7 +7,7 @@ use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 
 use super::{card, page};
 use crate::app::CsmanApp;
-use crate::theme::{BORDER, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, TEXT, color};
+use crate::theme::{CARD_HOVER, DANGER, DANGER_SOFT, MUTED, TEXT, color};
 use crate::ui::widgets;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {

@@ -9,11 +9,6 @@ pub(super) fn editor_form(
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let editor = index.and_then(|i| app.editors.get(i));
-    let name = editor.map(|e| e.name.as_str()).unwrap_or("");
-    let path = editor.map(|e| e.path.as_str()).unwrap_or("");
-    let args = editor.map(|e| e.args.as_str()).unwrap_or("");
-
     let body = div()
         .child(input_field(app, "name", "编辑器名"))
         .child(browse_field(app, "path", "可执行文件", "浏览", false, cx))
@@ -47,7 +42,6 @@ pub(super) fn script_note(
 ) -> (&'static str, f32, Div, Div) {
     let script = current_project(app).and_then(|p| p.scripts.get(index));
     let name = script.map(|s| s.name.as_str()).unwrap_or("");
-    let note = script.map(|s| s.description.as_str()).unwrap_or("");
 
     let body = div()
         .child(
