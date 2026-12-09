@@ -15,7 +15,7 @@ _package-unix:
     fi
     crate="$root/csman"
     ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)"
-    echo "cargo build --release（csman v$ver）…"
+    echo "cargo build --release（csman v${ver}）…"
     (cd "$crate" && cargo build --release)
     arch="$(uname -m)"
     stage="$(mktemp -d)"
@@ -43,7 +43,7 @@ _package-mac:
         arm64) arch="aarch64" ;;
         *) arch="$(uname -m)" ;;
     esac
-    echo "cargo build --release（csman v$ver，macOS $arch）…"
+    echo "cargo build --release（csman v${ver}，macOS ${arch}）…"
     (cd "$crate" && cargo build --release)
     stage="$(mktemp -d)"
     app="$stage/csman.app"
@@ -51,23 +51,23 @@ _package-mac:
     cp "$crate/target/release/csman" "$app/Contents/MacOS/csman"
     chmod 755 "$app/Contents/MacOS/csman"
     cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>csman</string>
-    <key>CFBundleDisplayName</key><string>csman</string>
-    <key>CFBundleIdentifier</key><string>com.charlesshan.csman</string>
-    <key>CFBundleVersion</key><string>$ver</string>
-    <key>CFBundleShortVersionString</key><string>$ver</string>
-    <key>CFBundleExecutable</key><string>csman</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIconFile</key><string>csman</string>
-    <key>LSMinimumSystemVersion</key><string>11.0</string>
-    <key>NSHighResolutionCapable</key><string>True</string>
-</dict>
-</plist>
-PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>CFBundleName</key><string>csman</string>
+        <key>CFBundleDisplayName</key><string>csman</string>
+        <key>CFBundleIdentifier</key><string>com.charlesshan.csman</string>
+        <key>CFBundleVersion</key><string>$ver</string>
+        <key>CFBundleShortVersionString</key><string>$ver</string>
+        <key>CFBundleExecutable</key><string>csman</string>
+        <key>CFBundlePackageType</key><string>APPL</string>
+        <key>CFBundleIconFile</key><string>csman</string>
+        <key>LSMinimumSystemVersion</key><string>11.0</string>
+        <key>NSHighResolutionCapable</key><string>True</string>
+    </dict>
+    </plist>
+    PLIST
     # 图标：默认 logo 转 icns；sips 不支持该图或失败时不阻塞打包（.app 无图标也能跑）
     sips -s format icns "$root/assets/logos/png/牛奶猫.png" --out "$app/Contents/Resources/csman.icns" >/dev/null 2>&1 || true
     mkdir -p "$root/dist"
