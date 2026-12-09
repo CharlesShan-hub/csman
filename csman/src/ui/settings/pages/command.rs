@@ -13,6 +13,10 @@ use crate::path_env;
 use crate::theme::{ACCENT, BORDER, MUTED, SELECTED, TEXT, color};
 use crate::ui::widgets;
 
+#[cfg(target_os = "macos")]
+const TERMINALS: [(&str, &str); 1] = [("Terminal", "macOS 终端（Terminal.app）")];
+
+#[cfg(not(target_os = "macos"))]
 const TERMINALS: [(&str, &str); 5] = [
     ("wt", "Windows Terminal"),
     ("pwsh", "PowerShell 7"),
@@ -165,6 +169,17 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     }
     page = page.child(list);
 
+    // 把 exe 目录加入用户 PATH：依赖注册表，仅 Windows 提供
+    #[cfg(windows)]
+    {
+        page = path_section(page, cx);
+    }
+    page
+}
+
+/// 「直接使用 csman 命令」：读取 / 写入用户 PATH（Windows 注册表）。
+#[cfg(windows)]
+fn path_section(mut page: Div, cx: &mut Context<CsmanApp>) -> Div {
     page = page.child(div().h(px(1.)).w_full().bg(color(BORDER)).my(px(14.)));
 
     page = page.child(
@@ -260,6 +275,14 @@ fn terminal_path(app: &CsmanApp, key: &str) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
     {
         return Some(custom);
+    }
+    // Terminal.app 不是 PATH 里的可执行文件，按固定位置探测
+    #[cfg(target_os = "macos")]
+    if key == "Terminal" {
+        return ["/System/Applications/Utilities/Terminal.app", "/Applications/Utilities/Terminal.app"]
+            .into_iter()
+            .find(|p| Path::new(p).is_dir())
+            .map(str::to_string);
     }
     which(key)
 }

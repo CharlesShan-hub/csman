@@ -1,4 +1,4 @@
-//! 密码存取：Windows 凭据管理器。
+//! 密码存取：Windows 凭据管理器 / macOS 钥匙串（security CLI）。
 //!
 //! 与 Python 版共用同一套命名，保证两边可以互相读取：
 //! - 全局连接：service = `csman/_connections`，key = 连接名
@@ -6,7 +6,8 @@
 //! - 数据库：service = `csman/<项目>`，key = `db:<备忘名>`
 //!
 //! keyring 的 Windows 后端把凭据写成 `target = "<key>@<service>"`、
-//! `UserName = key`、密码为 UTF-16LE，这里保持同样格式。
+//! `UserName = key`、密码为 UTF-16LE，这里保持同样格式；
+//! macOS 钥匙串沿用同构命名（service 标签 = key@service，account = key）。
 
 const SERVICE_PREFIX: &str = "csman";
 
@@ -123,7 +124,91 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::process::{Command, Stdio};
+
+    /// 钥匙串条目的 service 标签，与 Windows 的 target 同构：`key@service`。
+    fn modern_target(service: &str, key: &str) -> String {
+        format!("{key}@{service}")
+    }
+
+    /// 同步执行 security 子命令；返回 stdout（trim 过），非 0 退出返回 Err。
+    fn run(args: &[&str], stdin_text: Option<&str>) -> Result<String, String> {
+        let mut command = Command::new("security");
+        command.args(args);
+        if stdin_text.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|err| format!("启动 security 失败：{err}"))?;
+        if let Some(text) = stdin_text {
+            use std::io::Write;
+            let mut stdin = child
+                .stdin
+                .take()
+                .ok_or_else(|| "无法写入 security 标准输入".to_string())?;
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|err| format!("写入凭据失败：{err}"))?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|err| format!("执行 security 失败：{err}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "security {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn read_target(target: &str, key: &str) -> Option<String> {
+        run(
+            &["find-generic-password", "-s", target, "-a", key, "-w"],
+            None,
+        )
+        .ok()
+    }
+
+    pub fn get(service: &str, key: &str) -> Option<String> {
+        read_target(&modern_target(service, key), key)
+            .or_else(|| read_target(service, key))
+    }
+
+    pub fn exists(service: &str, key: &str) -> bool {
+        get(service, key).is_some()
+    }
+
+    pub fn set(service: &str, key: &str, value: &str) -> Result<(), String> {
+        // 密码走 stdin（-w 不带值时 security 从标准输入读两遍），避免出现在进程列表里。
+        run(
+            &[
+                "add-generic-password",
+                "-s",
+                &modern_target(service, key),
+                "-a",
+                key,
+                "-U",
+                "-w",
+            ],
+            Some(&format!("{value}\n{value}\n")),
+        )
+        .map(|_| ())
+    }
+
+    pub fn delete(service: &str, key: &str) -> bool {
+        let mut removed = false;
+        for target in [modern_target(service, key), service.to_string()] {
+            removed |= run(&["delete-generic-password", "-s", &target, "-a", key], None).is_ok();
+        }
+        removed
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     pub fn get(_service: &str, _key: &str) -> Option<String> {
         None

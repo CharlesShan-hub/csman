@@ -90,6 +90,32 @@ impl CsmanApp {
         .detach();
     }
 
+    /// GitHub 连通性测试：后台线程测 api.github.com 延迟，结果回 UI。
+    pub fn ping_github(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.ping, crate::updater::PingPhase::Testing) {
+            return;
+        }
+        self.ping = crate::updater::PingPhase::Testing;
+        cx.notify();
+
+        let task = cx.background_executor().spawn(async { crate::updater::ping_github() });
+        cx.spawn(async move |weak, cx| {
+            let result = task.await;
+            weak.update(cx, |app, cx| {
+                app.ping = match result {
+                    Ok(ms) => crate::updater::PingPhase::Done(ms),
+                    Err(err) => {
+                        app.status = format!("连通性测试失败：{err}");
+                        crate::updater::PingPhase::Failed(())
+                    }
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// 启动新版本并退出当前进程。
     pub fn restart_now(&mut self) {
         let _ = crate::updater::restart();

@@ -1,0 +1,33 @@
+{
+  "name": "黛绿",
+  "mode": "dark",
+  "bg": "#011314",
+  "sidebar": "#06191a",
+  "card": "#12282a",
+  "card_hover": "#1a3436",
+  "border": "#22403c",
+  "text": "#e9f4ec",
+  "muted": "#8fa79c",
+  "accent": "#b5ff58",
+  "accent_hover": "#c8ff7d",
+  "accent_deep": "#2f7d4f",
+  "on_accent": "#06191a",
+  "selected": "#1e3a2e",
+  "danger": "#ff6b6b",
+  "danger_hover": "#ff8585",
+  "danger_soft": "#3a1f22",
+  "success": "#8fe0a8",
+  "success_soft": "#1f3a2c",
+  "warn": "#e8c35a",
+  "banner": {
+    "top": "#021314",
+    "bottom": "#123829",
+    "text": "#e9f4ec",
+    "sub": "#a4beb2",
+    "pill": "#173428",
+    "pill_text": "#bee6b6",
+    "chip": "#f4fbf2",
+    "border": "#b5ff58",
+    "border_alpha": 0.118
+  }
+}

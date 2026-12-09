@@ -7,7 +7,7 @@ use gpui::{
 use crate::app::CsmanApp;
 use crate::theme::{
     ACCENT, APP_VERSION, BORDER, CARD, CARD_HOVER, DANGER, GITHUB_URL, LUCIDE_URL, MUTED, TEXT,
-    color,
+    WARN, color,
 };
 use crate::ui::widgets;
 use crate::updater;
@@ -86,20 +86,29 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .bg(color(CARD))
         .p(px(14.));
 
-    // 标题行：标题 + 版本胶囊 + 常驻的发布页入口
+    // 标题行：标题 + 版本胶囊 + 连通性结果胶囊 + 常驻按钮（连通性测试 / 发布页）
     let releases_url = format!("{GITHUB_URL}/releases");
-    section = section.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(title("更新"))
-            .child(version_pill(&format!("当前 v{APP_VERSION}")))
-            .child(div().flex_1())
-            .child(secondary_button("update-open-release", "发布页", move |_, _, cx| {
-                cx.open_url(&releases_url)
-            })),
-    );
+    section = section
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(title("更新"))
+                .child(version_pill(&format!("当前 v{APP_VERSION}")))
+                .child(div().flex_1())
+                .child(ping_result(&app.ping))
+                .child(secondary_button(
+                    "update-ping",
+                    "连通性测试",
+                    cx.listener(|app, _, _, cx| app.ping_github(cx)),
+                ))
+                .child(secondary_button(
+                    "update-open-release",
+                    "发布页",
+                    move |_, _, cx| cx.open_url(&releases_url),
+                )),
+        );
 
     match app.update.clone() {
         updater::Phase::Idle => {
@@ -372,4 +381,42 @@ fn link_button(
 
 fn mb(bytes: u64) -> f64 {
     bytes as f64 / (1024. * 1024.)
+}
+
+// ---------- 连通性测试 ----------
+
+/// 连通性测试结果胶囊（Clash 风格：彩点 + 毫秒）。未测试时占位为空。
+fn ping_result(phase: &updater::PingPhase) -> Div {
+    match phase {
+        updater::PingPhase::Idle => div(),
+        updater::PingPhase::Testing => ping_pill(MUTED, "测试中…"),
+        updater::PingPhase::Done(ms) => ping_pill(ping_color(*ms), &format!("GitHub {ms} ms")),
+        updater::PingPhase::Failed(_) => ping_pill(DANGER, "不可达"),
+    }
+}
+
+fn ping_pill(fg: impl Into<u32>, text: &str) -> Div {
+    div()
+        .px(px(8.))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .rounded(px(6.))
+        .bg(color(CARD_HOVER))
+        .text_size(px(11.))
+        .text_color(widgets::text_color(MUTED))
+        .child(div().w(px(6.)).h(px(6.)).rounded_full().bg(color(fg)))
+        .child(text.to_string())
+}
+
+/// Clash 的延迟配色：<200ms 绿、<500ms 黄、更慢红。
+fn ping_color(ms: u64) -> impl Into<u32> {
+    if ms < 200 {
+        ACCENT
+    } else if ms < 500 {
+        WARN
+    } else {
+        DANGER
+    }
 }

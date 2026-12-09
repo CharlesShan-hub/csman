@@ -26,6 +26,8 @@ $pkg = Join-Path $stage "csman"
 New-Item -ItemType Directory -Path $pkg | Out-Null
 Copy-Item (Join-Path $crate "target\release\csman.exe") (Join-Path $pkg "csman.exe")
 Copy-Item -Recurse (Join-Path $root "assets") (Join-Path $pkg "assets")
+# 开发时生成的自定义主题（assets/custom/）不进发布包：用户目录里的主题由用户自己放
+Remove-Item -Recurse -Force (Join-Path $pkg "assets\custom") -ErrorAction SilentlyContinue
 
 $zip = Join-Path $root "dist\csman-v$ver-win64.zip"
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force

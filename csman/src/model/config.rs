@@ -57,7 +57,7 @@ impl ConfigFile {
         self.terminal
             .clone()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "wt".into())
+            .unwrap_or_else(|| default_terminal().into())
     }
 
     pub fn row_action_on(&self, kind: &str, action: &str, default: bool) -> bool {
@@ -176,8 +176,22 @@ fn list_mapping(items: &BTreeMap<String, Vec<String>>) -> Value {
     Value::Mapping(map)
 }
 
+/// 平台默认终端：Windows 用 Windows Terminal，macOS 用系统自带 Terminal.app。
+pub fn default_terminal() -> &'static str {
+    if cfg!(target_os = "macos") { "Terminal" } else { "wt" }
+}
+
 /// 内置终端类型名。
 pub fn terminal_kind(terminal: &str) -> &'static str {
+    let stem = Path::new(terminal)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    // macOS：Terminal.app（含用户自定义路径指向 .app 的情况）
+    if cfg!(target_os = "macos") && (stem == "terminal" || stem == "terminal.app") {
+        return "mac-terminal";
+    }
     match terminal {
         "wt" | "pwsh" | "powershell" | "wsl" | "cmd" => match terminal {
             "wt" => "wt",

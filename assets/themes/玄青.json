@@ -1,0 +1,33 @@
+{
+  "name": "玄青",
+  "mode": "dark",
+  "bg": "#0f1115",
+  "sidebar": "#151922",
+  "card": "#1b202b",
+  "card_hover": "#232936",
+  "border": "#2a3140",
+  "text": "#e6e9ef",
+  "muted": "#8b93a1",
+  "accent": "#4c8dff",
+  "accent_hover": "#6aa1ff",
+  "accent_deep": "#4c8dff",
+  "on_accent": "#ffffff",
+  "selected": "#22304a",
+  "danger": "#e06c75",
+  "danger_hover": "#f07f88",
+  "danger_soft": "#3a2024",
+  "success": "#7cc08a",
+  "success_soft": "#22352a",
+  "warn": "#e5c07b",
+  "banner": {
+    "top": "#1b2438",
+    "bottom": "#3a2d5c",
+    "text": "#f4f7fb",
+    "sub": "#c4cfe1",
+    "pill": "#2c3a57",
+    "pill_text": "#dce5f5",
+    "chip": "#f7f9fc",
+    "border": "#ffffff",
+    "border_alpha": 0.157
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "米白",
+  "mode": "light",
+  "bg": "#ece4d6",
+  "sidebar": "#e3dac9",
+  "card": "#f6f1e7",
+  "card_hover": "#efe7d8",
+  "border": "#d7cbb7",
+  "text": "#3a322a",
+  "muted": "#7d6c55",
+  "accent": "#b06a2f",
+  "accent_hover": "#c47c3e",
+  "accent_deep": "#b06a2f",
+  "on_accent": "#ffffff",
+  "selected": "#e8d7bf",
+  "danger": "#bf4a47",
+  "danger_hover": "#d46663",
+  "danger_soft": "#f7e2df",
+  "success": "#5f7d3f",
+  "success_soft": "#e9eedd",
+  "warn": "#a9772a",
+  "banner": {
+    "top": "#f7f1e7",
+    "bottom": "#e9d9c3",
+    "text": "#3a322a",
+    "sub": "#6f6252",
+    "pill": "#efdfc9",
+    "pill_text": "#965822",
+    "chip": "#f9f5ec",
+    "border": "#b06a2f",
+    "border_alpha": 0.102
+  }
+}

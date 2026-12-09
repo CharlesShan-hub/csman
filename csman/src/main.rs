@@ -54,6 +54,17 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    // Linux：Wayland 初始化失败（如 WSLg 内置合成器协议版本过旧）时自动回退 X11，
+    // 见 linux::run；其余平台直接跑。
+    #[cfg(target_os = "linux")]
+    {
+        linux::run(main_body);
+    }
+    #[cfg(not(target_os = "linux"))]
+    main_body();
+}
+
+fn main_body() {
     updater::cleanup_old();
     if let Err(err) = theme::load() {
         panic!("{err}");
@@ -77,4 +88,42 @@ fn main() {
         .unwrap();
         cx.activate(true);
     });
+}
+
+/// Linux 启动包装。gpui 0.2.2 在 Wayland 连接失败时直接 panic（不自动回退），
+/// WSLg 的内置 Weston 协议版本过旧，握手报 `UnsupportedVersion` 就是典型场景。
+/// 这里拦下该 panic：确认是 Wayland 版本协商失败且 X11 可用（DISPLAY 存在）时，
+/// 摘掉 WAYLAND_DISPLAY 后 exec 重启自己走 X11；否则恢复原 panic 行为。
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::panic;
+
+    pub fn run(body: fn()) {
+        let result = panic::catch_unwind(panic::AssertUnwindSafe(body));
+        if let Err(payload) = result {
+            if payload_message(&payload).contains("UnsupportedVersion")
+                && std::env::var_os("WAYLAND_DISPLAY").is_some()
+                && std::env::var_os("DISPLAY").is_some()
+            {
+                use std::os::unix::process::CommandExt;
+                let exe = std::env::current_exe().unwrap_or_else(|_| "csman".into());
+                let err = std::process::Command::new(exe)
+                    .env_remove("WAYLAND_DISPLAY")
+                    .exec();
+                // exec 成功不会返回到这里；失败才走打印并恢复 panic
+                eprintln!("回退 X11 失败：{err}");
+            }
+            panic::resume_unwind(payload);
+        }
+    }
+
+    fn payload_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+        if let Some(text) = payload.downcast_ref::<&str>() {
+            (*text).to_string()
+        } else if let Some(text) = payload.downcast_ref::<String>() {
+            text.clone()
+        } else {
+            String::new()
+        }
+    }
 }

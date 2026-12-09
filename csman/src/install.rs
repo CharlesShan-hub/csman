@@ -5,7 +5,7 @@
 //!   所以用户只会看到一次安装引导。
 //! - `install.json` 的 `data_dir` 记录自定义数据目录；`model::config_dir()`
 //!   启动时优先读它，没有就用默认 `~/.csman`。
-//! - 安装动作 = 复制自身到目标目录 + 建 `assets/custom/`（自定义资源的落点）
+//! - 安装动作 = 复制自身到目标目录 + 建 `assets/custom/themes/`（自定义主题的落点）
 //!   + 写标记（+ 可选加入用户 PATH）。资源已嵌入 exe，无需写出内置 assets。
 //! - debug 构建（开发时）永远视为已安装，不弹安装引导。
 
@@ -65,7 +65,27 @@ pub fn is_installed() -> bool {
     if cfg!(debug_assertions) {
         return true;
     }
+    // macOS 没有自安装流程：.app 拖进 Applications 即装，数据走默认 ~/.csman
+    if cfg!(target_os = "macos") {
+        return true;
+    }
     marker_path().is_file()
+}
+
+/// 跨平台打开文件管理器：Windows explorer / macOS open / Linux xdg-open。
+pub fn open_in_file_manager(dir: &Path) -> Result<(), String> {
+    let cmd = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(cmd)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开目录失败：{e}"))
 }
 
 /// 建议的安装位置：%LOCALAPPDATA%\Programs\csman
@@ -80,7 +100,7 @@ pub fn current_data_dir() -> PathBuf {
     crate::model::config_dir()
 }
 
-/// 安装：复制自身 + 建 assets/custom + 写标记（+ 可选加入用户 PATH）。
+/// 安装：复制自身 + 建 assets/custom/themes（自定义主题落点）+ 写标记（+ 可选加入用户 PATH）。
 /// 返回安装后的 exe 路径。目标目录必须为空（本目录覆盖安装除外），避免把
 /// 用户的目录搞得乱七八糟。
 pub fn install_into(
@@ -98,7 +118,7 @@ pub fn install_into(
         std::fs::copy(&current, &target_exe)
             .map_err(|e| format!("复制程序失败：{e}"))?;
     }
-    std::fs::create_dir_all(install_dir.join("assets").join("custom"))
+    std::fs::create_dir_all(install_dir.join("assets").join("custom").join("themes"))
         .map_err(|e| format!("创建资源目录失败：{e}"))?;
 
     write_marker(

@@ -14,3 +14,7 @@ csman/target/
 # 工具临时文件
 .screenshots/
 csman/check.log
+csman/errors.log
+
+# 开发时点「打开主题文件夹」生成的自定义主题，不入库也不进发布包
+assets/custom/

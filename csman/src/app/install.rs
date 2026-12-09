@@ -277,22 +277,22 @@ impl CsmanApp {
         cx.notify();
     }
 
-    /// 设置 · 存储：在资源管理器中打开当前安装目录。
+    /// 设置 · 存储：在文件管理器中打开当前安装目录。
     pub fn open_install_dir(&mut self, cx: &mut Context<Self>) {
         let dir = crate::install::exe_dir();
-        self.status = match std::process::Command::new("explorer").arg(&dir).spawn() {
-            Ok(_) => format!("已打开安装目录：{}", dir.display()),
-            Err(err) => format!("打开安装目录失败：{err}"),
+        self.status = match crate::install::open_in_file_manager(&dir) {
+            Ok(()) => format!("已打开安装目录：{}", dir.display()),
+            Err(err) => err,
         };
         cx.notify();
     }
 
-    /// 设置 · 存储：在资源管理器中打开当前数据目录。
+    /// 设置 · 存储：在文件管理器中打开当前数据目录。
     pub fn open_data_dir(&mut self, cx: &mut Context<Self>) {
         let dir = crate::install::current_data_dir();
-        self.status = match std::process::Command::new("explorer").arg(&dir).spawn() {
-            Ok(_) => format!("已打开数据目录：{}", dir.display()),
-            Err(err) => format!("打开数据目录失败：{err}"),
+        self.status = match crate::install::open_in_file_manager(&dir) {
+            Ok(()) => format!("已打开数据目录：{}", dir.display()),
+            Err(err) => err,
         };
         cx.notify();
     }

@@ -139,6 +139,33 @@ impl CsmanApp {
         };
     }
 
+    /// 设置 · 界面：打开用户自定义主题文件夹（首次会建目录并写入可改的模板）。
+    pub fn open_theme_folder(&mut self, cx: &mut Context<Self>) {
+        match theme::ensure_custom_themes_dir() {
+            Ok(dir) => {
+                self.status =
+                    match crate::install::open_in_file_manager(&dir) {
+                        Ok(()) => format!("已打开主题文件夹：{}", dir.display()),
+                        Err(err) => err,
+                    };
+            }
+            Err(err) => self.status = err,
+        }
+        cx.notify();
+    }
+
+    /// 设置 · 界面：重新扫描内置与自定义主题，并重新应用当前主题（改 JSON 即看即得）。
+    pub fn rescan_themes(&mut self, cx: &mut Context<Self>) {
+        let warnings = theme::rescan();
+        theme::apply(&self.config.theme_name());
+        self.status = if warnings.is_empty() {
+            format!("已重新扫描主题：{} 套可选", theme::palettes().len())
+        } else {
+            format!("主题重扫完成：{}", warnings.join("；"))
+        };
+        cx.notify();
+    }
+
     /// 切换外观模式（深色 / 浅色 / 跟随系统），主题会按模式自动归一。
     pub fn apply_appearance(&mut self, appearance: &str) {
         self.config.appearance = Some(appearance.to_string());

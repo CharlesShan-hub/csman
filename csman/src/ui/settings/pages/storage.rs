@@ -15,61 +15,67 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let data_dir = crate::install::current_data_dir();
     let data_source = data_source_label();
 
-    // 安装位置卡片
+    // 安装位置卡片（mac 是 .app 结构，移动安装的「整目录搬移」语义不成立，只留打开）
     let mut install_card = card()
         .child(section("安装位置", &install_dir.display().to_string()))
-        .child(
-            div()
-                .mt(px(2.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(action_button(
+        .child({
+            let mut row = div().mt(px(2.)).flex().items_center().gap(px(8.));
+            #[cfg(not(target_os = "macos"))]
+            {
+                row = row.child(action_button(
                     cx,
                     "storage-move",
                     "移动安装到其他目录…",
                     |app, cx| {
                         app.move_install(cx);
                     },
-                ))
-                .child(action_button(
-                    cx,
-                    "storage-open",
-                    "打开安装目录",
-                    |app, cx| {
-                        app.open_install_dir(cx);
-                    },
-                ))
-                .child(check_row(
+                ));
+            }
+            row = row.child(action_button(
+                cx,
+                "storage-open",
+                "打开安装目录",
+                |app, cx| {
+                    app.open_install_dir(cx);
+                },
+            ));
+            #[cfg(not(target_os = "macos"))]
+            {
+                row = row.child(check_row(
                     cx,
                     "移动后删除原来的目录",
                     app.storage_remove_old,
                     |app, on, cx| app.toggle_storage_remove_old(on, cx),
-                )),
+                ));
+            }
+            row
+        });
+    // mac 是 .app 结构，「整目录搬移」语义不成立，移动安装相关 UI 只在 Windows / Linux 出现
+    if !cfg!(target_os = "macos") {
+        if let Some(target) = app.confirm_move_install.clone() {
+            install_card = install_card.child(confirm_row(
+                cx,
+                &format!("确认把安装整个移动到 {}？", target.display()),
+                if app.storage_remove_old {
+                    "移动后旧目录会被删除"
+                } else {
+                    "旧目录会保留"
+                },
+                "storage-move-confirm",
+                "确认移动",
+                |app, cx| app.confirm_move(cx),
+                "storage-move-cancel",
+                |app, cx| app.cancel_move(cx),
+            ));
+        }
+        install_card = install_card.child(
+            div()
+                .mt(px(2.))
+                .text_size(px(11.))
+                .text_color(widgets::text_color(MUTED))
+                .child("移动 = 整个文件夹搬到新位置（自定义资源、数据标记都随行），从新位置启动后自动清掉旧目录"),
         );
-    if let Some(target) = app.confirm_move_install.clone() {
-        install_card = install_card.child(confirm_row(
-            cx,
-            &format!("确认把安装整个移动到 {}？", target.display()),
-            if app.storage_remove_old {
-                "移动后旧目录会被删除"
-            } else {
-                "旧目录会保留"
-            },
-            "storage-move-confirm",
-            "确认移动",
-            |app, cx| app.confirm_move(cx),
-            "storage-move-cancel",
-            |app, cx| app.cancel_move(cx),
-        ));
     }
-    install_card = install_card.child(
-        div()
-            .mt(px(2.))
-            .text_size(px(11.))
-            .text_color(widgets::text_color(MUTED))
-            .child("移动 = 整个文件夹搬到新位置（自定义资源、数据标记都随行），从新位置启动后自动清掉旧目录"),
-    );
 
     // 数据目录卡片
     let mut data_card = card()

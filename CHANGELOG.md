@@ -8,6 +8,10 @@
 ### 新增
 
 - Linux（x86_64 / aarch64）支持打通：GPUI 版在 WSL（Ubuntu）完成从编译到 GUI 运行的跨平台冒烟——xattr 依赖的 libc ENOATTR 缺常量问题用本地补丁修复（随仓库走）、安装/清理流程补齐 Unix 分支、Wayland 不可用时自动回退 X11；`just package` 一键产出 `csman-v{版本}-linux-{arch}.zip`（命令自动识别平台，Windows/Linux 共用同一入口；arch 取 uname -m，两台 Linux 机通用）
+- 兼容 WSL：Wayland 初始化失败（如 WSLg 内置合成器协议版本过旧，握手报 `UnsupportedVersion`）时，自动摘掉 `WAYLAND_DISPLAY` 改走 X11 重试，无感降级；真桌面 Wayland 环境行为不变
+- 自定义主题：内置主题拆为 `assets/themes/` 一文件一主题（`index.json` 存 defaults 与旧名别名，随嵌入包进 exe）；用户把同格式 JSON 放进安装目录 `assets/custom/themes/` 即可新增自己的配色——设置「界面」页提供「打开主题文件夹」（首次自动生成可改的模板）与「重新扫描」（改色即看即得），自定义主题带「自定义」徽标，同名文件覆盖内置主题，格式无效的文件跳过并在状态栏提示，不会影响其他主题加载
+- macOS 支持打通：`just package` 在 mac 上自动组装 `csman.app`（Info.plist + 默认 logo 转 icns，资源全部嵌入）并产出 `csman-v{版本}-macos-{arch}.zip`，解压拖进 Applications 即装；终端支持 Terminal.app（osascript 打开并执行命令）、密码走系统钥匙串（security CLI，未签名 app 首次访问需在弹窗里点允许）、应用内自动更新可用；macOS 跳过安装引导与移动安装，数据目录默认 `~/.csman`，自定义主题放在 `~/.csman/custom/themes/`
+- 应用内自动更新多平台适配：更新检查按运行平台精确匹配发布 zip（win64 / linux-{arch} / macos-{arch}），不再「拿到哪个算哪个」；顺带修复 Linux 更新包解不出二进制的问题（Linux zip 里的程序名是 `csman` 而非 `csman.exe`），Unix 上替换后自动补可执行位
 
 ### 变更
 

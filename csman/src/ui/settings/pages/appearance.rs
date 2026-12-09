@@ -1,6 +1,6 @@
 //! 设置 · 界面：外观模式与主题配色。
 
-use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, px};
 
 use crate::app::CsmanApp;
 use crate::theme::{
@@ -66,6 +66,33 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         })));
     }
     page = page.child(segmented);
+
+    // 自定义主题工具条：打开文件夹（首次生成模板）+ 重新扫描
+    page = page.child(
+        div()
+            .mb(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_size(px(12.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child("把主题 JSON 放进 assets/custom/themes 即可出现在下方，同名文件会覆盖内置主题"),
+            )
+            .child(
+                theme_action_pill("打开主题文件夹").on_click(cx.listener(|this, _, _, cx| {
+                    this.open_theme_folder(cx);
+                })),
+            )
+            .child(
+                theme_action_pill("重新扫描").on_click(cx.listener(|this, _, _, cx| {
+                    this.rescan_themes(cx);
+                })),
+            ),
+    );
 
     for (mode, title) in [("dark", "深色主题"), ("light", "浅色主题")] {
         page = page.child(
@@ -167,6 +194,14 @@ fn theme_card(
                 .text_color(widgets::text_color(TEXT))
                 .child(name),
         )
+        .when(palette.custom, |el| {
+            el.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child("自定义"),
+            )
+        })
         .when(selected, |el| {
             el.child(
                 div()
@@ -193,4 +228,23 @@ fn theme_card(
             this.apply_theme(name, mode);
             cx.notify();
         }))
+}
+
+/// 界面页的小按钮（打开主题文件夹 / 重新扫描），样式与页内其他小控件一致。
+fn theme_action_pill(label: &'static str) -> Stateful<Div> {
+    div()
+        .id(("theme-action", widgets::hash_id("theme-action", label)))
+        .px(px(10.))
+        .h(px(26.))
+        .flex()
+        .items_center()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(CARD))
+        .cursor_pointer()
+        .hover(|style| style.bg(color(CARD_HOVER)))
+        .text_size(px(12.))
+        .text_color(widgets::text_color(TEXT))
+        .child(label)
 }

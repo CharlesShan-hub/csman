@@ -97,6 +97,18 @@ fn terminal_argv(kind: &str, exe: &str, cwd: &Path, command: &str) -> Vec<String
                 format!("{command}; exec bash"),
             ]
         }
+        "mac-terminal" => vec![
+            "osascript".into(),
+            "-e".into(),
+            format!(
+                "tell application \"Terminal\" to do script \"{}\"",
+                applescript_quote(&format!(
+                    "cd {} && {}; exec zsh",
+                    shell_double_quote(&cwd.display().to_string()),
+                    command,
+                )),
+            ),
+        ],
         "cmd" => vec![
             if exe_is_file { exe.to_string() } else { "cmd".into() },
             "/k".into(),
@@ -298,7 +310,7 @@ fn ssh_supports_askpass() -> bool {
     major > 8 || (major == 8 && minor >= 4)
 }
 
-/// 生成 ssh 自动输密码的辅助脚本；bat 是 CRLF，WSL 脚本必须是 LF。
+/// 生成 ssh 自动输密码的辅助脚本；Windows 是 bat（CRLF），Unix 是 sh（LF + 可执行位）。
 fn ensure_askpass() -> Option<(PathBuf, PathBuf)> {
     let dir = model::config_dir();
     std::fs::create_dir_all(&dir).ok()?;
@@ -312,6 +324,11 @@ fn ensure_askpass() -> Option<(PathBuf, PathBuf)> {
     }
     let sh = dir.join("askpass-wsl.sh");
     std::fs::write(&sh, b"#!/bin/sh\nprintf '%s\\n' \"$CSMAN_SSH_PW\"\n").ok()?;
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o755));
+    }
     Some((bat, sh))
 }
 
@@ -319,9 +336,14 @@ fn askpass_env(password: &str) -> Option<Vec<(String, String)>> {
     if password.is_empty() || !ssh_supports_askpass() {
         return None;
     }
-    let (bat, _) = ensure_askpass()?;
+    let (bat, sh) = ensure_askpass()?;
+    let script = if cfg!(windows) {
+        bat.display().to_string()
+    } else {
+        sh.display().to_string()
+    };
     Some(vec![
-        ("SSH_ASKPASS".into(), bat.display().to_string()),
+        ("SSH_ASKPASS".into(), script),
         ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
         (
             "DISPLAY".into(),
@@ -360,4 +382,80 @@ pub fn run_script(config: &ConfigFile, project: &Project, script_name: &str, cmd
         cmd.to_string()
     };
     spawn_terminal(config, Path::new(&project.path), &command)
+}
+
+// ---------- macOS Terminal.app 的双层转义 ----------
+
+/// 包进 shell 双引号内安全：转义 `\` `"` `` ` `` `$`。
+fn shell_double_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '"' | '`' | '$') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('"');
+    out
+}
+
+/// 包进 AppleScript 字符串字面量内安全：转义 `\` 和 `"`。
+fn applescript_quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\\' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_quote_escapes_specials() {
+        assert_eq!(shell_double_quote("/tmp/a b"), "\"/tmp/a b\"");
+        assert_eq!(shell_double_quote("a\"b"), "\"a\\\"b\"");
+        assert_eq!(shell_double_quote("a\\b"), "\"a\\\\b\"");
+        assert_eq!(shell_double_quote("a$b`c"), "\"a\\$b\\`c\"");
+    }
+
+    #[test]
+    fn applescript_quote_escapes_specials() {
+        assert_eq!(applescript_quote("plain"), "plain");
+        assert_eq!(applescript_quote("say \"hi\""), "say \\\"hi\\\"");
+        assert_eq!(applescript_quote("a\\b"), "a\\\\b");
+    }
+
+    #[test]
+    fn mac_argv_roundtrip() {
+        // 双层转义后，AppleScript 解析出的 shell 命令应还原出原始路径与命令
+        let cwd = Path::new("/tmp/my dir");
+        let argv = terminal_argv("mac-terminal", "Terminal", cwd, "echo \"hi\"");
+        assert_eq!(argv[0], "osascript");
+        let script = &argv[2];
+        assert!(script.starts_with("tell application \"Terminal\" to do script \""));
+        let inner = applescript_unquote(script).expect("应能还原 do script 的命令串");
+        assert_eq!(inner, "cd \"/tmp/my dir\" && echo \"hi\"; exec zsh");
+    }
+
+    /// 还原 applescript_quote 的转义（仅测试用）。
+    fn applescript_unquote(text: &str) -> Option<String> {
+        let inner = text.strip_prefix("tell application \"Terminal\" to do script \"")?;
+        let inner = inner.strip_suffix('"')?;
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                out.push(chars.next()?);
+            } else {
+                out.push(ch);
+            }
+        }
+        Some(out)
+    }
 }
