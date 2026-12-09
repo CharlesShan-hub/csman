@@ -7,7 +7,7 @@
 
 ### 新增
 
-- Linux（x86_64 / aarch64）支持打通：GPUI 版在 WSL（Ubuntu）完成从编译到 GUI 运行的跨平台冒烟——xattr 依赖的 libc ENOATTR 缺常量问题用本地补丁修复（随仓库走）、安装/清理流程补齐 Unix 分支、Wayland 不可用时自动回退 X11；`just package-linux` 一键产出 `csman-v{版本}-linux-{arch}.zip`（arch 取 uname -m，两台 Linux 机共用）
+- Linux（x86_64 / aarch64）支持打通：GPUI 版在 WSL（Ubuntu）完成从编译到 GUI 运行的跨平台冒烟——xattr 依赖的 libc ENOATTR 缺常量问题用本地补丁修复（随仓库走）、安装/清理流程补齐 Unix 分支、Wayland 不可用时自动回退 X11；`just package` 一键产出 `csman-v{版本}-linux-{arch}.zip`（命令自动识别平台，Windows/Linux 共用同一入口；arch 取 uname -m，两台 Linux 机通用）
 
 ### 变更
 

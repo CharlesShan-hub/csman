@@ -1,11 +1,11 @@
-# 打包 Windows exe：Rust（GPUI）版 → dist\csman-v{version}-win64.zip
+# 一键打包当前平台 → dist/csman-v{version}-{win64|linux-{arch}}.zip
+# Windows：复用 build-rust.ps1；Linux：arch 取 uname -m（x86_64 / aarch64 两台 Linux 机通用）
+# Linux 依赖：cargo、zip；并行度在 ~/.cargo/config.toml 里 [build] jobs 控制
 package:
-    pwsh -NoProfile -ExecutionPolicy Bypass -File build-rust.ps1
+    {{ if os() == "windows" { "pwsh -NoProfile -ExecutionPolicy Bypass -File build-rust.ps1" } else { "just _package-unix" } }}
 
-# Linux 打包（在 Linux / WSL 的 git 仓库里跑）→ dist/csman-v{version}-linux-{arch}.zip
-# arch 取 uname -m（x86_64 / aarch64），Windows 上的 WSL 与 Mac 上的 Linux 机共用同一条
-# 配方；依赖：cargo、zip（sudo apt install zip）
-package-linux:
+# Linux 实际打包步骤（package 检测到非 Windows 时自动分发到这里，无需手动调用）
+_package-unix:
     #!/usr/bin/env bash
     set -euo pipefail
     root='{{justfile_directory()}}'
