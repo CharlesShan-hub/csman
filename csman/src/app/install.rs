@@ -223,6 +223,8 @@ impl CsmanApp {
     }
 
     /// 设置 · 存储：选择移动目标后先暂存，等用户在页面上二次确认。
+    // 仅存储页（非 macOS 平台的区块）调用
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn move_install(&mut self, cx: &mut Context<Self>) {
         let current = crate::install::exe_dir();
         self.pick_directory(cx, move |app, target, cx| {
@@ -298,6 +300,7 @@ impl CsmanApp {
     }
 
     /// 设置 · 存储：勾选「移动后删除原来的目录」。
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn toggle_storage_remove_old(&mut self, on: bool, cx: &mut Context<Self>) {
         self.storage_remove_old = on;
         cx.notify();

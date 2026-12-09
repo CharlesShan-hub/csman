@@ -1,6 +1,7 @@
 //! 设置 · 命令行：终端选择与 PATH 设置。
 
 use std::env;
+#[cfg(target_os = "macos")]
 use std::path::Path;
 
 use gpui::{
@@ -9,8 +10,11 @@ use gpui::{
 
 use super::card;
 use crate::app::CsmanApp;
+#[cfg(windows)]
 use crate::path_env;
-use crate::theme::{ACCENT, BORDER, MUTED, SELECTED, TEXT, color};
+#[cfg(windows)]
+use crate::theme::{BORDER, color};
+use crate::theme::{ACCENT, MUTED, SELECTED, TEXT};
 use crate::ui::widgets;
 
 #[cfg(target_os = "macos")]

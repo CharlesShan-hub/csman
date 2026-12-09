@@ -59,6 +59,8 @@ pub fn read_user_path() -> Option<String> {
 }
 
 #[cfg(not(windows))]
+// 非平台上的占位实现；调用方（设置页 PATH 区块）目前仅在 Windows 编译
+#[allow(dead_code)]
 pub fn read_user_path() -> Option<String> {
     None
 }
@@ -88,6 +90,7 @@ pub fn toggle_user_path(_dir: &Path, _add: bool) -> Result<(), String> {
 }
 
 /// 渲染检测：PATH 字符串里是否已包含某目录（%变量% 条目按展开值比较）。
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn path_has_dir(path_value: &str, dir: &Path) -> bool {
     let target = dir.to_string_lossy().to_lowercase();
     path_value
@@ -164,6 +167,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// 纯 Rust 的 %变量% 展开（PATH 条目比较用；找不到的变量原样保留）。
+#[cfg_attr(not(windows), allow(dead_code))]
 fn expand_entry(entry: &str) -> String {
     let mut out = String::with_capacity(entry.len());
     let mut rest = entry;
