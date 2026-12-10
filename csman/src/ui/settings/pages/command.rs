@@ -1,7 +1,7 @@
 //! 设置 · 命令行：终端选择与 PATH 设置。
 
 use std::env;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 use std::path::Path;
 
 use gpui::{
