@@ -8,6 +8,8 @@ pub struct Script {
     pub cmd: String,
     pub description: String,
     pub hidden: bool,
+    /// justfile recipe 的参数定义；YAML 手写脚本为空（参数直接写进 cmd）。
+    pub params: Vec<RecipeParam>,
 }
 
 #[derive(Clone, Default)]
@@ -167,6 +169,10 @@ pub struct Project {
     pub tunnels: Vec<Tunnel>,
     pub databases: Vec<Database>,
     pub secrets: Vec<SecretEntry>,
+    /// 脚本默认参数（项目 YAML 的 script_args）：脚本名 → 参数名 → 值。
+    pub script_args: BTreeMap<String, BTreeMap<String, String>>,
+    /// YAML 里残留、但当前 justfile 扫描不到的脚本名（recipe 改名 / 删除后留下的备注、参数、隐藏状态）。
+    pub historical_scripts: Vec<String>,
     pub path_exists: bool,
 }
 
@@ -192,10 +198,11 @@ impl Project {
         let mut scripts: Vec<Script> = justfile_recipes(Path::new(&entry.path))
             .into_iter()
             .map(|recipe| Script {
-                cmd: format!("just {recipe}"),
-                name: recipe,
+                cmd: format!("just {}", recipe.name),
+                name: recipe.name,
                 description: String::new(),
                 hidden: false,
+                params: recipe.params,
             })
             .collect();
         for (script_name, value) in entry.scripts {
@@ -212,6 +219,7 @@ impl Project {
                 cmd,
                 description,
                 hidden: false,
+                params: Vec::new(),
             });
         }
         for script in &mut scripts {
@@ -337,6 +345,19 @@ impl Project {
             })
             .collect();
 
+        // 当前扫描不到、但 YAML 里还留着数据的脚本名（供「迁移数据」弹窗选择来源）
+        let valid: BTreeSet<&str> = scripts.iter().map(|s| s.name.as_str()).collect();
+        let mut historical_scripts: Vec<String> = entry
+            .script_args
+            .keys()
+            .chain(entry.script_notes.keys())
+            .chain(entry.hidden_scripts.iter())
+            .filter(|name| !valid.contains(name.as_str()))
+            .cloned()
+            .collect();
+        historical_scripts.sort();
+        historical_scripts.dedup();
+
         Some(Project {
             name,
             path_exists: Path::new(&entry.path).is_dir(),
@@ -354,6 +375,8 @@ impl Project {
             tunnels,
             databases,
             secrets,
+            script_args: entry.script_args,
+            historical_scripts,
         })
     }
 }

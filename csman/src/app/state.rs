@@ -29,6 +29,10 @@ pub enum Overlay {
     Database(Option<usize>),
     Open(Option<usize>),
     ScriptNote(usize),
+    /// 脚本参数弹窗：`remember = true` 是右键「修改参数」，`false` 是缺参数时运行前填写。
+    ScriptArgs { script: usize, remember: bool },
+    /// 脚本数据迁移弹窗：把残留 / 其它脚本的备注、参数、隐藏状态迁到该脚本。
+    ScriptMigrate { script: usize },
     BackupExport,
     BackupRestore,
     ImportYaml,
@@ -64,6 +68,8 @@ pub struct MenuState {
     pub target: usize,
     pub x: Pixels,
     pub y: Pixels,
+    /// 项目右键菜单的「添加…」子面板是否展开（悬停或点击行时置位）。
+    pub show_add: bool,
 }
 
 pub struct SettingsState {
@@ -72,9 +78,10 @@ pub struct SettingsState {
 }
 
 /// 弹窗表单的输入框集合；打开弹窗时按需创建。
+/// key 用 String：脚本参数弹窗的字段名来自 justfile，运行时才知道。
 pub struct FormState {
     pub overlay: Overlay,
-    pub fields: Vec<(&'static str, Entity<TextInput>)>,
+    pub fields: Vec<(String, Entity<TextInput>)>,
     pub flags: Vec<(&'static str, bool)>,
 }
 

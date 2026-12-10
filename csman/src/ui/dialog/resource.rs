@@ -161,17 +161,25 @@ pub(super) fn open_form(
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let open = current_project(app).and_then(|p| index.and_then(|i| p.opens.get(i)));
-    let current = open.map(|o| o.editor.as_str()).unwrap_or("");
-
     let editor_input = app
         .form
         .as_ref()
         .and_then(|form| form.field("editor"))
         .cloned();
+    // 选中态实时读输入框内容：点击选项写入后立即刷新高亮，反馈所见即所得。
+    let editor_value = form_value(app, "editor", cx);
     let mut options = div()
         .mb(px(9.))
         .child(widgets::field_label("编辑器"));
+    if app.editors.is_empty() {
+        options = options.child(
+            div()
+                .mb(px(4.))
+                .text_size(px(11.))
+                .text_color(widgets::text_color(MUTED))
+                .child("还没有全局编辑器，可先到「设置 → 编辑器」里添加"),
+        );
+    }
     let mut choices = vec![(String::new(), "（全局默认）".to_string())];
     choices.extend(
         app.editors
@@ -179,7 +187,7 @@ pub(super) fn open_form(
             .map(|editor| (editor.name.clone(), editor.name.clone())),
     );
     for (value, label) in choices {
-        let selected = current == value;
+        let selected = value.trim().eq_ignore_ascii_case(editor_value.trim());
         let target = editor_input.clone();
         let chosen = value.clone();
         options = options.child(
@@ -206,9 +214,33 @@ pub(super) fn open_form(
                     if let Some(input) = target.as_ref() {
                         input.update(cx, |input, cx| input.set_content(&chosen, cx));
                     }
+                    cx.notify();
                 })),
         );
     }
+    // 列表尾部常驻的快捷新建入口，与连接选择器的「新建连接」一致。
+    options = options.child(
+        div()
+            .id("open-editor-new")
+            .h(px(30.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(color(BORDER))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .text_size(px(12.))
+            .text_color(widgets::text_color(MUTED))
+            .child(widgets::icon("plus", 12., 0.6))
+            .child("新建编辑器…")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_overlay(Overlay::Editor(None));
+                cx.notify();
+            })),
+    );
 
     let body = div()
         .child(input_field(app, "name", "名称"))

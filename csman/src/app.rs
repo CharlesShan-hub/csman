@@ -50,6 +50,8 @@ pub struct CsmanApp {
     pub backup_info: Option<crate::backup::BackupInfo>,
     pub import_text: String,
     pub picker_search: Option<Entity<TextInput>>,
+    /// 脚本迁移弹窗当前选中的源脚本名（行点击置位）。
+    pub migrate_source: Option<String>,
     pub update: crate::updater::Phase,
     pub ping: crate::updater::PingPhase,
     pub install_mode: bool,
@@ -91,6 +93,7 @@ impl Default for CsmanApp {
             backup_info: None,
             import_text: String::new(),
             picker_search: None,
+            migrate_source: None,
             update: crate::updater::Phase::Idle,
             ping: crate::updater::PingPhase::Idle,
             install_mode: !crate::install::is_installed(),
@@ -229,6 +232,7 @@ impl CsmanApp {
         self.form = None;
         self.backup_info = None;
         self.picker_search = None;
+        self.migrate_source = None;
     }
 
     /// 先选保存位置，再打开导出备份的密码弹窗。
@@ -292,6 +296,7 @@ impl CsmanApp {
             target,
             x,
             y,
+            show_add: false,
         });
     }
 

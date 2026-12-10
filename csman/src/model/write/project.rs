@@ -136,6 +136,110 @@ pub fn set_script_note(project: &str, script: &str, note: &str) -> Result<(), St
     })
 }
 
+/// 设置脚本默认参数（覆盖式写入 `script_args`；空映射表示清除该脚本的参数）。
+pub fn set_script_args(
+    project: &str,
+    script: &str,
+    args: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("script_args".into());
+        let mut all = entry
+            .get(&key)
+            .and_then(Value::as_mapping)
+            .cloned()
+            .unwrap_or_default();
+        let mut inner = serde_yaml::Mapping::new();
+        for (name, value) in args {
+            let value = value.trim();
+            if !value.is_empty() {
+                inner.insert(
+                    Value::String(name.clone()),
+                    Value::String(value.to_string()),
+                );
+            }
+        }
+        let script_key = Value::String(script.to_string());
+        if inner.is_empty() {
+            all.remove(&script_key);
+        } else {
+            all.insert(script_key, Value::Mapping(inner));
+        }
+        if all.is_empty() {
+            entry.remove(&key);
+        } else {
+            entry.insert(key, Value::Mapping(all));
+        }
+    })
+}
+
+/// 把 from 脚本的备注 / 默认参数 / 隐藏状态迁移到 to（移动语义：源端清除）。
+/// 三个布尔位分别控制三类数据是否迁移。
+pub fn migrate_script(
+    project: &str,
+    from: &str,
+    to: &str,
+    notes: bool,
+    args: bool,
+    hidden: bool,
+) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let from_key = Value::String(from.to_string());
+        let to_key = Value::String(to.to_string());
+
+        if notes {
+            let key = Value::String("script_notes".into());
+            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned() {
+                if let Some(value) = mapping.remove(&from_key) {
+                    mapping.insert(to_key.clone(), value);
+                    if mapping.is_empty() {
+                        entry.remove(&key);
+                    } else {
+                        entry.insert(key, Value::Mapping(mapping));
+                    }
+                }
+            }
+        }
+
+        if hidden {
+            let key = Value::String("hidden_scripts".into());
+            let items: Vec<Value> = entry
+                .get(&key)
+                .and_then(Value::as_sequence)
+                .cloned()
+                .unwrap_or_default();
+            if items.iter().any(|v| v.as_str() == Some(from)) {
+                let mut updated: Vec<Value> = items
+                    .into_iter()
+                    .filter(|v| v.as_str() != Some(from))
+                    .collect();
+                if !updated.iter().any(|v| v.as_str() == Some(to)) {
+                    updated.push(to_key.clone());
+                }
+                if updated.is_empty() {
+                    entry.remove(&key);
+                } else {
+                    entry.insert(key, Value::Sequence(updated));
+                }
+            }
+        }
+
+        if args {
+            let key = Value::String("script_args".into());
+            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned() {
+                if let Some(value) = mapping.remove(&from_key) {
+                    mapping.insert(to_key.clone(), value);
+                    if mapping.is_empty() {
+                        entry.remove(&key);
+                    } else {
+                        entry.insert(key, Value::Mapping(mapping));
+                    }
+                }
+            }
+        }
+    })
+}
+
 /// 设置项目默认打开方式（空字符串表示清除）。
 pub fn set_default_open(project: &str, name: &str) -> Result<(), String> {
     mutate_project(project, |entry| {

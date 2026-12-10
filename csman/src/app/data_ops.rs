@@ -1,5 +1,7 @@
 //! CsmanApp 的数据操作：脚本 / 项目 / 连接 / 命名条目的增删改，与确认弹窗的执行。
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 impl CsmanApp {
@@ -46,6 +48,80 @@ impl CsmanApp {
                 self.status = format!("已更新脚本备注：{script_name}");
             }
             Err(err) => self.status = err,
+        }
+    }
+
+    pub fn set_script_args(
+        &mut self,
+        project_index: usize,
+        script_index: usize,
+        args: BTreeMap<String, String>,
+    ) {
+        let Some(project) = self.projects.get(project_index) else {
+            return;
+        };
+        let Some(script) = project.scripts.get(script_index) else {
+            return;
+        };
+        let project_name = project.name.clone();
+        let script_name = script.name.clone();
+        match model::set_script_args(&project_name, &script_name, &args) {
+            Ok(()) => {
+                if let Some(project) = self.projects.get_mut(project_index) {
+                    let params = project
+                        .scripts
+                        .get(script_index)
+                        .map(|s| s.params.clone())
+                        .unwrap_or_default();
+                    let entry = project
+                        .script_args
+                        .entry(script_name.clone())
+                        .or_default();
+                    for param in &params {
+                        let value = args.get(&param.name).cloned().unwrap_or_default();
+                        if value.is_empty() {
+                            entry.remove(&param.name);
+                        } else {
+                            entry.insert(param.name.clone(), value);
+                        }
+                    }
+                    if entry.is_empty() {
+                        project.script_args.remove(&script_name);
+                    }
+                }
+                self.status = format!("已保存脚本参数：{script_name}");
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 迁移脚本数据（备注 / 参数 / 隐藏状态）：from 可为历史残留脚本名，移动到 to 后清除源端。
+    pub fn migrate_script(
+        &mut self,
+        project_index: usize,
+        script_index: usize,
+        from: &str,
+        notes: bool,
+        args: bool,
+        hidden: bool,
+    ) -> Result<(), String> {
+        let Some(project) = self.projects.get(project_index) else {
+            return Err("请先选择一个项目".into());
+        };
+        let Some(to) = project.scripts.get(script_index).map(|s| s.name.clone()) else {
+            return Err("脚本不存在".into());
+        };
+        let project_name = project.name.clone();
+        match model::migrate_script(&project_name, from, &to, notes, args, hidden) {
+            Ok(()) => {
+                self.reload_data();
+                self.status = format!("已迁移脚本数据：{from} → {to}");
+                Ok(())
+            }
+            Err(err) => {
+                self.status = err.clone();
+                Err(err)
+            }
         }
     }
 

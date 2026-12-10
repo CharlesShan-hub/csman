@@ -384,6 +384,104 @@ pub fn run_script(config: &ConfigFile, project: &Project, script_name: &str, cmd
     spawn_terminal(config, Path::new(&project.path), &command)
 }
 
+/// 参数输入框的标签，说明类型：必填 / 默认值 / 可多值。
+pub fn param_label(param: &RecipeParam) -> String {
+    if param.variadic {
+        format!("{}（可变参数，多个值用空格分隔）", param.name)
+    } else if let Some(default) = &param.default {
+        if default.is_empty() {
+            format!("{}（可选）", param.name)
+        } else {
+            format!("{}（默认 {}）", param.name, default)
+        }
+    } else {
+        format!("{}（必填）", param.name)
+    }
+}
+
+/// 脚本悬浮提示里的参数签名：`deploy <target> [env=dev] [*flags]`。
+pub fn param_signature(params: &[RecipeParam]) -> String {
+    let parts: Vec<String> = params
+        .iter()
+        .map(|param| {
+            if param.variadic {
+                format!("[*{}]", param.name)
+            } else if let Some(default) = &param.default {
+                if default.is_empty() {
+                    format!("[{}]", param.name)
+                } else {
+                    format!("[{}={}]", param.name, default)
+                }
+            } else {
+                format!("<{}>", param.name)
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", parts.join(" "))
+    }
+}
+
+/// 把脚本 cmd 与参数值拼成最终命令：`just deploy prod --xx`。
+/// 已保存的值优先；没保存的参数交给 justfile 自己的默认值（不拼 token）。
+pub fn build_script_cmd(
+    script: &Script,
+    saved: Option<&BTreeMap<String, String>>,
+) -> Result<String, String> {
+    let mut parts: Vec<String> = Vec::new();
+    for param in &script.params {
+        let value = saved
+            .and_then(|map| map.get(&param.name))
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        if param.variadic {
+            for token in value.split_whitespace() {
+                parts.push(quote_arg(token));
+            }
+        } else if value.is_empty() {
+            if param.default.is_none() {
+                return Err(format!("参数 {} 必填，请先填写（右键脚本可设置默认参数）", param.name));
+            }
+        } else {
+            parts.push(quote_arg(&value));
+        }
+    }
+    let base = script.cmd.trim().to_string();
+    if parts.is_empty() {
+        Ok(base)
+    } else {
+        Ok(format!("{base} {}", parts.join(" ")))
+    }
+}
+
+/// 参数值含空白或 shell 特殊字符时加引号包裹（防注入，也防拆参）。
+fn quote_arg(value: &str) -> String {
+    let plain = value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '@' | '%' | '+' | '='));
+    if plain {
+        return value.to_string();
+    }
+    #[cfg(windows)]
+    {
+        let mut out = String::from("\"");
+        for ch in value.chars() {
+            if ch == '"' || ch == '\\' {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
 // ---------- macOS Terminal.app 的双层转义 ----------
 
 /// 包进 shell 双引号内安全：转义 `\` `"` `` ` `` `$`。
@@ -441,6 +539,63 @@ mod tests {
         assert!(script.starts_with("tell application \"Terminal\" to do script \""));
         let inner = applescript_unquote(script).expect("应能还原 do script 的命令串");
         assert_eq!(inner, "cd \"/tmp/my dir\" && echo \"hi\"; exec zsh");
+    }
+
+    #[test]
+    fn build_script_cmd_quotes_and_defaults() {
+        let params = |defs: &[(&str, Option<&str>, bool)]| -> Vec<RecipeParam> {
+            defs.iter()
+                .map(|(name, default, variadic)| RecipeParam {
+                    name: (*name).into(),
+                    default: default.map(|d| d.into()),
+                    variadic: *variadic,
+                })
+                .collect()
+        };
+        let mut script = Script {
+            name: "deploy".into(),
+            cmd: "just deploy".into(),
+            description: String::new(),
+            hidden: false,
+            params: params(&[("target", None, false), ("env", Some("dev"), false)]),
+        };
+
+        // 无保存值：必填参数直接报错，不悄悄跑空参数
+        let err = build_script_cmd(&script, None).unwrap_err();
+        assert!(err.contains("target"));
+
+        // 保存值含空格时加引号；未保存的 env 落到 justfile 默认值，不拼 token
+        let mut saved = std::collections::BTreeMap::new();
+        saved.insert("target".into(), "my target".into());
+        assert_eq!(
+            build_script_cmd(&script, Some(&saved)).unwrap(),
+            if cfg!(windows) { "just deploy \"my target\"" } else { "just deploy 'my target'" }
+        );
+
+        // 可变参数按空格拆开逐个拼接
+        script.params = params(&[("flags", None, true)]);
+        let mut saved = std::collections::BTreeMap::new();
+        saved.insert("flags".into(), "--verbose --dry-run".into());
+        assert_eq!(
+            build_script_cmd(&script, Some(&saved)).unwrap(),
+            "just deploy --verbose --dry-run"
+        );
+    }
+
+    #[test]
+    fn param_signature_and_label() {
+        let params = vec![
+            RecipeParam { name: "target".into(), default: None, variadic: false },
+            RecipeParam { name: "env".into(), default: Some("dev".into()), variadic: false },
+            RecipeParam { name: "flags".into(), default: None, variadic: true },
+        ];
+        assert_eq!(
+            param_signature(&params),
+            " <target> [env=dev] [*flags]"
+        );
+        assert_eq!(param_label(&params[0]), "target（必填）");
+        assert_eq!(param_label(&params[1]), "env（默认 dev）");
+        assert_eq!(param_label(&params[2]), "flags（可变参数，多个值用空格分隔）");
     }
 
     /// 还原 applescript_quote 的转义（仅测试用）。

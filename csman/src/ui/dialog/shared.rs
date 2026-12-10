@@ -51,7 +51,7 @@ pub(super) fn cancel_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
         }))
 }
 
-pub(super) fn input_field(app: &CsmanApp, key: &'static str, label: &str) -> Div {
+pub(super) fn input_field(app: &CsmanApp, key: &str, label: &str) -> Div {
     let input = app
         .form
         .as_ref()

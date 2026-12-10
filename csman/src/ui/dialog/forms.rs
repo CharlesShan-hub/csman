@@ -4,7 +4,7 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
     if app.form.as_ref().map(|form| form.overlay) == Some(overlay) {
         return;
     }
-    let fields = form_specs(app, overlay)
+    let mut fields: Vec<(String, Entity<TextInput>)> = form_specs(app, overlay)
         .into_iter()
         .map(|(key, placeholder, value)| {
             let multiline = overlay == Overlay::ImportYaml && key == "yaml";
@@ -15,9 +15,26 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
                     TextInput::new(placeholder, value, cx)
                 }
             });
-            (key, entity)
+            (key.to_string(), entity)
         })
         .collect();
+    // 脚本参数弹窗：字段名来自 recipe 参数定义，数量运行时才知道，单独追加。
+    if let Overlay::ScriptArgs { script: script_index, .. } = overlay {
+        let project = app.projects.get(app.selected.unwrap_or(usize::MAX));
+        let script = project.and_then(|p| p.scripts.get(script_index));
+        if let Some(script) = script {
+            let saved = project
+                .and_then(|p| p.script_args.get(&script.name))
+                .cloned()
+                .unwrap_or_default();
+            for param in &script.params {
+                let placeholder = crate::actions::param_label(param);
+                let value = saved.get(&param.name).cloned().unwrap_or_default();
+                let entity = cx.new(|cx| TextInput::new(&placeholder, value, cx));
+                fields.push((param.name.clone(), entity));
+            }
+        }
+    }
     let flags = flag_specs(overlay);
     app.form = Some(FormState {
         overlay,
@@ -31,6 +48,14 @@ fn flag_specs(overlay: Overlay) -> Vec<(&'static str, bool)> {
         Overlay::Connection(Some(_)) | Overlay::Secret(Some(_)) | Overlay::Database(Some(_)) => {
             vec![("clear_password", false)]
         }
+        // 运行前填参数时才出现「记住为默认参数」勾选
+        Overlay::ScriptArgs { remember: false, .. } => vec![("remember_args", false)],
+        // 迁移弹窗：备注 / 参数 / 隐藏状态三项默认全选
+        Overlay::ScriptMigrate { .. } => vec![
+            ("migrate_notes", true),
+            ("migrate_args", true),
+            ("migrate_hidden", true),
+        ],
         _ => Vec::new(),
     }
 }

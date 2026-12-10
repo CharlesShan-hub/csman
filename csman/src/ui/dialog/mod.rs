@@ -1,7 +1,7 @@
 //! 弹窗层：项目 / 连接 / 编辑器 / 资源表单、连接选择、体检与确认框。
 
 use gpui::{
-    App, Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px,
+    App, Context, Div, Entity, FontWeight, ParentElement, Styled, div, prelude::*, px,
 };
 
 use crate::app::{ConfirmKind, CsmanApp, FormState, Overlay};
@@ -9,7 +9,7 @@ use crate::model::{self, Project};
 use crate::ui::input::TextInput;
 use crate::theme::{
     ACCENT, ADD_SOFT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_HOVER, DANGER_SOFT, MUTED,
-    ON_ACCENT, TEXT, alpha, color,
+    ON_ACCENT, SELECTED, TEXT, alpha, color,
 };
 use crate::ui::widgets;
 
@@ -51,6 +51,8 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         Overlay::Database(index) => database_form(app, index, cx),
         Overlay::Open(index) => open_form(app, index, cx),
         Overlay::ScriptNote(index) => script_note(app, index, cx),
+        Overlay::ScriptArgs { script, remember } => script_args_form(app, script, remember, cx),
+        Overlay::ScriptMigrate { script } => script_migrate_form(app, script, cx),
         Overlay::BackupExport => backup_export(app, cx),
         Overlay::BackupRestore => backup_restore(app, cx),
         Overlay::ImportYaml => import_yaml_form(app, cx),

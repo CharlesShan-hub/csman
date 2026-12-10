@@ -60,18 +60,21 @@ impl CsmanApp {
         self.persist_config();
     }
 
-    /// 上移 / 下移某个分组（direction = "up" / "down"），并写回 config.yaml。
-    pub fn move_group(&mut self, group: &str, direction: &str) {
+    /// 把 `dragged` 分组拖到 `target` 之前（分组页拖拽排序），并写回 config.yaml。
+    pub fn reorder_group(&mut self, dragged: &str, target: &str) {
         let mut order = self.group_order();
-        let Some(index) = order.iter().position(|g| g == group) else {
+        let Some(from) = order.iter().position(|g| g == dragged) else {
             return;
         };
-        let target = match direction {
-            "up" if index > 0 => index - 1,
-            "down" if index + 1 < order.len() => index + 1,
-            _ => return,
+        let Some(to) = order.iter().position(|g| g == target) else {
+            return;
         };
-        order.swap(index, target);
+        if from == to {
+            return;
+        }
+        let name = order.remove(from);
+        let insert_at = if from < to { to - 1 } else { to };
+        order.insert(insert_at, name);
         self.config.groups = order;
         self.persist_config();
     }

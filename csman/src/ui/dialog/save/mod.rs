@@ -24,6 +24,11 @@ pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<C
         Overlay::Database(index) => row::save_database(app, index, cx),
         Overlay::Open(index) => row::save_open(app, index, cx),
         Overlay::ScriptNote(index) => save_script_note(app, index, cx),
+        Overlay::ScriptArgs {
+            script: script_index,
+            remember,
+        } => save_script_args(app, script_index, remember, cx),
+        Overlay::ScriptMigrate { script } => save_script_migrate(app, script, cx),
         Overlay::ImportYaml => save_import_yaml(app, cx),
         Overlay::BackupExport => save_backup_export(app, cx),
         Overlay::BackupRestore => save_backup_restore(app, cx),
@@ -57,6 +62,67 @@ fn save_script_note(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>
     let note = form_value(app, "note", cx);
     app.set_script_note(project_index, index, &note);
     Ok("已更新脚本备注".into())
+}
+
+/// 脚本参数弹窗：保存模式写回 script_args；运行模式拼命令执行（可顺带记住）。
+fn save_script_args(
+    app: &mut CsmanApp,
+    script_index: usize,
+    remember: bool,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
+    let project_index = app.selected.ok_or("请先选择一个项目")?;
+    let project = app
+        .projects
+        .get(project_index)
+        .ok_or("请先选择一个项目")?
+        .clone();
+    let script = project
+        .scripts
+        .get(script_index)
+        .ok_or("脚本不存在")?
+        .clone();
+
+    let mut args = std::collections::BTreeMap::new();
+    for param in &script.params {
+        let value = form_value(app, &param.name, cx).trim().to_string();
+        if !value.is_empty() {
+            args.insert(param.name.clone(), value);
+        }
+    }
+
+    if remember {
+        app.set_script_args(project_index, script_index, args);
+        return Ok(format!("已保存脚本参数：{}", script.name));
+    }
+
+    let cmd = crate::actions::build_script_cmd(&script, Some(&args))?;
+    if form_flag(app, "remember_args") {
+        app.set_script_args(project_index, script_index, args);
+    }
+    crate::actions::run_script(&app.config, &project, &script.name, &cmd)?;
+    Ok(format!("已在新窗口运行脚本：{}", script.name))
+}
+
+/// 脚本数据迁移：把来源脚本（其它脚本或历史残留）的备注 / 参数 / 隐藏状态搬过来。
+fn save_script_migrate(
+    app: &mut CsmanApp,
+    script_index: usize,
+    _cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
+    let project_index = app.selected.ok_or("请先选择一个项目")?;
+    let from = app
+        .migrate_source
+        .clone()
+        .ok_or("请先在列表里选择来源脚本")?;
+    let notes = form_flag(app, "migrate_notes");
+    let args = form_flag(app, "migrate_args");
+    let hidden = form_flag(app, "migrate_hidden");
+    if !notes && !args && !hidden {
+        return Err("至少勾选一项要迁移的数据".into());
+    }
+    app.migrate_script(project_index, script_index, &from, notes, args, hidden)?;
+    Ok(app.status.clone())
 }
 
 fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {

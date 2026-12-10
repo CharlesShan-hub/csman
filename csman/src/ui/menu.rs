@@ -27,14 +27,14 @@ pub fn render(
     };
     let kind = menu.kind;
     let target = menu.target;
-    let items = items(app, kind);
+    let menu_items = items(app, kind, target);
 
     // 靠近窗口边缘时把菜单往里推，避免右侧或底部被裁掉。
     let viewport = window.viewport_size();
     let viewport_w: f32 = viewport.width.into();
     let viewport_h: f32 = viewport.height.into();
     let panel_w = 192.;
-    let panel_h = items.len() as f32 * 30. + 8.;
+    let panel_h = menu_items.len() as f32 * 30. + 8.;
     let x = f32::from(menu.x).min(viewport_w - panel_w - 8.).max(8.);
     let y = f32::from(menu.y).min(viewport_h - panel_h - 8.).max(8.);
 
@@ -53,8 +53,12 @@ pub fn render(
         .bg(color(CARD))
         .on_click(cx.listener(|_, _, _, _| {}));
 
-    for (item_index, item) in items.into_iter().enumerate() {
+    // 「添加…」子面板展开状态：悬停行或点击行都会置位；移到其它行时收起。
+    let show_add = menu.show_add && matches!(kind, MenuKind::Project);
+
+    for (item_index, item) in menu_items.into_iter().enumerate() {
         let danger = item.danger;
+        let is_add = item.id == "add_menu";
         let mut row = div()
             .id(("menu-item", item_index))
             .h(px(30.))
@@ -76,8 +80,30 @@ pub fn render(
                     .text_color(widgets::text_color(if danger { DANGER } else { TEXT }))
                     .child(item.label),
             );
-        if item.id == "add_menu" {
-            row = row.child(widgets::icon("chevron-right", 11., 0.4));
+        if is_add {
+            row = row.child(widgets::icon("chevron-right", 11., 0.4)).on_hover(
+                cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        if let Some(menu) = this.menu.as_mut() {
+                            if !menu.show_add {
+                                menu.show_add = true;
+                                cx.notify();
+                            }
+                        }
+                    }
+                }),
+            );
+        } else {
+            row = row.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    if let Some(menu) = this.menu.as_mut() {
+                        if menu.show_add {
+                            menu.show_add = false;
+                            cx.notify();
+                        }
+                    }
+                }
+            }));
         }
         row = row.on_click(cx.listener(move |this, _, _, cx| {
             handle(this, kind, target, item.id, cx);
@@ -85,7 +111,7 @@ pub fn render(
         panel = panel.child(row);
     }
 
-    div()
+    let mut layer = div()
         .id("menu-layer")
         .absolute()
         .inset_0()
@@ -100,11 +126,67 @@ pub fn render(
                     cx.notify();
                 })),
         )
-        .child(panel)
-        .into_any_element()
+        .child(panel);
+
+    // 「添加…」子面板：主菜单右侧浮出，右侧放不下时反向朝左。
+    if show_add {
+        let sub_items = items(app, MenuKind::AddMenu, target);
+        let sub_w = panel_w;
+        let sub_h = sub_items.len() as f32 * 30. + 8.;
+        let mut sub_x = x + panel_w + 4.;
+        if sub_x + sub_w > viewport_w - 8. {
+            sub_x = (x - sub_w - 4.).max(8.);
+        }
+        let sub_y = f32::from(menu.y).min(viewport_h - sub_h - 8.).max(8.);
+        let mut sub = div()
+            .id("menu-sub-panel")
+            .absolute()
+            .left(px(sub_x))
+            .top(px(sub_y))
+            .w(px(sub_w))
+            .p(px(4.))
+            .flex()
+            .flex_col()
+            .rounded(px(9.))
+            .border_1()
+            .border_color(color(BORDER))
+            .bg(color(CARD))
+            .on_click(cx.listener(|_, _, _, _| {}));
+        for (item_index, item) in sub_items.into_iter().enumerate() {
+            let danger = item.danger;
+            let row = div()
+                .id(("menu-sub-item", item_index))
+                .h(px(30.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(move |style| {
+                    style.bg(color(if danger { DANGER_SOFT } else { CARD_HOVER }))
+                })
+                .child(widgets::icon(item.icon, 13., 0.6))
+                .child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(widgets::text_color(if danger { DANGER } else { TEXT }))
+                        .child(item.label),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    handle(this, MenuKind::AddMenu, target, item.id, cx);
+                }));
+            sub = sub.child(row);
+        }
+        layer = layer.child(sub);
+    }
+
+    layer.into_any_element()
 }
 
-fn items(app: &CsmanApp, kind: MenuKind) -> Vec<Item> {
+fn items(app: &CsmanApp, kind: MenuKind, target: usize) -> Vec<Item> {
     match kind {
         MenuKind::Project => vec![
             item("open_editor", "用编辑器打开", "square-code", false),
@@ -131,10 +213,29 @@ fn items(app: &CsmanApp, kind: MenuKind) -> Vec<Item> {
                 danger: action.danger,
             })
             .collect(),
-        MenuKind::Script => vec![
-            item("script_note", "编辑备注…", "file-text", false),
-            item("toggle_hidden", "显示 / 隐藏脚本", "eye-off", false),
-        ],
+        MenuKind::Script => {
+            let mut items = vec![item("script_note", "编辑备注…", "file-text", false)];
+            let has_params = app
+                .selected
+                .and_then(|i| app.projects.get(i))
+                .and_then(|project| project.scripts.get(target))
+                .map(|script| !script.params.is_empty())
+                .unwrap_or(false);
+            if has_params {
+                items.push(item("script_args", "修改参数…", "settings", false));
+            }
+            // 只在有废弃命令（justfile 里已不存在的旧 recipe）时提供迁移入口。
+            let has_leftover = app
+                .selected
+                .and_then(|i| app.projects.get(i))
+                .map(|project| !project.historical_scripts.is_empty())
+                .unwrap_or(false);
+            if has_leftover {
+                items.push(item("script_migrate", "迁移数据…", "refresh-cw", false));
+            }
+            items.push(item("toggle_hidden", "显示 / 隐藏脚本", "eye-off", false));
+            items
+        }
     }
 }
 
@@ -155,9 +256,7 @@ fn handle(app: &mut CsmanApp, kind: MenuKind, target: usize, action: &str, cx: &
     match action {
         "add_menu" => {
             if let Some(menu) = app.menu.as_mut() {
-                menu.kind = MenuKind::AddMenu;
-                menu.x = menu.x + px(24.);
-                menu.y = menu.y + px(96.);
+                menu.show_add = true;
             }
         }
         "open_editor" => {
@@ -183,13 +282,25 @@ fn handle(app: &mut CsmanApp, kind: MenuKind, target: usize, action: &str, cx: &
         }
         "edit_project" => app.open_overlay(Overlay::Project(Some(target))),
         "remove_project" => app.open_overlay(Overlay::Confirm(ConfirmKind::RemoveProject)),
-        "add_connection" => app.open_overlay(Overlay::ProjectConnection),
+        "add_connection" => app.open_overlay(Overlay::ConnectionPicker),
         "add_database" => app.open_overlay(Overlay::Database(None)),
         "add_site" => app.open_overlay(Overlay::Site(None)),
         "add_secret" => app.open_overlay(Overlay::Secret(None)),
         "add_open" => app.open_overlay(Overlay::Open(None)),
         "add_tunnel" => app.open_overlay(Overlay::Tunnel(None)),
         "script_note" => app.open_overlay(Overlay::ScriptNote(target)),
+        "script_args" => {
+            if app.selected.is_some() {
+                app.open_overlay(Overlay::ScriptArgs {
+                    script: target,
+                    remember: true,
+                });
+            }
+        }
+        "script_migrate" => {
+            app.migrate_source = None;
+            app.open_overlay(Overlay::ScriptMigrate { script: target });
+        }
         "toggle_hidden" => {
             app.toggle_script(target);
             app.close_menu();

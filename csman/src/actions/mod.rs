@@ -25,7 +25,12 @@ use gpui::{ClipboardItem, Context};
 use serde_yaml::{Mapping, Value};
 
 use crate::app::{CsmanApp, Overlay};
-use crate::model::{self, ConfigFile, Connection, Database, Editor, OpenTarget, Project, Site, Tunnel};
+use crate::model::{
+    self, ConfigFile, Connection, Database, Editor, OpenTarget, Project, RecipeParam, Script, Site,
+    Tunnel,
+};
+
+use std::collections::BTreeMap;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;

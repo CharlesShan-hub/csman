@@ -1,8 +1,8 @@
 //! 通用小部件：文字、胶囊、头像、图标按钮、复选框、搜索框、卡片与品牌横幅。
 
 use gpui::{
-    Div, FontWeight, Hsla, ParentElement, Styled, div, img, linear_color_stop, linear_gradient,
-    prelude::*, px, svg,
+    Context, Div, FontWeight, Hsla, ParentElement, SharedString, Styled, Window, div, img,
+    linear_color_stop, linear_gradient, prelude::*, px, svg,
 };
 
 use crate::theme::{
@@ -21,6 +21,45 @@ pub fn hash_id(prefix: &str, value: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     (prefix, value).hash(&mut hasher);
     hasher.finish()
+}
+
+/// 行尾的六点拖拽把手（拖拽排序通用：行内操作页、分组页）。
+pub fn drag_handle() -> Div {
+    let dot = || div().w(px(3.)).h(px(3.)).rounded(px(99.)).bg(alpha(MUTED, 0.7));
+    div()
+        .w(px(16.))
+        .h(px(22.))
+        .flex_shrink_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(2.))
+        .child(div().flex().gap(px(2.)).child(dot()).child(dot()))
+        .child(div().flex().gap(px(2.)).child(dot()).child(dot()))
+        .child(div().flex().gap(px(2.)).child(dot()).child(dot()))
+}
+
+/// 跟随鼠标的拖拽预览卡片；拖拽行用 `.on_drag(.., |drag, _, _, cx| cx.new(|_| DragGhost { .. }))` 挂上。
+pub struct DragGhost {
+    pub label: SharedString,
+}
+
+impl Render for DragGhost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(30.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(alpha(ACCENT, 0.5))
+            .bg(color(CARD))
+            .text_size(px(12.))
+            .text_color(text_color(TEXT))
+            .child(self.label.clone())
+    }
 }
 
 pub fn muted(text: impl Into<String>) -> Div {

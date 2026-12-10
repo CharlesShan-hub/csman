@@ -100,9 +100,20 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
     }
 
     let project = &app.projects[index];
-    let mut sections = scroll
-        .child(header(app, index, cx))
-        .child(scripts_section(app, index, cx));
+    let is_empty_project = project.scripts.is_empty()
+        && project.connections.is_empty()
+        && project.databases.is_empty()
+        && project.tunnels.is_empty()
+        && project.sites.is_empty()
+        && project.secrets.is_empty()
+        && project.opens.is_empty();
+    let mut sections = scroll.child(header(app, index, cx));
+    if is_empty_project {
+        return sections.child(empty_project_guide(app, index, cx));
+    }
+    if !project.scripts.is_empty() {
+        sections = sections.child(scripts_section(app, index, cx));
+    }
     if !project.connections.is_empty() {
         sections = sections.child(connections_section(app, index, cx));
     }
@@ -122,6 +133,119 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         sections = sections.child(opens_section(app, index, cx));
     }
     sections
+}
+
+/// 项目所有区块都空时的引导卡片：小猫 + 支持的功能清单 + 添加入口。
+fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
+    let features: [(&str, &str, &str); 6] = [
+        ("terminal", "连接", "保存 SSH 地址与账号，一点就在新窗口发起连接"),
+        ("globe", "链接", "项目常用的网址，比如文档、仓库、控制台"),
+        ("database", "数据库", "数据库连接信息备忘，密码可加密保存"),
+        ("key", "密钥", "项目专属的密码、Token，按项目存放"),
+        ("folder-open", "打开方式", "常用目录一键在编辑器打开"),
+        ("route", "隧道", "frpc 配置文件一键启动"),
+    ];
+
+    let mut cells = div().mt(px(2.)).flex().flex_col().gap(px(6.)).w_full();
+    for chunk in features.chunks(2) {
+        let mut row = div().flex().w_full().gap(px(6.));
+        // 每行固定两个等宽格子，保证左右对齐。
+        for slot in 0..2 {
+            let mut cell = div().flex_1().min_w(px(0.));
+            if let Some((icon_name, title, desc)) = chunk.get(slot) {
+                cell = cell.child(
+                    div()
+                        .w_full()
+                        .px(px(10.))
+                        .py(px(9.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(color(BORDER))
+                        .bg(color(BG))
+                        .child(widgets::icon(icon_name, 14., 0.7))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(widgets::text_color(TEXT))
+                                        .child(title.to_string()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(widgets::text_color(MUTED))
+                                        .child(desc.to_string()),
+                                ),
+                        ),
+                );
+            }
+            row = row.child(cell);
+        }
+        cells = cells.child(row);
+    }
+
+    div()
+        .mb(px(10.))
+        .px(px(18.))
+        .py(px(18.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(CARD))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(12.))
+        .child(widgets::logo(&app.config.logo(), 56.))
+        .child(
+            div()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(widgets::text_color(TEXT))
+                .child("这个项目还空着"),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(widgets::text_color(MUTED))
+                .child("点右上角「＋」（或右键项目菜单）添加内容；这些功能都支持——"),
+        )
+        .child(cells)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(widgets::icon("terminal", 12., 0.6))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(widgets::text_color(MUTED))
+                        .child("项目根目录放一个 justfile，recipe 会自动变成脚本按钮"),
+                ),
+        )
+        .child(
+            div()
+                .id("guide-add")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.open_menu(MenuKind::AddMenu, index, event.position.x, event.position.y);
+                        cx.notify();
+                    }),
+                )
+                .child(widgets::primary_button("＋  添加内容")),
+        )
 }
 
 fn empty_state(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {

@@ -93,7 +93,7 @@ pub const WARN: ThemeColor = ThemeColor::new(17);
 
 pub const SIDEBAR_WIDTH: f32 = 300.0;
 
-pub const APP_VERSION: &str = "0.9.0";
+pub const APP_VERSION: &str = "0.10.0";
 pub const DEFAULT_LOGO: &str = "牛奶猫";
 pub const GITHUB_URL: &str = "https://github.com/CharlesShan-hub/csman";
 pub const ICON_URL: &str =

@@ -51,18 +51,14 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
 
     let mut body = div().px(px(16.)).pb(px(12.));
     if visible.is_empty() {
-        let hint = if hidden_count > 0 {
-            format!("{hidden_count} 个脚本已隐藏 · 点右上角眼睛按钮显示")
-        } else {
-            "在 justfile 里添加 recipe 后会自动出现".to_string()
-        };
+        // 区块只在项目有脚本时渲染，走到这里说明全部隐藏且当前未显示隐藏项。
         body = body.child(
             div()
                 .pt(px(2.))
                 .pb(px(4.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child(hint),
+                .child(format!("{hidden_count} 个脚本已隐藏 · 点右上角眼睛按钮显示")),
         );
     } else {
         let mut grid = div().flex().flex_col().w_full().gap(px(6.));
@@ -104,11 +100,13 @@ fn script_button(
     let status_hide = if hidden { "取消隐藏" } else { "隐藏" }.to_string();
     let hover_text = {
         let note = script.description.trim();
-        if note.is_empty() {
-            format!("{} · {}", script.name, script.cmd)
+        let info = if note.is_empty() {
+            script.cmd.clone()
         } else {
-            format!("{} · {}", script.name, note)
-        }
+            note.to_string()
+        };
+        // 带参数的 recipe 提示签名，如 deploy <target> [env=dev]
+        format!("{}{} · {}", script.name, crate::actions::param_signature(&script.params), info)
     };
     div()
         .id(("script", project_index * 1000 + script_index))
@@ -141,26 +139,46 @@ fn script_button(
                 .child(name),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            let result = this
+            let found = this
                 .projects
                 .get(project_index)
                 .and_then(|project| {
-                    project.scripts.get(script_index).map(|script| {
-                        (
-                            project.clone(),
-                            script.name.clone(),
-                            script.cmd.clone(),
-                        )
-                    })
+                    project
+                        .scripts
+                        .get(script_index)
+                        .map(|script| (project.clone(), script.clone()))
                 });
-            this.status = match result {
-                Some((project, name, cmd)) => {
-                    actions::run_script(&this.config, &project, &name, &cmd)
-                        .map(|_| format!("已在新窗口运行脚本：{name}"))
-                        .unwrap_or_else(|err| err)
-                }
-                None => "脚本不存在".into(),
+            let Some((project, script)) = found else {
+                this.status = "脚本不存在".into();
+                cx.notify();
+                return;
             };
+            // 四种情况：无参直接跑 / 已保存参数直接跑 / 全部参数有默认值直接跑 / 缺必填参数弹窗
+            let saved = project.script_args.get(&script.name);
+            let ready = script.params.iter().all(|param| {
+                param.variadic
+                    || param.default.is_some()
+                    || saved
+                        .and_then(|map| map.get(&param.name))
+                        .map(|value| !value.trim().is_empty())
+                        .unwrap_or(false)
+            });
+            if script.params.is_empty() || ready {
+                let result = match crate::actions::build_script_cmd(&script, saved) {
+                    Ok(cmd) => {
+                        crate::actions::run_script(&this.config, &project, &script.name, &cmd)
+                            .map(|_| format!("已在新窗口运行脚本：{}", script.name))
+                            .unwrap_or_else(|err| err)
+                    }
+                    Err(err) => err,
+                };
+                this.status = result;
+            } else {
+                this.open_overlay(Overlay::ScriptArgs {
+                    script: script_index,
+                    remember: false,
+                });
+            }
             cx.notify();
         }))
         .on_mouse_down(
