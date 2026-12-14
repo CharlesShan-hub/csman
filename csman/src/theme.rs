@@ -93,7 +93,7 @@ pub const WARN: ThemeColor = ThemeColor::new(17);
 
 pub const SIDEBAR_WIDTH: f32 = 300.0;
 
-pub const APP_VERSION: &str = "0.10.0";
+pub const APP_VERSION: &str = "0.11.0";
 pub const DEFAULT_LOGO: &str = "牛奶猫";
 pub const GITHUB_URL: &str = "https://github.com/CharlesShan-hub/csman";
 pub const ICON_URL: &str =
@@ -124,9 +124,11 @@ pub fn icon_asset(name: &str) -> String {
 
 // ---------- 头像 ----------
 
-/// 默认真彩色板（莫兰迪），与 Python 版 `gui/icons.py` 一致。
-pub const AVATAR_COLORS: [u32; 8] = [
+/// 默认头像色板：莫兰迪基调，覆盖蓝 / 紫 / 粉 / 绿 / 黄 / 棕等主要色相。
+pub const AVATAR_COLORS: [u32; 20] = [
     0x8d99_ae, 0x9c8a_a5, 0xb5a8_a8, 0xa9b4_a0, 0xc2b8_a3, 0xa7a2_a0, 0x7d8c_a3, 0x8f80_73,
+    0x8fa3_b8, 0x9aa8_c2, 0x8ca8_a0, 0x9db8_9a, 0xc9bf_a0, 0xd4c2_9a, 0xc9a8_8a, 0xb88a_8a,
+    0xa88a_9c, 0x8a7d_9e, 0x6f8a_85, 0x7a9c_8f,
 ];
 
 pub fn avatar_color(name: &str) -> u32 {

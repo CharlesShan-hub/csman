@@ -29,6 +29,7 @@ pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<C
             remember,
         } => save_script_args(app, script_index, remember, cx),
         Overlay::ScriptMigrate { script } => save_script_migrate(app, script, cx),
+        Overlay::JustVarEdit => save_just_var_edit(app, cx),
         Overlay::ImportYaml => save_import_yaml(app, cx),
         Overlay::BackupExport => save_backup_export(app, cx),
         Overlay::BackupRestore => save_backup_restore(app, cx),
@@ -123,6 +124,27 @@ fn save_script_migrate(
     }
     app.migrate_script(project_index, script_index, &from, notes, args, hidden)?;
     Ok(app.status.clone())
+}
+
+/// 项目变量编辑：写回覆盖值与可选值（scope，每行一个输入框），保存后回到参数面板。
+fn save_just_var_edit(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let project_index = app.selected.ok_or("请先选择一个项目")?;
+    let name = app.editing_var.clone().ok_or("未选择变量")?;
+    let value = form_value(app, "var_value", cx);
+    let mut scope: Vec<String> = Vec::new();
+    if let Some(form) = app.form.as_ref() {
+        for (key, input) in &form.fields {
+            if key.starts_with("scope_") {
+                let text = input.read(cx).content().trim().to_string();
+                if !text.is_empty() {
+                    scope.push(text);
+                }
+            }
+        }
+    }
+    app.set_just_var_scope(project_index, &name, scope);
+    app.set_just_var(project_index, &name, &value);
+    Ok(format!("已保存变量：{name}"))
 }
 
 fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {

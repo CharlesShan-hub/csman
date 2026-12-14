@@ -33,6 +33,10 @@ pub enum Overlay {
     ScriptArgs { script: usize, remember: bool },
     /// 脚本数据迁移弹窗：把残留 / 其它脚本的备注、参数、隐藏状态迁到该脚本。
     ScriptMigrate { script: usize },
+    /// 参数面板：项目变量（justfile）与脚本参数的集中管理。
+    ScriptVars,
+    /// 项目变量编辑弹窗：值 + 可选值（scope）；变量名在 app.editing_var。
+    JustVarEdit,
     BackupExport,
     BackupRestore,
     ImportYaml,
@@ -53,6 +57,8 @@ pub enum ConfirmKind {
     RemoveDatabase(usize),
     RemoveOpen(usize),
     ResetRowActions,
+    /// 运行开启了「运行前确认」的脚本。
+    RunScript { script: usize },
 }
 
 #[derive(Clone, Copy)]

@@ -25,10 +25,19 @@ pub(crate) struct ProjectEntry {
     pub(crate) default_script: Option<String>,
     #[serde(default)]
     pub(crate) hidden_scripts: Vec<String>,
+    /// 已取消运行确认的脚本名（豁免名单）：不在名单里的脚本运行前弹确认框。
+    #[serde(default)]
+    pub(crate) no_confirm_scripts: Vec<String>,
     #[serde(default)]
     pub(crate) script_notes: BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) script_args: BTreeMap<String, BTreeMap<String, String>>,
+    /// justfile 变量的可选值列表（scope），csman 侧管理，UI 用来做选择。
+    #[serde(default)]
+    pub(crate) just_var_scopes: BTreeMap<String, Vec<String>>,
+    /// 用户改过的 justfile 变量值，运行脚本时用 `just --set` 注入。
+    #[serde(default)]
+    pub(crate) just_values: BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) scripts: BTreeMap<String, Value>,
     #[serde(default)]
@@ -206,21 +215,7 @@ pub struct Recipe {
 /// 对齐 Python 版 `justfile.py`：跳过缩进命令体、注释、变量赋值和 `_` 私有 recipe；
 /// 冒号前的其余 token 是参数（`name` / `name="默认"` / `*可变`）。
 pub fn justfile_recipes(dir: &Path) -> Vec<Recipe> {
-    if !dir.is_dir() {
-        return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut justfile = None;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if (name == "justfile" || name == ".justfile") && entry.path().is_file() {
-            justfile = Some(entry.path());
-            break;
-        }
-    }
-    let Some(justfile) = justfile else {
+    let Some(justfile) = find_justfile(dir) else {
         return Vec::new();
     };
     let Ok(text) = fs::read_to_string(&justfile) else {
@@ -348,6 +343,64 @@ fn unquote(value: &str) -> String {
     value.to_string()
 }
 
+/// 扫描 justfile 顶部的声明式变量（`name := value`，含 `export name := value`）。
+/// 值为单行引号字符串时返回静态默认值 `Some(值)`；表达式 / 多行定义（如 `if os() ...`）
+/// 无法静态求值，返回 `None`（变量仍可覆盖，只是没有可显示的默认值）。
+pub fn justfile_vars(dir: &Path) -> BTreeMap<String, Option<String>> {
+    let mut vars = BTreeMap::new();
+    let Some(path) = find_justfile(dir) else {
+        return vars;
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return vars;
+    };
+    for raw in text.lines() {
+        if raw.is_empty() || raw.starts_with(' ') || raw.starts_with('\t') || raw.starts_with('#') {
+            continue;
+        }
+        let line = raw.trim().strip_prefix("export ").unwrap_or(raw.trim()).trim();
+        let Some(pos) = line.find(":=") else {
+            continue;
+        };
+        let left = line[..pos].trim();
+        if !(left
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+            && left
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        {
+            continue;
+        }
+        let value = line[pos + 2..].trim();
+        let first = value.chars().next().unwrap_or('"');
+        let quoted = value.len() >= 2
+            && (first == '"' || first == '\'')
+            && value.ends_with(first)
+            && !value[1..value.len() - 1].contains(first);
+        let default = if quoted { Some(unquote(value)) } else { None };
+        vars.entry(left.to_string()).or_insert(default);
+    }
+    vars
+}
+
+/// 找项目目录下的 justfile（Justfile / .justfile，大小写不敏感）；没有返回 None。
+fn find_justfile(dir: &Path) -> Option<PathBuf> {
+    if !dir.is_dir() {
+        return None;
+    }
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if (name == "justfile" || name == ".justfile") && entry.path().is_file() {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +437,39 @@ mod tests {
         // 变量赋值、无名字面量等不是参数
         assert!(parse_param("\"just text\"").is_none());
         assert!(parse_param("=").is_none());
+    }
+
+    #[test]
+    fn justfile_vars_reads_declared_variables() {
+        let dir = std::env::temp_dir().join("csman-justfile-vars-test");
+        std::fs::create_dir_all(&dir).ok();
+        let path = dir.join("justfile");
+        std::fs::write(
+            &path,
+            r#"# 注释里的 input := "skip" 不算
+output := "D:/site"
+export env := 'prod'
+port := 8765
+mode := if os() == "windows" { "win" } else { "unix" }
+local := ""
+
+hello:
+    echo {{output}}
+"#,
+        )
+        .ok();
+        let vars = justfile_vars(&dir);
+        assert_eq!(vars.get("output"), Some(&Some("D:/site".into())));
+        assert_eq!(vars.get("env"), Some(&Some("prod".into())));
+        // 数字字面量不是引号字符串 → 动态（不显示默认值）
+        assert_eq!(vars.get("port"), Some(&None));
+        // if 表达式 → 动态
+        assert_eq!(vars.get("mode"), Some(&None));
+        assert_eq!(vars.get("local"), Some(&Some(String::new())));
+        // recipe 行和注释不是变量
+        assert!(!vars.contains_key("hello"));
+        assert_eq!(vars.len(), 5);
+        std::fs::remove_file(&path).ok();
     }
 }
 

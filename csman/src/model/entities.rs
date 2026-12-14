@@ -8,6 +8,8 @@ pub struct Script {
     pub cmd: String,
     pub description: String,
     pub hidden: bool,
+    /// 运行前确认（默认开启）：no_confirm_scripts 豁免名单里的脚本直接运行，其余弹确认框。
+    pub confirm: bool,
     /// justfile recipe 的参数定义；YAML 手写脚本为空（参数直接写进 cmd）。
     pub params: Vec<RecipeParam>,
 }
@@ -171,6 +173,13 @@ pub struct Project {
     pub secrets: Vec<SecretEntry>,
     /// 脚本默认参数（项目 YAML 的 script_args）：脚本名 → 参数名 → 值。
     pub script_args: BTreeMap<String, BTreeMap<String, String>>,
+    /// justfile 顶部的声明式变量（`name := value`）：变量名 → 静态默认值；
+    /// None 表示表达式 / 多行定义（动态求值，没有可显示的默认值）。
+    pub just_vars: BTreeMap<String, Option<String>>,
+    /// justfile 变量的可选值列表（scope），csman 侧管理，UI 用来做选择。
+    pub just_var_scopes: BTreeMap<String, Vec<String>>,
+    /// 用户改过的 justfile 变量值，运行脚本时用 `just --set` 注入（空缺 = 用 justfile 默认）。
+    pub just_values: BTreeMap<String, String>,
     /// YAML 里残留、但当前 justfile 扫描不到的脚本名（recipe 改名 / 删除后留下的备注、参数、隐藏状态）。
     pub historical_scripts: Vec<String>,
     pub path_exists: bool,
@@ -192,6 +201,7 @@ impl Project {
         };
         let cred_service = crate::secrets::service(&name);
         let hidden: BTreeSet<String> = entry.hidden_scripts.iter().cloned().collect();
+        let no_confirm: BTreeSet<String> = entry.no_confirm_scripts.iter().cloned().collect();
         let notes = entry.script_notes.clone();
 
         // 先放 justfile 里的 recipe，再追加 YAML 里显式声明的脚本（对齐 Python 版顺序）。
@@ -202,6 +212,7 @@ impl Project {
                 name: recipe.name,
                 description: String::new(),
                 hidden: false,
+                confirm: true,
                 params: recipe.params,
             })
             .collect();
@@ -219,6 +230,7 @@ impl Project {
                 cmd,
                 description,
                 hidden: false,
+                confirm: true,
                 params: Vec::new(),
             });
         }
@@ -228,6 +240,9 @@ impl Project {
             }
             if hidden.contains(&script.name) {
                 script.hidden = true;
+            }
+            if no_confirm.contains(&script.name) {
+                script.confirm = false;
             }
         }
 
@@ -358,6 +373,8 @@ impl Project {
         historical_scripts.sort();
         historical_scripts.dedup();
 
+        let just_vars = justfile_vars(Path::new(&entry.path));
+
         Some(Project {
             name,
             path_exists: Path::new(&entry.path).is_dir(),
@@ -376,6 +393,9 @@ impl Project {
             databases,
             secrets,
             script_args: entry.script_args,
+            just_vars,
+            just_var_scopes: entry.just_var_scopes,
+            just_values: entry.just_values,
             historical_scripts,
         })
     }

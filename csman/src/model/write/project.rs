@@ -113,6 +113,28 @@ pub fn set_script_hidden(project: &str, script: &str, hidden: bool) -> Result<()
     })
 }
 
+/// 设置脚本「运行前确认」。默认所有脚本都需要确认；no_confirm_scripts 是豁免名单，
+/// 取消确认时把脚本记进名单，恢复确认时从名单移除。
+pub fn set_script_confirm(project: &str, script: &str, confirm: bool) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("no_confirm_scripts".into());
+        let mut items: Vec<Value> = entry
+            .get(&key)
+            .and_then(Value::as_sequence)
+            .cloned()
+            .unwrap_or_default();
+        items.retain(|item| item.as_str() != Some(script));
+        if !confirm {
+            items.push(Value::String(script.to_string()));
+        }
+        if items.is_empty() {
+            entry.remove(&key);
+        } else {
+            entry.insert(key, Value::Sequence(items));
+        }
+    })
+}
+
 /// 设置脚本备注；传空字符串表示清除，同步写回 projects.yaml。
 pub fn set_script_note(project: &str, script: &str, note: &str) -> Result<(), String> {
     mutate_project(project, |entry| {
@@ -248,6 +270,57 @@ pub fn set_default_open(project: &str, name: &str) -> Result<(), String> {
             entry.remove(&key);
         } else {
             entry.insert(key, Value::String(name.to_string()));
+        }
+    })
+}
+
+/// 设置 justfile 变量的覆盖值（运行脚本时 `just --set` 注入；空值表示恢复 justfile 默认）。
+pub fn set_just_var(project: &str, name: &str, value: &str) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("just_values".into());
+        let mut all = entry
+            .get(&key)
+            .and_then(Value::as_mapping)
+            .cloned()
+            .unwrap_or_default();
+        let name_key = Value::String(name.to_string());
+        let value = value.trim();
+        if value.is_empty() {
+            all.remove(&name_key);
+        } else {
+            all.insert(name_key, Value::String(value.to_string()));
+        }
+        if all.is_empty() {
+            entry.remove(&key);
+        } else {
+            entry.insert(key, Value::Mapping(all));
+        }
+    })
+}
+
+/// 设置 justfile 变量的可选值列表（scope；空列表表示清除，恢复自由输入）。
+pub fn set_just_var_scope(project: &str, name: &str, values: &[String]) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("just_var_scopes".into());
+        let mut all = entry
+            .get(&key)
+            .and_then(Value::as_mapping)
+            .cloned()
+            .unwrap_or_default();
+        let name_key = Value::String(name.to_string());
+        let items: Vec<Value> = values
+            .iter()
+            .map(|value| Value::String(value.clone()))
+            .collect();
+        if items.is_empty() {
+            all.remove(&name_key);
+        } else {
+            all.insert(name_key, Value::Sequence(items));
+        }
+        if all.is_empty() {
+            entry.remove(&key);
+        } else {
+            entry.insert(key, Value::Mapping(all));
         }
     })
 }

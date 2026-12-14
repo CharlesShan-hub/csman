@@ -214,11 +214,21 @@ fn items(app: &CsmanApp, kind: MenuKind, target: usize) -> Vec<Item> {
             })
             .collect(),
         MenuKind::Script => {
-            let mut items = vec![item("script_note", "编辑备注…", "file-text", false)];
-            let has_params = app
+            let script = app
                 .selected
                 .and_then(|i| app.projects.get(i))
-                .and_then(|project| project.scripts.get(target))
+                .and_then(|project| project.scripts.get(target));
+            // 文案随开关状态切换：未开启 → 需要确认执行；已开启 → 取消确认执行
+            let confirm_label = if script.map(|s| s.confirm).unwrap_or(false) {
+                "取消确认执行"
+            } else {
+                "需要确认执行"
+            };
+            let mut items = vec![
+                item("script_note", "编辑备注…", "file-text", false),
+                item("script_confirm", confirm_label, "shield-check", false),
+            ];
+            let has_params = script
                 .map(|script| !script.params.is_empty())
                 .unwrap_or(false);
             if has_params {
@@ -300,6 +310,16 @@ fn handle(app: &mut CsmanApp, kind: MenuKind, target: usize, action: &str, cx: &
         "script_migrate" => {
             app.migrate_source = None;
             app.open_overlay(Overlay::ScriptMigrate { script: target });
+        }
+        "script_confirm" => {
+            let confirmed = app
+                .selected
+                .and_then(|i| app.projects.get(i))
+                .and_then(|project| project.scripts.get(target))
+                .map(|script| script.confirm)
+                .unwrap_or(false);
+            app.set_script_confirm(target, !confirmed);
+            app.close_menu();
         }
         "toggle_hidden" => {
             app.toggle_script(target);

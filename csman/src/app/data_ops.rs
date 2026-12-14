@@ -125,6 +125,53 @@ impl CsmanApp {
         }
     }
 
+    /// 设置 justfile 变量值（运行脚本时 `just --set` 注入；空值 = 恢复 justfile 默认）。
+    pub fn set_just_var(&mut self, project_index: usize, name: &str, value: &str) {
+        let Some(project) = self.projects.get(project_index) else {
+            return;
+        };
+        let project_name = project.name.clone();
+        let value = value.trim().to_string();
+        match model::set_just_var(&project_name, name, &value) {
+            Ok(()) => {
+                if let Some(project) = self.projects.get_mut(project_index) {
+                    if value.is_empty() {
+                        project.just_values.remove(name);
+                    } else {
+                        project.just_values.insert(name.to_string(), value.clone());
+                    }
+                }
+                self.status = if value.is_empty() {
+                    format!("已恢复变量默认：{name}")
+                } else {
+                    format!("已设置变量：{name} = {value}")
+                };
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 设置 justfile 变量的可选值列表（scope；空列表 = 清除，恢复自由输入）。
+    pub fn set_just_var_scope(&mut self, project_index: usize, name: &str, values: Vec<String>) {
+        let Some(project) = self.projects.get(project_index) else {
+            return;
+        };
+        let project_name = project.name.clone();
+        match model::set_just_var_scope(&project_name, name, &values) {
+            Ok(()) => {
+                if let Some(project) = self.projects.get_mut(project_index) {
+                    if values.is_empty() {
+                        project.just_var_scopes.remove(name);
+                    } else {
+                        project.just_var_scopes.insert(name.to_string(), values);
+                    }
+                }
+                self.status = format!("已更新变量可选值：{name}");
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
     pub fn set_default_open(&mut self, project_index: usize, name: &str) {
         let Some(project) = self.projects.get_mut(project_index) else {
             return;
@@ -309,6 +356,77 @@ impl CsmanApp {
                 }
             }
             ConfirmKind::ResetRowActions => self.reset_row_actions(),
+            ConfirmKind::RunScript { script } => self.run_confirmed_script(script),
+        }
+    }
+
+    /// 确认运行脚本：参数齐备直接跑，缺必填参数时弹参数弹窗（运行模式）。
+    fn run_confirmed_script(&mut self, script_index: usize) {
+        let Some(project_index) = self.selected else {
+            return;
+        };
+        let found = self.projects.get(project_index).and_then(|project| {
+            project
+                .scripts
+                .get(script_index)
+                .map(|script| (project.clone(), script.clone()))
+        });
+        let Some((project, script)) = found else {
+            self.status = "脚本不存在".into();
+            return;
+        };
+        let saved = project.script_args.get(&script.name);
+        let ready = script.params.iter().all(|param| {
+            param.variadic
+                || param.default.is_some()
+                || saved
+                    .and_then(|map| map.get(&param.name))
+                    .map(|value| !value.trim().is_empty())
+                    .unwrap_or(false)
+        });
+        if script.params.is_empty() || ready {
+            let result = match crate::actions::build_script_cmd(&script, saved) {
+                Ok(cmd) => crate::actions::run_script(&self.config, &project, &script.name, &cmd)
+                    .map(|_| format!("已在新窗口运行脚本：{}", script.name))
+                    .unwrap_or_else(|err| err),
+                Err(err) => err,
+            };
+            self.status = result;
+        } else {
+            self.open_overlay(Overlay::ScriptArgs {
+                script: script_index,
+                remember: false,
+            });
+        }
+    }
+
+    /// 设置脚本「运行前确认」开关（脚本右键菜单切换）。
+    pub fn set_script_confirm(&mut self, script_index: usize, confirm: bool) {
+        let Some(project_index) = self.selected else {
+            return;
+        };
+        let Some(project) = self.projects.get(project_index) else {
+            return;
+        };
+        let project_name = project.name.clone();
+        let Some(script) = project.scripts.get(script_index) else {
+            return;
+        };
+        let script_name = script.name.clone();
+        match model::set_script_confirm(&project_name, &script_name, confirm) {
+            Ok(()) => {
+                if let Some(project) = self.projects.get_mut(project_index) {
+                    if let Some(script) = project.scripts.get_mut(script_index) {
+                        script.confirm = confirm;
+                    }
+                }
+                self.status = if confirm {
+                    format!("已开启运行确认：{script_name}")
+                } else {
+                    format!("已取消运行确认：{script_name}")
+                };
+            }
+            Err(err) => self.status = err,
         }
     }
 

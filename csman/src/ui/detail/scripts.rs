@@ -27,6 +27,24 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
             CARD_HOVER,
         )));
     }
+    // 参数面板：项目变量 + 脚本参数集中管理
+    head = head.child(
+        div()
+            .id("script-vars-panel")
+            .w(px(26.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .child(widgets::icon("braces", 14., 0.7))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_overlay(Overlay::ScriptVars);
+                cx.notify();
+            })),
+    );
     head = head.child(
         div()
             .id("toggle-hidden-scripts")
@@ -153,6 +171,14 @@ fn script_button(
                 cx.notify();
                 return;
             };
+            // 开启「运行前确认」的脚本先弹确认框，防误触危险命令
+            if script.confirm {
+                this.open_overlay(Overlay::Confirm(ConfirmKind::RunScript {
+                    script: script_index,
+                }));
+                cx.notify();
+                return;
+            }
             // 四种情况：无参直接跑 / 已保存参数直接跑 / 全部参数有默认值直接跑 / 缺必填参数弹窗
             let saved = project.script_args.get(&script.name);
             let ready = script.params.iter().all(|param| {

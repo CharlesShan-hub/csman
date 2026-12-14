@@ -7,10 +7,6 @@ pub(super) fn project_form(
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let project = index.and_then(|i| app.projects.get(i));
-    let name = project.map(|p| p.name.as_str()).unwrap_or("");
-    let icon = project.map(|p| p.icon.clone()).unwrap_or_default();
-    let color_hex = project.map(|p| p.color.as_str()).unwrap_or("");
     let color_input = app
         .form
         .as_ref()
@@ -52,6 +48,7 @@ pub(super) fn project_form(
                             if let Some(input) = target.as_ref() {
                                 input.update(cx, |input, cx| input.set_content(&hex, cx));
                             }
+                            cx.notify();
                         }))
                 })),
         )
@@ -60,16 +57,22 @@ pub(super) fn project_form(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(widgets::avatar(name, &icon, color_hex, 34.))
+                // 预览实时跟随输入框值（改名 / 换色 / 换图标立即看到效果）
+                .child(widgets::avatar(
+                    &form_value(app, "name", cx).trim().to_string(),
+                    form_value(app, "icon", cx).trim(),
+                    form_value(app, "color", cx).trim().trim_start_matches('#'),
+                    34.,
+                ))
                 .child(
                     div()
                         .flex_1()
                         .text_size(px(12.))
                         .text_color(widgets::text_color(MUTED))
-                        .child(if icon.is_empty() {
+                        .child(if form_value(app, "icon", cx).trim().is_empty() {
                             "自动（项目首字母）".to_string()
                         } else {
-                            icon.clone()
+                            form_value(app, "icon", cx).trim().to_string()
                         }),
                 )
         )
@@ -83,7 +86,8 @@ pub(super) fn project_form(
                 .children(std::iter::once("").chain(ICONS).map(|choice| {
                     let target = icon_input.clone();
                     let value = choice.to_string();
-                    let selected = icon == value;
+                    // 选中高亮实时跟随输入框值（点击立即看到选中项）
+                    let selected = form_value(app, "icon", cx).trim() == value;
                     div()
                         .id(("project-icon", widgets::hash_id("project-icon", choice)))
                         .w(px(28.))
@@ -110,6 +114,7 @@ pub(super) fn project_form(
                             if let Some(input) = target.as_ref() {
                                 input.update(cx, |input, cx| input.set_content(&value, cx));
                             }
+                            cx.notify();
                         }))
                 })),
         );
@@ -129,15 +134,55 @@ pub(super) fn project_form(
     )
 }
 
-const ICONS: [&str; 10] = [
+const ICONS: [&str; 44] = [
+    // 目录 / 代码
     "folder",
+    "folder-code",
+    "folder-git-2",
     "code",
+    "square-code",
+    "file-code",
+    "git-branch",
+    // 服务 / 数据
     "server",
     "database",
-    "globe",
+    "hard-drive",
+    "cloud",
+    "network",
+    "router",
+    "cable",
+    // 构建 / 工具
     "terminal",
     "box",
+    "package",
+    "layers",
+    "cpu",
+    "hammer",
+    "wrench",
+    "bug",
+    // 科研 / 安全
+    "flask-conical",
+    "test-tube",
+    "brain",
+    "key",
+    "shield-check",
+    // 界面 / 产品
+    "globe",
+    "monitor",
+    "smartphone",
     "rocket",
+    "zap",
+    // 文档 / 学习 / 生活
     "briefcase",
+    "book-open",
+    "graduation-cap",
+    "gamepad-2",
+    "music",
+    "camera",
+    "heart",
+    "star",
+    "leaf",
+    "coffee",
     "bot",
+    "palette",
 ];

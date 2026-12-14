@@ -21,7 +21,8 @@ pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl 
             match save_form(this, overlay, cx) {
                 Ok(message) => {
                     this.status = message;
-                    this.close_overlay();
+                    // 有上一层弹窗（如参数面板）时保存完回去继续，否则整体关闭
+                    this.dismiss_overlay();
                 }
                 Err(err) => this.status = err,
             }
@@ -46,7 +47,7 @@ pub(super) fn cancel_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
         .text_color(widgets::text_color(TEXT))
         .child("取消")
         .on_click(cx.listener(|this, _, _, cx| {
-            this.close_overlay();
+            this.dismiss_overlay();
             cx.notify();
         }))
 }

@@ -35,6 +35,21 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
             }
         }
     }
+    // 变量编辑弹窗：可选值每行一个输入框（＋ 新增 / − 删除），数量运行时才知道，单独追加。
+    if let Overlay::JustVarEdit = overlay {
+        let name = app.editing_var.clone().unwrap_or_default();
+        let scope = app
+            .projects
+            .get(app.selected.unwrap_or(usize::MAX))
+            .and_then(|p| p.just_var_scopes.get(&name))
+            .cloned()
+            .unwrap_or_default();
+        // 已声明过的选项各占一行；没有声明也给一行空位，方便直接添加
+        for (index, item) in scope.iter().chain(std::iter::once(&String::new())).enumerate() {
+            let entity = cx.new(|cx| TextInput::new("选项", item.clone(), cx));
+            fields.push((format!("scope_{index}"), entity));
+        }
+    }
     let flags = flag_specs(overlay);
     app.form = Some(FormState {
         overlay,
@@ -166,6 +181,14 @@ pub(super) fn form_specs(app: &CsmanApp, overlay: Overlay) -> Vec<(&'static str,
                 "脚本备注（可选）",
                 value.map(|s| s.description.clone()).unwrap_or_default(),
             )]
+        }
+        Overlay::JustVarEdit => {
+            let name = app.editing_var.clone().unwrap_or_default();
+            let value = project
+                .and_then(|p| p.just_values.get(&name))
+                .cloned()
+                .unwrap_or_default();
+            vec![("var_value", "变量值（留空恢复 justfile 默认）", value)]
         }
         Overlay::BackupExport => vec![
             ("password", "备份密码（至少 8 位）", String::new()),

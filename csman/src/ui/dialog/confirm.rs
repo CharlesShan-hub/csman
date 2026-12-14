@@ -136,5 +136,12 @@ fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
                 .unwrap_or("")
         ),
         ConfirmKind::ResetRowActions => "恢复默认的行内操作与顺序？".into(),
+        ConfirmKind::RunScript { script } => format!(
+            "确定要运行脚本「{}」吗？脚本运行前需要确认，右键脚本可取消确认。",
+            project
+                .and_then(|p| p.scripts.get(script))
+                .map(|s| s.name.as_str())
+                .unwrap_or("")
+        ),
     }
 }

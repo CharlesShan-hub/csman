@@ -52,6 +52,10 @@ pub struct CsmanApp {
     pub picker_search: Option<Entity<TextInput>>,
     /// 脚本迁移弹窗当前选中的源脚本名（行点击置位）。
     pub migrate_source: Option<String>,
+    /// 参数面板里正在编辑的 justfile 变量名（打开编辑弹窗前置位）。
+    pub editing_var: Option<String>,
+    /// 弹窗链的返回目标：当前弹窗「取消 / 关闭 / 保存完成」时应回到的上层弹窗。
+    pub overlay_back: Option<Overlay>,
     pub update: crate::updater::Phase,
     pub ping: crate::updater::PingPhase,
     pub install_mode: bool,
@@ -94,6 +98,8 @@ impl Default for CsmanApp {
             import_text: String::new(),
             picker_search: None,
             migrate_source: None,
+            editing_var: None,
+            overlay_back: None,
             update: crate::updater::Phase::Idle,
             ping: crate::updater::PingPhase::Idle,
             install_mode: !crate::install::is_installed(),
@@ -225,6 +231,17 @@ impl CsmanApp {
         self.overlay = Some(overlay);
         self.form = None;
         self.menu = None;
+        // 返回层不随 open_overlay 传递；需要返回上一层的地方在调用后自行设置 overlay_back
+        self.overlay_back = None;
+    }
+
+    /// 关闭当前弹窗：有上一层弹窗时返回上一层（如参数面板 → 变量编辑），否则整体关闭。
+    pub fn dismiss_overlay(&mut self) {
+        let back = self.overlay_back.take();
+        match back {
+            Some(back) => self.open_overlay(back),
+            None => self.close_overlay(),
+        }
     }
 
     pub fn close_overlay(&mut self) {
@@ -233,6 +250,8 @@ impl CsmanApp {
         self.backup_info = None;
         self.picker_search = None;
         self.migrate_source = None;
+        self.editing_var = None;
+        self.overlay_back = None;
     }
 
     /// 先选保存位置，再打开导出备份的密码弹窗。

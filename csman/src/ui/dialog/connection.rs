@@ -136,6 +136,8 @@ pub(super) fn connection_picker(
                 .child("新建连接")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.open_overlay(Overlay::ProjectConnection);
+                    // 弹窗链：新建连接取消 / 保存后回到选择连接
+                    this.overlay_back = Some(Overlay::ConnectionPicker);
                     cx.notify();
                 })),
         )

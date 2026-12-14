@@ -53,6 +53,8 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         Overlay::ScriptNote(index) => script_note(app, index, cx),
         Overlay::ScriptArgs { script, remember } => script_args_form(app, script, remember, cx),
         Overlay::ScriptMigrate { script } => script_migrate_form(app, script, cx),
+        Overlay::ScriptVars => script_vars_panel(app, cx),
+        Overlay::JustVarEdit => just_var_edit_form(app, cx),
         Overlay::BackupExport => backup_export(app, cx),
         Overlay::BackupRestore => backup_restore(app, cx),
         Overlay::ImportYaml => import_yaml_form(app, cx),
@@ -104,7 +106,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
                         .hover(|style| style.bg(color(CARD_HOVER)))
                         .child(widgets::icon("x", 13., 0.6))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_overlay();
+                            this.dismiss_overlay();
                             cx.notify();
                         })),
                 ),
@@ -140,7 +142,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         .justify_center()
         .bg(alpha(0x0000_00u32, 0.62))
         .on_click(cx.listener(|this, _, _, cx| {
-            this.close_overlay();
+            this.dismiss_overlay();
             cx.notify();
         }))
         .child(panel)

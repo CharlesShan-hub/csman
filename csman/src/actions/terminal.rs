@@ -381,7 +381,38 @@ pub fn run_script(config: &ConfigFile, project: &Project, script_name: &str, cmd
     } else {
         cmd.to_string()
     };
+    // 项目变量覆盖：just --set 注入（YAML 手写脚本不是 just 命令，跳过）
+    let command = with_just_sets(&command, project);
     spawn_terminal(config, Path::new(&project.path), &command)
+}
+
+/// 把用户在参数面板改过的 justfile 变量拼成 `just --set k v …` 插到命令最前。
+/// 只对 `just …` 命令生效；变量名必须是合法标识符，值走 quote_arg 转义。
+fn with_just_sets(command: &str, project: &Project) -> String {
+    if project.just_values.is_empty() {
+        return command.to_string();
+    }
+    let mut sets = String::new();
+    for (name, value) in &project.just_values {
+        let valid = name
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if valid {
+            sets.push_str(&format!(" --set {} {}", name, quote_arg(value)));
+        }
+    }
+    if sets.is_empty() {
+        return command.to_string();
+    }
+    match command.strip_prefix("just") {
+        Some(rest) => format!("just{sets}{rest}"),
+        None => command.to_string(),
+    }
 }
 
 /// 参数输入框的标签，说明类型：必填 / 默认值 / 可多值。
@@ -596,6 +627,25 @@ mod tests {
         assert_eq!(param_label(&params[0]), "target（必填）");
         assert_eq!(param_label(&params[1]), "env（默认 dev）");
         assert_eq!(param_label(&params[2]), "flags（可变参数，多个值用空格分隔）");
+    }
+
+    #[test]
+    fn with_just_sets_injects_project_vars() {
+        let mut project = Project::default();
+        // 非 just 命令不注入
+        assert_eq!(with_just_sets("python a.py", &project), "python a.py");
+
+        project.just_values.insert("port".into(), "9090".into());
+        project.just_values.insert("msg".into(), "a b".into());
+        project.just_values.insert("bad-name".into(), "x".into());
+        assert_eq!(
+            with_just_sets("just build", &project),
+            if cfg!(windows) {
+                "just --set port 9090 --set msg \"a b\" build"
+            } else {
+                "just --set port 9090 --set msg 'a b' build"
+            }
+        );
     }
 
     /// 还原 applescript_quote 的转义（仅测试用）。
