@@ -10,39 +10,43 @@ pub(super) fn confirm(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let message = confirm_message(app, kind);
-    let body = div()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(9.))
-                .child(
-                    div()
-                        .w(px(32.))
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(99.))
-                        .bg(color(DANGER_SOFT))
-                        .child(widgets::icon("triangle-alert", 16., 0.9)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(12.))
-                        .text_color(widgets::text_color(TEXT))
-                        .child(message),
-                ),
-        )
-        .child(
+    let mut body = div().child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .child(
+                div()
+                    .w(px(32.))
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(99.))
+                    .bg(color(DANGER_SOFT))
+                    .child(widgets::icon("triangle-alert", 16., 0.9)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .whitespace_normal()
+                    .text_size(px(12.))
+                    .text_color(widgets::text_color(TEXT))
+                    .child(message),
+            ),
+    );
+    // 「只影响记录」的提示只对移出 / 删除类确认有意义；运行脚本是真实执行命令，不显示
+    if !matches!(kind, ConfirmKind::RunScript { .. }) {
+        body = body.child(
             div()
                 .mt(px(8.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
                 .child("这个操作只影响 csman 里的记录，不会删除项目文件。"),
         );
+    }
 
     let footer = div()
         .flex()

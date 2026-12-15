@@ -22,6 +22,8 @@ mod misc;
 mod project;
 mod resource;
 mod save;
+mod script_forms;
+mod script_vars;
 mod shared;
 
 use backup::*;
@@ -33,6 +35,8 @@ use misc::*;
 use project::*;
 use resource::*;
 use save::*;
+use script_forms::*;
+use script_vars::*;
 use shared::*;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElement {

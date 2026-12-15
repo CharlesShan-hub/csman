@@ -27,6 +27,26 @@ use crate::row_actions;
 use crate::theme;
 use crate::ui::input::{InputEvent, TextInput};
 
+/// 图标搜索的后台预取状态：搜索结果的未缓存图标悄悄下载进本地缓存。
+pub struct IconPrefetch {
+    /// 当前预取对应的搜索词，换词即重置名单
+    pub query: String,
+    /// 已入队或已尝试过的图标名（成功 / 失败都不再重复发起）
+    pub tried: std::collections::HashSet<String>,
+    /// 后台在途数量（最多并发 4 个）
+    pub in_flight: usize,
+}
+
+impl Default for IconPrefetch {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            tried: std::collections::HashSet::new(),
+            in_flight: 0,
+        }
+    }
+}
+
 pub struct CsmanApp {
     pub projects: Vec<Project>,
     pub connections: Vec<Connection>,
@@ -56,6 +76,8 @@ pub struct CsmanApp {
     pub editing_var: Option<String>,
     /// 弹窗链的返回目标：当前弹窗「取消 / 关闭 / 保存完成」时应回到的上层弹窗。
     pub overlay_back: Option<Overlay>,
+    /// 图标搜索的后台预取状态。
+    pub icon_prefetch: IconPrefetch,
     pub update: crate::updater::Phase,
     pub ping: crate::updater::PingPhase,
     pub install_mode: bool,
@@ -100,6 +122,7 @@ impl Default for CsmanApp {
             migrate_source: None,
             editing_var: None,
             overlay_back: None,
+            icon_prefetch: IconPrefetch::default(),
             update: crate::updater::Phase::Idle,
             ping: crate::updater::PingPhase::Idle,
             install_mode: !crate::install::is_installed(),

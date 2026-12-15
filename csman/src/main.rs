@@ -17,6 +17,7 @@ mod actions;
 mod app;
 mod backup;
 mod bundled;
+mod icon_names;
 mod install;
 mod model;
 mod path_env;

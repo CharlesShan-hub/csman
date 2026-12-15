@@ -6,15 +6,21 @@
 mod editor;
 mod export;
 mod health;
+mod icons;
 mod import;
 mod row;
+mod script_run;
+mod ssh;
 mod terminal;
 
 pub use editor::*;
 pub use export::*;
 pub use health::*;
+pub use icons::{download_icon, search_icons};
 pub use import::*;
 pub use row::*;
+pub use script_run::*;
+pub use ssh::*;
 pub use terminal::*;
 
 use std::env;

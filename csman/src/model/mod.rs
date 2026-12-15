@@ -7,10 +7,12 @@ mod config;
 mod connections;
 mod entities;
 mod files;
+mod justfile;
 mod write;
 
 pub use entities::*;
 pub use files::*;
+pub use justfile::*;
 pub use config::*;
 pub use connections::*;
 pub use write::*;

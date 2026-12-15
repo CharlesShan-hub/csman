@@ -91,6 +91,8 @@ pub(super) fn form_specs(app: &CsmanApp, overlay: Overlay) -> Vec<(&'static str,
                 ),
                 ("icon", "图标名（可选）", value.map(|p| p.icon.clone()).unwrap_or_default()),
                 ("color", "头像颜色（如 4f8cff）", value.map(|p| p.color.clone()).unwrap_or_default()),
+                // 图标搜索框：过滤内置全量名单，未下载的图标点击时联网拉取
+                ("icon_search", "搜索图标", String::new()),
             ]
         }
         Overlay::Connection(index) => {

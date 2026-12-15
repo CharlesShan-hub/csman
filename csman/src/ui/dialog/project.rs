@@ -3,7 +3,7 @@ use super::*;
 use gpui::{Context, Div};
 
 pub(super) fn project_form(
-    app: &CsmanApp,
+    app: &mut CsmanApp,
     index: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
@@ -12,52 +12,43 @@ pub(super) fn project_form(
         .as_ref()
         .and_then(|form| form.field("color"))
         .cloned();
-    let icon_input = app
-        .form
-        .as_ref()
-        .and_then(|form| form.field("icon"))
-        .cloned();
 
     let body = div()
         .child(input_field(app, "name", "项目名"))
         .child(browse_field(app, "path", "项目目录", "浏览目录", true, cx))
         .child(input_field(app, "group", "分组"))
         .child(input_field(app, "description", "备注（可选）"))
-        .child(input_field(app, "color", "头像颜色（如 4f8cff）"))
-        .child(input_field(app, "icon", "图标名（可选）"))
-        .child(widgets::field_label("头像颜色"))
+        // 头像颜色：色板点选 + 右侧显示当前值（代替输入框）
         .child(
             div()
-                .mb(px(10.))
+                .mb(px(6.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .children(crate::theme::AVATAR_COLORS.iter().map(|value| {
-                    let target = color_input.clone();
-                    let hex = format!("{value:06x}");
-                    div()
-                        .id(("avatar-color", *value))
-                        .w(px(22.))
-                        .h(px(22.))
-                        .rounded(px(99.))
-                        .bg(color(*value))
-                        .border_2()
-                        .border_color(alpha(0xffff_ffu32, 0.18))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            if let Some(input) = target.as_ref() {
-                                input.update(cx, |input, cx| input.set_content(&hex, cx));
-                            }
-                            cx.notify();
-                        }))
-                })),
+                .justify_between()
+                .child(widgets::field_label("头像颜色"))
+                .child(color_value_view(app, cx)),
         )
+        // 头像颜色：固定两排各 10 个圆形色块，整齐排列
+        .child(color_swatches(app, &color_input, cx))
+        // 图标：行内当前值 + 搜索框 + 网格（内置全量名单，未下载的点击联网拉取）
         .child(
             div()
+                .mb(px(6.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(widgets::field_label("图标"))
+                .child(icon_value_view(app, cx)),
+        )
+        .child(input_field(app, "icon_search", "搜索更多图标（联网随用随下）"))
+        .child(icon_grid(app, cx))
+        // 预览实时跟随（改名 / 换色 / 换图标立即看到效果）
+        .child(
+            div()
+                .mt(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                // 预览实时跟随输入框值（改名 / 换色 / 换图标立即看到效果）
                 .child(widgets::avatar(
                     &form_value(app, "name", cx).trim().to_string(),
                     form_value(app, "icon", cx).trim(),
@@ -74,49 +65,7 @@ pub(super) fn project_form(
                         } else {
                             form_value(app, "icon", cx).trim().to_string()
                         }),
-                )
-        )
-        .child(widgets::field_label("图标"))
-        .child(
-            div()
-                .mb(px(10.))
-                .flex()
-                .flex_wrap()
-                .gap(px(4.))
-                .children(std::iter::once("").chain(ICONS).map(|choice| {
-                    let target = icon_input.clone();
-                    let value = choice.to_string();
-                    // 选中高亮实时跟随输入框值（点击立即看到选中项）
-                    let selected = form_value(app, "icon", cx).trim() == value;
-                    div()
-                        .id(("project-icon", widgets::hash_id("project-icon", choice)))
-                        .w(px(28.))
-                        .h(px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(7.))
-                        .cursor_pointer()
-                        .bg(color(if selected { CARD_HOVER } else { CARD }))
-                        .border_1()
-                        .border_color(color(if selected { ACCENT } else { BORDER }))
-                        .hover(|style| style.bg(color(CARD_HOVER)))
-                        .child(if choice.is_empty() {
-                            div()
-                                .text_size(px(10.))
-                                .text_color(widgets::text_color(MUTED))
-                                .child("自动")
-                                .into_any_element()
-                        } else {
-                            widgets::icon(choice, 14., 0.65).into_any_element()
-                        })
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            if let Some(input) = target.as_ref() {
-                                input.update(cx, |input, cx| input.set_content(&value, cx));
-                            }
-                            cx.notify();
-                        }))
-                })),
+                ),
         );
 
     let footer = div()
@@ -186,3 +135,250 @@ const ICONS: [&str; 44] = [
     "bot",
     "palette",
 ];
+
+/// 头像颜色色板：固定两排各 10 个圆形色块，点选写入 color 字段。
+fn color_swatches(
+    app: &CsmanApp,
+    color_input: &Option<Entity<TextInput>>,
+    cx: &mut Context<CsmanApp>,
+) -> Div {
+    let current = form_value(app, "color", cx)
+        .trim()
+        .trim_start_matches('#')
+        .to_string();
+    let mut board = div().mb(px(10.)).flex().flex_col().gap(px(6.));
+    for row in crate::theme::AVATAR_COLORS.chunks(10) {
+        let mut line = div().flex().gap(px(6.));
+        for value in row {
+            let target = color_input.clone();
+            let hex = format!("{value:06x}");
+            let selected = current == hex;
+            line = line.child(
+                div()
+                    .id(("avatar-color", *value))
+                    .w(px(22.))
+                    .h(px(22.))
+                    .rounded(px(99.))
+                    .bg(color(*value))
+                    .border_2()
+                    .border_color(if selected {
+                        color(ACCENT)
+                    } else {
+                        color(0x0000_0000u32)
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.border_color(alpha(0xffff_ffu32, 0.5)))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Some(input) = target.as_ref() {
+                            input.update(cx, |input, cx| input.set_content(&hex, cx));
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        board = board.child(line);
+    }
+    board
+}
+
+/// 颜色行右侧的当前值视图：色块 + （hex），代替输入框。
+fn color_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let raw = form_value(app, "color", cx).trim().trim_start_matches('#').to_string();
+    let tint = u32::from_str_radix(&raw, 16).ok().filter(|_| raw.len() == 6);
+    let mut row = div().flex().items_center().gap(px(6.));
+    row = row.child(
+        div()
+            .w(px(16.))
+            .h(px(16.))
+            .rounded(px(99.))
+            .bg(color(tint.unwrap_or(0x4444_44u32)))
+            .border_1()
+            .border_color(color(BORDER)),
+    );
+    row = row.child(
+        div()
+            .text_size(px(11.))
+            .text_color(widgets::text_color(MUTED))
+            .child(if raw.is_empty() {
+                "(自动)".to_string()
+            } else {
+                format!("(#{raw})")
+            }),
+    );
+    row
+}
+
+/// 图标行右侧的当前值视图：图标预览 + （名字），代替输入框。
+fn icon_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let name = form_value(app, "icon", cx).trim().to_string();
+    let mut row = div().flex().items_center().gap(px(6.));
+    if name.is_empty() {
+        row = row.child(
+            div()
+                .text_size(px(11.))
+                .text_color(widgets::text_color(MUTED))
+                .child("(自动)"),
+        );
+    } else {
+        if crate::bundled::icon_available(&name) {
+            row = row.child(widgets::icon(&name, 14., 0.65));
+        }
+        row = row.child(
+            div()
+                .text_size(px(11.))
+                .text_color(widgets::text_color(MUTED))
+                .child(format!("({name})")),
+        );
+    }
+    row
+}
+
+/// 后台预取下一批未缓存图标：图标网格渲染时触发，下载完成回调里链式补批
+/// （不依赖重渲染推进）；最多 4 个并发在途，换搜索词重置名单，
+/// 弹窗不再是项目表单就停，队列永不堆积。
+fn spawn_prefetch_batch(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) {
+    if !matches!(app.overlay, Some(Overlay::Project(_))) {
+        return;
+    }
+    let query = form_value(app, "icon_search", cx).trim().to_lowercase();
+    if query.is_empty() {
+        return;
+    }
+    let names = crate::actions::search_icons(&query, 66);
+    let prefetch = &mut app.icon_prefetch;
+    if prefetch.query != query {
+        prefetch.query = query.clone();
+        prefetch.tried.clear();
+        prefetch.in_flight = 0;
+    }
+    let slots = 4usize.saturating_sub(prefetch.in_flight);
+    let batch: Vec<String> = names
+        .iter()
+        .filter(|name| {
+            !name.is_empty()
+                && !crate::bundled::icon_available(name.as_str())
+                && !prefetch.tried.contains(*name)
+        })
+        .take(slots)
+        .cloned()
+        .collect();
+    for name in &batch {
+        prefetch.tried.insert(name.clone());
+    }
+    prefetch.in_flight += batch.len();
+    for name in batch {
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::actions::download_icon(&name) });
+        cx.spawn(async move |weak, cx| {
+            let _ = task.await;
+            weak.update(cx, |app, cx| {
+                app.icon_prefetch.in_flight = app.icon_prefetch.in_flight.saturating_sub(1);
+                // 完成一个就在回调里补下一个，推进不依赖界面重绘
+                spawn_prefetch_batch(app, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// 图标选择列表：无搜索词时显示「自动 + 精选本地图标」；有词时过滤全量名单（本地优先）。
+/// 两列 key:value——左列完整英文名，右列图标预览；未缓存的先只有名字，
+/// 后台按最多 4 个并发预取进本地缓存，完成后图标自动出现。
+/// 列表不自设滚动区，随弹窗整体滚动，避免双层滚动条打架。
+fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let icon_input = app.form.as_ref().and_then(|form| form.field("icon")).cloned();
+    let query = form_value(app, "icon_search", cx).trim().to_lowercase();
+    let icon_value = form_value(app, "icon", cx).trim().to_string();
+    let names: Vec<String> = if query.is_empty() {
+        std::iter::once(String::new())
+            .chain(ICONS.iter().map(|s| s.to_string()))
+            .collect()
+    } else {
+        crate::actions::search_icons(&query, 66)
+    };
+
+    // 后台预取：由独立函数负责入队（渲染时触发 + 完成回调链式补批）
+    spawn_prefetch_batch(app, cx);
+
+    // key:value 两列：左列完整英文名，右列图标预览；未缓存的等预取完成后图标自动出现
+    let mut list = div().flex().flex_col().gap(px(2.)).w_full();
+    if names.is_empty() {
+        list = list.child(
+            div()
+                .py(px(10.))
+                .text_size(px(11.))
+                .text_color(widgets::text_color(MUTED))
+                .child("没有匹配的图标，换个关键词试试"),
+        );
+    }
+    for pair in names.chunks(2) {
+        let mut line = div().flex().gap(px(2.));
+        for name in pair {
+            let available = name.is_empty() || crate::bundled::icon_available(name);
+            let selected = icon_value == name.as_str();
+            let target = icon_input.clone();
+            let download_name = name.clone();
+            let select_name = name.clone();
+            let label = if name.is_empty() {
+                "自动（项目首字母）".to_string()
+            } else {
+                name.clone()
+            };
+            let mut row = div()
+                .id(("project-icon", widgets::hash_id("project-icon", name)))
+                .flex_1()
+                .min_w(px(0.))
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .bg(color(if selected { CARD_HOVER } else { CARD }))
+                .border_1()
+                .border_color(if selected { color(ACCENT) } else { color(BORDER) })
+                .hover(|style| style.bg(color(CARD_HOVER)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(widgets::text_color(if selected || available {
+                            TEXT
+                        } else {
+                            MUTED
+                        }))
+                        .child(label),
+                );
+            if available && !name.is_empty() {
+                row = row.child(widgets::icon(name, 16., 0.7));
+            }
+            row = row.on_click(cx.listener(move |this, _, _, cx| {
+                if available {
+                    if let Some(input) = target.as_ref() {
+                        input.update(cx, |input, cx| input.set_content(&select_name, cx));
+                    }
+                } else {
+                    match crate::actions::download_icon(&download_name) {
+                        Ok(()) => {
+                            if let Some(input) = target.as_ref() {
+                                input.update(cx, |input, cx| input.set_content(&download_name, cx));
+                            }
+                            this.status = format!("已下载图标：{download_name}");
+                        }
+                        Err(err) => this.status = err,
+                    }
+                }
+                cx.notify();
+            }));
+            line = line.child(row);
+        }
+        list = list.child(line);
+    }
+    list
+}

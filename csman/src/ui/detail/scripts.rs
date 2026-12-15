@@ -9,6 +9,7 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
         .filter(|(_, script)| !script.hidden || app.show_hidden)
         .collect();
     let hidden_count = project.scripts.iter().filter(|s| s.hidden).count();
+    let exempt_count = project.scripts.iter().filter(|s| !s.confirm).count();
 
     let mut head = div()
         .px(px(16.))
@@ -23,6 +24,14 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
     if hidden_count > 0 {
         head = head.child(div().child(widgets::pill(
             format!("隐藏 {hidden_count}"),
+            MUTED,
+            CARD_HOVER,
+        )));
+    }
+    // 豁免名单可见性：计数一眼看总量，行内闪电图标标出具体是哪些
+    if exempt_count > 0 {
+        head = head.child(div().child(widgets::pill(
+            format!("免确认 {exempt_count}"),
             MUTED,
             CARD_HOVER,
         )));
@@ -116,6 +125,8 @@ fn script_button(
     let name = script.name.clone();
     let hidden = script.hidden;
     let status_hide = if hidden { "取消隐藏" } else { "隐藏" }.to_string();
+    // 已免确认的脚本行首用淡色闪电（点一下直接跑），与需要确认的播放键区分
+    let confirm_tag = if script.confirm { "" } else { " · 已免确认" };
     let hover_text = {
         let note = script.description.trim();
         let info = if note.is_empty() {
@@ -124,7 +135,13 @@ fn script_button(
             note.to_string()
         };
         // 带参数的 recipe 提示签名，如 deploy <target> [env=dev]
-        format!("{}{} · {}", script.name, crate::actions::param_signature(&script.params), info)
+        format!(
+            "{}{} · {}{}",
+            script.name,
+            crate::actions::param_signature(&script.params),
+            info,
+            confirm_tag
+        )
     };
     div()
         .id(("script", project_index * 1000 + script_index))
@@ -143,9 +160,15 @@ fn script_button(
         .hover(|style| style.bg(color(CARD_HOVER)))
         .when(hidden, |el| el.opacity(0.55))
         .child(widgets::icon(
-            if hidden { "eye-off" } else { "play" },
+            if hidden {
+                "eye-off"
+            } else if script.confirm {
+                "play"
+            } else {
+                "zap"
+            },
             12.,
-            0.7,
+            if hidden || script.confirm { 0.7 } else { 0.5 },
         ))
         .child(
             div()

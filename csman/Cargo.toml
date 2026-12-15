@@ -32,9 +32,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# GPUI 依赖树很大，debug 构建给一点优化，否则首帧和滚动会明显发涩
+# GPUI 依赖树很大，debug 构建给一点优化，否则首帧和滚动会明显发涩；
+# debuginfo 降为仅行号表（断点回溯仍显示行号），编译提速且 pdb 显著变小
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
