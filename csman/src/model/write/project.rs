@@ -92,6 +92,61 @@ pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<()
     write_value(&path, &root)
 }
 
+// ---------- 分组写操作 ----------
+
+/// 归档项目：group 写归档组，原分组记进 archived_from（原来是未分组则不记）。
+pub fn archive_project_entry(project: &str) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let original = entry
+            .get(Value::String("group".into()))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        set_entry_field(entry, "group", ARCHIVE_GROUP);
+        set_entry_field(entry, "archived_from", &original);
+    })
+}
+
+/// 取消归档：group 回 archived_from 记录的原分组（不在 `existing_groups` 里则回未分组），
+/// 并删除 archived_from 键。
+pub fn unarchive_project_entry(project: &str, existing_groups: &[String]) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let restore = entry
+            .get(Value::String("archived_from".into()))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let valid = !restore.is_empty() && existing_groups.iter().any(|g| g == &restore);
+        let target = if valid { restore.as_str() } else { "" };
+        set_entry_field(entry, "group", target);
+        entry.remove(&Value::String("archived_from".into()));
+    })
+}
+
+/// 重命名分组：所有条目的 group / archived_from 里的旧名改成新名（原位保序）。
+pub fn rename_group_entries(old: &str, new: &str) -> Result<(), String> {
+    mutate_all_projects(|entry| {
+        for key in ["group", "archived_from"] {
+            let field = Value::String(key.into());
+            if entry.get(&field).and_then(Value::as_str) == Some(old) {
+                set_entry_field(entry, key, new);
+            }
+        }
+    })
+}
+
+/// 解散分组：所有成员的 group 键删除（回到未分组）。
+pub fn dissolve_group_entries(group: &str) -> Result<(), String> {
+    mutate_all_projects(|entry| {
+        let field = Value::String("group".into());
+        if entry.get(&field).and_then(Value::as_str) == Some(group) {
+            entry.remove(&field);
+        }
+    })
+}
+
 /// 隐藏 / 取消隐藏脚本，同步写回 projects.yaml。
 pub fn set_script_hidden(project: &str, script: &str, hidden: bool) -> Result<(), String> {
     mutate_project(project, |entry| {
@@ -386,7 +441,7 @@ pub fn detach_connection_ref(project: &str, name: &str) -> Result<(), String> {
     })
 }
 
-/// 项目内命名条目（sites / opens / databases / tunnels / secrets）的字段名。
+/// 项目内命名条目（sites / opens / databases / tunnels / secrets / notes）的字段名。
 pub fn named_section(attr: &str) -> &'static str {
     match attr {
         "sites" => "sites",
@@ -394,6 +449,7 @@ pub fn named_section(attr: &str) -> &'static str {
         "databases" => "databases",
         "tunnels" => "tunnels",
         "secrets" => "secrets",
+        "notes" => "notes",
         _ => "sites",
     }
 }

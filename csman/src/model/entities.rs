@@ -154,6 +154,35 @@ impl SecretEntry {
     }
 }
 
+/// 项目备忘录：标题 + Markdown 正文（部署步骤、排障记录、配置片段等）。
+#[derive(Clone, Default)]
+pub struct Note {
+    pub title: String,
+    pub content: String,
+}
+
+impl Note {
+    /// 列表里的首行摘要：取正文第一个非空行，超长截断。
+    pub fn summary(&self) -> String {
+        let line = self
+            .content
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("");
+        let plain = line
+            .trim_start_matches('#')
+            .trim_start()
+            .trim_start_matches(['-', '*', '>', '`'])
+            .trim_start();
+        let mut text: String = plain.chars().take(60).collect();
+        if plain.chars().count() > 60 {
+            text.push('…');
+        }
+        text
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Project {
     pub name: String,
@@ -171,6 +200,8 @@ pub struct Project {
     pub tunnels: Vec<Tunnel>,
     pub databases: Vec<Database>,
     pub secrets: Vec<SecretEntry>,
+    /// 项目备忘录（YAML 的 notes）：Markdown 正文，只随项目与备份走，不进分享导出。
+    pub notes: Vec<Note>,
     /// 脚本默认参数（项目 YAML 的 script_args）：脚本名 → 参数名 → 值。
     pub script_args: BTreeMap<String, BTreeMap<String, String>>,
     /// justfile 顶部的声明式变量（`name := value`）：变量名 → 静态默认值；
@@ -360,6 +391,20 @@ impl Project {
             })
             .collect();
 
+        // 备忘录：`标题: 正文` 或 `标题: {content: 正文}`（后者为将来扩展字段留余地）
+        let notes = entry
+            .notes
+            .into_iter()
+            .map(|(title, value)| {
+                let content = match value {
+                    Value::String(text) => text,
+                    Value::Mapping(map) => map_get_str(&map, "content"),
+                    _ => String::new(),
+                };
+                Note { title, content }
+            })
+            .collect();
+
         // 当前扫描不到、但 YAML 里还留着数据的脚本名（供「迁移数据」弹窗选择来源）
         let valid: BTreeSet<&str> = scripts.iter().map(|s| s.name.as_str()).collect();
         let mut historical_scripts: Vec<String> = entry
@@ -392,6 +437,7 @@ impl Project {
             tunnels,
             databases,
             secrets,
+            notes,
             script_args: entry.script_args,
             just_vars,
             just_var_scopes: entry.just_var_scopes,

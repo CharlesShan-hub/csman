@@ -105,7 +105,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                         cx.notify();
                     }),
                 ),
-            "添加 · 连接 / 数据库 / 链接 / 密钥 / 打开方式 / 隧道",
+            "添加 · 连接 / 数据库 / 链接 / 密钥 / 打开方式 / 隧道 / 备忘录",
             cx,
         ));
 

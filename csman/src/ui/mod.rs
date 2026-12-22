@@ -4,6 +4,7 @@ pub mod detail;
 pub mod dialog;
 pub mod input;
 pub mod install;
+pub mod markdown;
 pub mod menu;
 pub mod settings;
 pub mod sidebar;

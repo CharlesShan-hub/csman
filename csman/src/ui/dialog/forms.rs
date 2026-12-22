@@ -4,20 +4,21 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
     if app.form.as_ref().map(|form| form.overlay) == Some(overlay) {
         return;
     }
-    let mut fields: Vec<(String, Entity<TextInput>)> = form_specs(app, overlay)
-        .into_iter()
-        .map(|(key, placeholder, value)| {
-            let multiline = overlay == Overlay::ImportYaml && key == "yaml";
-            let entity = cx.new(move |cx| {
-                if multiline {
-                    TextInput::new_multiline(placeholder, value, cx)
-                } else {
-                    TextInput::new(placeholder, value, cx)
-                }
-            });
-            (key.to_string(), entity)
-        })
-        .collect();
+    let mut fields: Vec<(String, Entity<TextInput>)> = Vec::new();
+    let mut initial: Vec<(String, String)> = Vec::new();
+    for (key, placeholder, value) in form_specs(app, overlay) {
+        let multiline = overlay == Overlay::ImportYaml && key == "yaml";
+        // 先记基线快照再 move：value 的所有权随后交给输入框闭包
+        initial.push((key.to_string(), value.clone()));
+        let entity = cx.new(move |cx| {
+            if multiline {
+                TextInput::new_multiline(placeholder, value, cx)
+            } else {
+                TextInput::new(placeholder, value, cx)
+            }
+        });
+        fields.push((key.to_string(), entity));
+    }
     // 脚本参数弹窗：字段名来自 recipe 参数定义，数量运行时才知道，单独追加。
     if let Overlay::ScriptArgs { script: script_index, .. } = overlay {
         let project = app.projects.get(app.selected.unwrap_or(usize::MAX));
@@ -30,7 +31,8 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
             for param in &script.params {
                 let placeholder = crate::actions::param_label(param);
                 let value = saved.get(&param.name).cloned().unwrap_or_default();
-                let entity = cx.new(|cx| TextInput::new(&placeholder, value, cx));
+                let entity = cx.new(|cx| TextInput::new(&placeholder, value.clone(), cx));
+                initial.push((param.name.clone(), value.clone()));
                 fields.push((param.name.clone(), entity));
             }
         }
@@ -47,6 +49,7 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
         // 已声明过的选项各占一行；没有声明也给一行空位，方便直接添加
         for (index, item) in scope.iter().chain(std::iter::once(&String::new())).enumerate() {
             let entity = cx.new(|cx| TextInput::new("选项", item.clone(), cx));
+            initial.push((format!("scope_{index}"), item.clone()));
             fields.push((format!("scope_{index}"), entity));
         }
     }
@@ -55,6 +58,7 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
         overlay,
         fields,
         flags,
+        initial,
     });
 }
 
@@ -198,6 +202,13 @@ pub(super) fn form_specs(app: &CsmanApp, overlay: Overlay) -> Vec<(&'static str,
         ],
         Overlay::BackupRestore => vec![("password", "备份密码", String::new())],
         Overlay::ImportYaml => vec![("yaml", "粘贴 YAML 内容", app.import_text.clone())],
+        // 设置页新建分组：空名。重命名分支的重命名拦截在保存时做（validate_group_name）
+        Overlay::GroupCreate => vec![("group_name", "分组名", String::new())],
+        Overlay::GroupRename => vec![(
+            "group_name",
+            "新分组名",
+            app.rename_group_source.clone().unwrap_or_default(),
+        )],
         _ => Vec::new(),
     }
 }

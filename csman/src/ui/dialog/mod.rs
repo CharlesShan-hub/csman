@@ -17,6 +17,7 @@ mod backup;
 mod connection;
 mod confirm;
 mod forms;
+mod group;
 mod health;
 mod misc;
 mod project;
@@ -30,6 +31,7 @@ use backup::*;
 use connection::*;
 use confirm::*;
 use forms::*;
+use group::*;
 use health::*;
 use misc::*;
 use project::*;
@@ -64,6 +66,8 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         Overlay::ImportYaml => import_yaml_form(app, cx),
         Overlay::ConnectionPicker => connection_picker(app, cx),
         Overlay::Health => health(app, cx),
+        Overlay::GroupCreate => group_form(app, overlay, cx),
+        Overlay::GroupRename => group_form(app, overlay, cx),
         Overlay::Confirm(kind) => confirm(app, kind, cx),
     };
 
@@ -110,7 +114,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
                         .hover(|style| style.bg(color(CARD_HOVER)))
                         .child(widgets::icon("x", 13., 0.6))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.dismiss_overlay();
+                            this.dismiss_overlay(cx);
                             cx.notify();
                         })),
                 ),
@@ -146,7 +150,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         .justify_center()
         .bg(alpha(0x0000_00u32, 0.62))
         .on_click(cx.listener(|this, _, _, cx| {
-            this.dismiss_overlay();
+            this.dismiss_overlay(cx);
             cx.notify();
         }))
         .child(panel)

@@ -43,6 +43,33 @@ where
     write_value(&path, &root)
 }
 
+/// 批量修改所有项目条目（分组重命名 / 解散用）。
+fn mutate_all_projects<F>(mutate: F) -> Result<(), String>
+where
+    F: Fn(&mut serde_yaml::Mapping),
+{
+    let path = projects_path();
+    let mut root = read_value(&path);
+    {
+        let map = mapping_mut(&mut root);
+        let entries = map
+            .entry(Value::String("projects".into()))
+            .or_insert_with(|| Value::Sequence(Vec::new()));
+        if !entries.is_sequence() {
+            *entries = Value::Sequence(Vec::new());
+        }
+        let Value::Sequence(entries) = entries else {
+            unreachable!();
+        };
+        for entry in entries.iter_mut() {
+            if let Value::Mapping(entry) = entry {
+                mutate(entry);
+            }
+        }
+    }
+    write_value(&path, &root)
+}
+
 fn set_entry_field(map: &mut serde_yaml::Mapping, key: &str, value: &str) {
     let key = Value::String(key.to_string());
     if value.trim().is_empty() {

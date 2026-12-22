@@ -32,9 +32,9 @@ use std::borrow::Cow;
 
 use anyhow::Result;
 use gpui::{
-    App, Application, AssetSource, Bounds, SharedString, WindowBounds, WindowOptions, prelude::*,
-    px, size,
+    App, AssetSource, Bounds, SharedString, WindowBounds, WindowOptions, prelude::*, px, size,
 };
+use gpui_platform::application;
 
 use app::CsmanApp;
 
@@ -70,7 +70,7 @@ fn main_body() {
     if let Err(err) = theme::load() {
         panic!("{err}");
     }
-    Application::new().with_assets(Assets).run(|cx: &mut App| {
+    application().with_assets(Assets).run(|cx: &mut App| {
         ui::input::bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(1060.), px(720.)), cx);
         cx.open_window(
@@ -86,7 +86,7 @@ fn main_body() {
                 app
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

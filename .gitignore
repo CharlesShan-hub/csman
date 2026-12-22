@@ -13,6 +13,7 @@ csman/target/
 
 # 工具临时文件
 .screenshots/
+.trae/
 csman/check.log
 csman/errors.log
 

@@ -16,7 +16,7 @@ pub(super) fn project_form(
     let body = div()
         .child(input_field(app, "name", "项目名"))
         .child(browse_field(app, "path", "项目目录", "浏览目录", true, cx))
-        .child(input_field(app, "group", "分组"))
+        .child(group_selector(app, cx))
         .child(input_field(app, "description", "备注（可选）"))
         // 头像颜色：色板点选 + 右侧显示当前值（代替输入框）
         .child(
@@ -135,6 +135,211 @@ const ICONS: [&str; 44] = [
     "bot",
     "palette",
 ];
+
+/// 分组选择：label 行（当前值）+ 常驻组列表（点选写回 group 字段）+「新建分组」就地展开。
+/// group 字段仍留在 FormState 里作值容器：dirty 检测与保存读取路径不变。
+fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let group_input = app
+        .form
+        .as_ref()
+        .and_then(|form| form.field("group"))
+        .cloned();
+    let raw = form_value(app, "group", cx).trim().to_string();
+    let current = if raw.is_empty() {
+        "未分组".to_string()
+    } else {
+        raw.clone()
+    };
+
+    // 选项：(值, 显示名, 是否归档组)。普通组跳过归档残留；未分组的值是空串；
+    // 编辑归档项目时兜底加归档组。
+    let mut options: Vec<(String, String, bool)> = app
+        .group_order()
+        .into_iter()
+        .filter(|g| !crate::model::is_archive_group(g))
+        .map(|g| (g.clone(), g, false))
+        .collect();
+    options.push((String::new(), "未分组".into(), false));
+    if crate::model::is_archive_group(&raw) {
+        options.push((raw.clone(), raw.clone(), true));
+    }
+
+    let mut body = div().mb(px(10.)).flex().flex_col().gap(px(4.));
+    body = body.child(
+        div()
+            .mb(px(2.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(widgets::field_label("分组"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(widgets::icon("folder", 13., 0.6))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(widgets::text_color(MUTED))
+                            .child(format!("({current})")),
+                    ),
+            ),
+    );
+
+    // 「新建分组」就地展开：输入框 + ✓确认 + ×取消
+    if let Some(new_input) = app.group_new_input.clone() {
+        body = body.child(
+            div()
+                .mb(px(2.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h(px(30.))
+                        .px(px(8.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(color(BORDER))
+                        .bg(color(BG))
+                        .child(new_input),
+                )
+                .child(
+                    div()
+                        .id("group-new-confirm")
+                        .cursor_pointer()
+                        .child(widgets::small_button("check", false))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let name = this
+                                .group_new_input
+                                .as_ref()
+                                .map(|input| input.read(cx).content().trim().to_string())
+                                .unwrap_or_default();
+                            match this.create_group(&name) {
+                                Ok(()) => {
+                                    let name = name.trim().to_string();
+                                    if let Some(input) = this
+                                        .form
+                                        .as_ref()
+                                        .and_then(|form| form.field("group"))
+                                        .cloned()
+                                    {
+                                        input.update(cx, |input, cx| {
+                                            input.set_content(&name, cx)
+                                        });
+                                    }
+                                    this.group_new_input = None;
+                                    this.status = format!("已新建分组：{name}");
+                                }
+                                Err(err) => this.status = err,
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .id("group-new-cancel")
+                        .cursor_pointer()
+                        .child(widgets::small_button("x", true))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.group_new_input = None;
+                            cx.notify();
+                        })),
+                ),
+        );
+    }
+
+    for (option_index, (value, label, is_archive)) in options.iter().enumerate() {
+        let selected = *value == raw;
+        let target = group_input.clone();
+        let value = value.clone();
+        let label = label.clone();
+        let archive_flag = *is_archive;
+        body = body.child(
+            div()
+                .id(("group-option", option_index))
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(if selected {
+                    color(ACCENT)
+                } else {
+                    color(0x0000_0000u32)
+                })
+                .bg(if selected {
+                    color(CARD_HOVER)
+                } else {
+                    color(0x0000_0000u32)
+                })
+                .cursor_pointer()
+                .hover(|style| style.bg(color(CARD_HOVER)))
+                .child(widgets::icon("folder", 13., if selected { 0.8 } else { 0.5 }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(widgets::text_color(if selected { TEXT } else { MUTED }))
+                        .child(label),
+                )
+                .child(if archive_flag {
+                    div()
+                        .text_size(px(10.))
+                        .text_color(widgets::text_color(MUTED))
+                        .child("归档组")
+                } else {
+                    div()
+                })
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    if let Some(input) = target.as_ref() {
+                        input.update(cx, |input, cx| input.set_content(&value, cx));
+                    }
+                    cx.notify();
+                })),
+        );
+    }
+
+    // 「＋ 新建分组…」入口：展开就地输入框
+    body = body.child(
+        div()
+            .id("group-new-toggle")
+            .h(px(28.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .child(widgets::icon("plus", 12., 0.6))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(widgets::text_color(MUTED))
+                    .child(if app.group_new_input.is_some() {
+                        "输入新分组名…"
+                    } else {
+                        "新建分组…"
+                    }),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.group_new_input.is_none() {
+                    let input = cx.new(|cx| TextInput::new("输入新分组名", "", cx));
+                    this.group_new_input = Some(input);
+                }
+                cx.notify();
+            })),
+    );
+    body
+}
 
 /// 头像颜色色板：固定两排各 10 个圆形色块，点选写入 color 字段。
 fn color_swatches(

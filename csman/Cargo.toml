@@ -1,14 +1,17 @@
 [package]
 name = "csman"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
-description = "csman 的 GPUI 原型"
+description = "集中管理项目、连接、脚本与备份的跨平台原生应用"
 
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
 base64 = "0.22"
-gpui = "0.2.2"
+gpui = "0.3.0"
+# gpui 0.3.0 起平台启动拆到独立 crate，Application 入口由它提供；
+# wayland/x11 供 Linux 构建（Windows 上无副作用），font-kit 是官方跨平台默认
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 rust-embed = "8"
 ureq = "2"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
@@ -41,8 +44,3 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-# gpui 0.2.2 的依赖 zed-async-tar 锁死 xattr 0.2.3，而 libc 0.2.155 起在
-# Linux 移除了 ENOATTR 常量，导致 Linux 编译失败。用上游 master（已改用
-# rustix）做本地补丁；目录内版本号伪装回 0.2.3 以满足 semver 要求。
-[patch.crates-io]
-xattr = { path = "xattr-patched" }

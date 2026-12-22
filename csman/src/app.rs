@@ -54,6 +54,8 @@ pub struct CsmanApp {
     pub config: ConfigFile,
     pub selected: Option<usize>,
     pub settings: Option<SettingsState>,
+    /// 设置侧栏分组导航的收起状态（会话内记忆，不持久化）：存组名。
+    pub settings_nav_collapsed: BTreeSet<String>,
     pub error: Option<String>,
     pub search: String,
     pub search_input: Option<Entity<TextInput>>,
@@ -76,6 +78,23 @@ pub struct CsmanApp {
     pub editing_var: Option<String>,
     /// 弹窗链的返回目标：当前弹窗「取消 / 关闭 / 保存完成」时应回到的上层弹窗。
     pub overlay_back: Option<Overlay>,
+    /// 放弃确认暂存：被中断的表单（确认框「取消」时原样恢复）。
+    pub dismiss_form: Option<Overlay>,
+    /// 放弃确认暂存：被中断表单的返回层（「放弃」时跳回去）。
+    pub dismiss_back: Option<Overlay>,
+    /// 备忘录子页面：Some = 正在看 / 编辑某条备忘录（盖在详情页之上）。
+    pub note_page: Option<NotePage>,
+    /// 备忘录编辑页的标题 / 正文输入框（进编辑模式时创建）。
+    pub note_title_input: Option<Entity<TextInput>>,
+    pub note_content_input: Option<Entity<TextInput>>,
+    /// 侧栏「显示隐藏项」临时开关（不持久化）：开启时隐藏分组 / 项目半透明可见。
+    pub show_hidden_items: bool,
+    /// 重命名分组弹窗的目标组名（打开弹窗前置位）。
+    pub rename_group_source: Option<String>,
+    /// 删除分组确认弹窗的目标组名（置位确认弹窗前置位）。
+    pub remove_group_target: Option<String>,
+    /// 项目表单里「新建分组」就地展开的输入框（确认 / 取消后清理）。
+    pub group_new_input: Option<Entity<TextInput>>,
     /// 图标搜索的后台预取状态。
     pub icon_prefetch: IconPrefetch,
     pub update: crate::updater::Phase,
@@ -103,6 +122,7 @@ impl Default for CsmanApp {
             config: ConfigFile::default(),
             selected: None,
             settings: None,
+            settings_nav_collapsed: BTreeSet::new(),
             error: None,
             search: String::new(),
             search_input: None,
@@ -122,6 +142,15 @@ impl Default for CsmanApp {
             migrate_source: None,
             editing_var: None,
             overlay_back: None,
+            dismiss_form: None,
+            dismiss_back: None,
+            note_page: None,
+            note_title_input: None,
+            note_content_input: None,
+            show_hidden_items: false,
+            rename_group_source: None,
+            remove_group_target: None,
+            group_new_input: None,
             icon_prefetch: IconPrefetch::default(),
             update: crate::updater::Phase::Idle,
             ping: crate::updater::PingPhase::Idle,
@@ -258,8 +287,61 @@ impl CsmanApp {
         self.overlay_back = None;
     }
 
+    /// 打开备忘录编辑模式（区块加号 / 菜单 / 编辑按钮入口）：创建输入框并进子页面。
+    /// index 为 None 表示新建。
+    pub fn open_note_editor(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        let project = self.projects.get(self.selected.unwrap_or(usize::MAX));
+        let note: Option<crate::model::Note> =
+            index.and_then(|i| project.and_then(|p| p.notes.get(i)).cloned());
+        let title = note.as_ref().map(|n| n.title.clone()).unwrap_or_default();
+        let content = note.as_ref().map(|n| n.content.clone()).unwrap_or_default();
+        let title_input = cx.new(|cx| TextInput::new("标题", title, cx));
+        let content_input = cx.new(|cx| {
+            let mut input = TextInput::new_multiline("正文（支持 Markdown）", content, cx);
+            input.set_fill_height(true);
+            input
+        });
+        self.note_title_input = Some(title_input);
+        self.note_content_input = Some(content_input);
+        self.note_page = Some(NotePage::Editing(index));
+    }
+
+    /// 关闭备忘录子页面（阅读 / 编辑都从这退），输入框一并清理。
+    pub fn close_note_page(&mut self) {
+        self.note_page = None;
+        self.note_title_input = None;
+        self.note_content_input = None;
+    }
+
     /// 关闭当前弹窗：有上一层弹窗时返回上一层（如参数面板 → 变量编辑），否则整体关闭。
-    pub fn dismiss_overlay(&mut self) {
+    /// 表单有未保存的修改时，先弹「确定放弃」确认，避免点遮罩 / 取消一下就清掉输入。
+    pub fn dismiss_overlay(&mut self, cx: &mut Context<Self>) {
+        // 放弃确认的「取消 / 遮罩 / ×」= 继续编辑：无损回到原表单（输入一直保留着）
+        if matches!(
+            self.overlay,
+            Some(Overlay::Confirm(ConfirmKind::DiscardForm))
+        ) {
+            self.overlay = self.dismiss_form.take();
+            self.overlay_back = self.dismiss_back.take();
+            self.menu = None;
+            return;
+        }
+        let dirty = self
+            .form
+            .as_ref()
+            .map(|form| form.dirty(cx))
+            .unwrap_or(false);
+        if dirty && !matches!(self.overlay, Some(Overlay::Confirm(_))) {
+            let Some(current) = self.overlay else {
+                return;
+            };
+            // 只换 overlay 不动 form：确认弹窗的取消能完整恢复编辑中的输入
+            self.dismiss_form = Some(current);
+            self.dismiss_back = self.overlay_back.take();
+            self.overlay = Some(Overlay::Confirm(ConfirmKind::DiscardForm));
+            self.menu = None;
+            return;
+        }
         let back = self.overlay_back.take();
         match back {
             Some(back) => self.open_overlay(back),
@@ -275,6 +357,11 @@ impl CsmanApp {
         self.migrate_source = None;
         self.editing_var = None;
         self.overlay_back = None;
+        self.dismiss_form = None;
+        self.dismiss_back = None;
+        self.rename_group_source = None;
+        self.remove_group_target = None;
+        self.group_new_input = None;
     }
 
     /// 先选保存位置，再打开导出备份的密码弹窗。
@@ -339,6 +426,19 @@ impl CsmanApp {
             x,
             y,
             show_add: false,
+            group: String::new(),
+        });
+    }
+
+    /// 侧栏分组标题的右键菜单（携带目标组名）。
+    pub fn open_group_menu(&mut self, group: &str, x: Pixels, y: Pixels) {
+        self.menu = Some(MenuState {
+            kind: MenuKind::Group,
+            target: 0,
+            x,
+            y,
+            show_add: false,
+            group: group.to_string(),
         });
     }
 
@@ -352,6 +452,13 @@ impl CsmanApp {
         }
         self.config.collapsed_groups = self.collapsed.iter().cloned().collect();
         self.persist_config();
+    }
+
+    /// 切换设置侧栏某分组的展开 / 收起（仅会话内记忆，不写配置）。
+    pub fn toggle_settings_group(&mut self, name: &str) {
+        if !self.settings_nav_collapsed.remove(name) {
+            self.settings_nav_collapsed.insert(name.to_string());
+        }
     }
 
     pub fn toggle_script_visibility(&mut self) {

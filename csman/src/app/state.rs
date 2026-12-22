@@ -1,4 +1,4 @@
-use gpui::{Entity, Pixels};
+use gpui::{App, Entity, Pixels};
 
 use crate::ui::input::TextInput;
 
@@ -13,6 +13,13 @@ pub const SETTINGS_PAGES: [&str; 10] = [
     "备份与恢复",
     "存储",
     "介绍",
+];
+
+/// 设置侧栏导航分组：组名 + 组内页面索引（对应 SETTINGS_PAGES 下标）。
+pub const SETTINGS_GROUPS: &[(&str, &[usize])] = &[
+    ("项目", &[3, 0, 1, 2]), // 分组、连接、编辑器、行内操作
+    ("外观", &[4, 5]),       // 界面、图标
+    ("应用", &[6, 7, 8, 9]), // 命令行、备份与恢复、存储、介绍
 ];
 
 /// 当前显示的弹窗。
@@ -42,6 +49,10 @@ pub enum Overlay {
     ImportYaml,
     ConnectionPicker,
     Health,
+    /// 设置页新建分组弹窗（单字段 group_name）。
+    GroupCreate,
+    /// 设置页重命名分组弹窗（目标组名在 app.rename_group_source）。
+    GroupRename,
     Confirm(ConfirmKind),
 }
 
@@ -59,6 +70,20 @@ pub enum ConfirmKind {
     ResetRowActions,
     /// 运行开启了「运行前确认」的脚本。
     RunScript { script: usize },
+    /// 移出项目备忘录（带确认）。
+    RemoveNote { note: usize },
+    /// 表单有未保存的修改时点遮罩 / 取消 / 关闭：确认放弃后才真正走关闭流程。
+    /// 无数据：被中断的表单与返回层暂存在 app.dismiss_form / app.dismiss_back。
+    DiscardForm,
+    /// 删除分组：成员项目移入未分组（目标组名在 app.remove_group_target）。
+    RemoveGroup,
+}
+
+/// 备忘录子页面状态：阅读某条，或编辑（Some = 改已有，None = 新建）。
+#[derive(Clone, Copy)]
+pub enum NotePage {
+    Reading(usize),
+    Editing(Option<usize>),
 }
 
 #[derive(Clone, Copy)]
@@ -67,6 +92,8 @@ pub enum MenuKind {
     AddMenu,
     Row(&'static str),
     Script,
+    /// 侧栏分组标题的右键菜单（组名在 MenuState.group）。
+    Group,
 }
 
 pub struct MenuState {
@@ -76,6 +103,8 @@ pub struct MenuState {
     pub y: Pixels,
     /// 项目右键菜单的「添加…」子面板是否展开（悬停或点击行时置位）。
     pub show_add: bool,
+    /// 分组右键菜单的目标组名（MenuKind::Group 用）。
+    pub group: String,
 }
 
 pub struct SettingsState {
@@ -89,6 +118,8 @@ pub struct FormState {
     pub overlay: Overlay,
     pub fields: Vec<(String, Entity<TextInput>)>,
     pub flags: Vec<(&'static str, bool)>,
+    /// 打开时的输入快照（与 fields 同序）：判断「有没有改动」用。
+    pub initial: Vec<(String, String)>,
 }
 
 impl FormState {
@@ -97,6 +128,26 @@ impl FormState {
             .iter()
             .find(|(name, _)| *name == key)
             .map(|(_, input)| input)
+    }
+
+    /// 任一输入框的内容与打开时不同即视为有改动。
+    pub fn dirty(&self, cx: &App) -> bool {
+        self.fields.iter().any(|(key, input)| {
+            let current = input.read(cx).content();
+            match self.initial.iter().find(|(name, _)| name == key) {
+                Some((_, initial)) => &current != initial,
+                None => !current.is_empty(),
+            }
+        })
+    }
+
+    /// 保存成功后把当前值记为新的基线，关闭弹窗不再触发「放弃」确认。
+    pub fn sync_initial(&mut self, cx: &App) {
+        self.initial = self
+            .fields
+            .iter()
+            .map(|(key, input)| (key.clone(), input.read(cx).content()))
+            .collect();
     }
 
     pub fn flag(&self, key: &str) -> bool {

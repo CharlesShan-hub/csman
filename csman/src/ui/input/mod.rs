@@ -14,8 +14,8 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    Render, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
-    actions, div, fill, point, prelude::*, px, relative, size,
+    Render, ShapedLine, SharedString, Style, TextAlign, TextRun, UTF16Selection, UnderlineStyle,
+    Window, actions, div, fill, point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -88,6 +88,8 @@ pub struct TextInput {
     last_line_height: Pixels,
     last_bounds: Option<Bounds<Pixels>>,
     multiline: bool,
+    /// 多行输入框是否撑满父容器高度（默认固定 240px，备忘录全屏编辑页用）。
+    fill_height: bool,
     is_selecting: bool,
 }
 
@@ -122,8 +124,14 @@ impl TextInput {
             last_line_height: px(0.),
             last_bounds: None,
             multiline,
+            fill_height: false,
             is_selecting: false,
         }
+    }
+
+    /// 多行输入框改为撑满父容器高度（备忘录全屏编辑页用）。
+    pub fn set_fill_height(&mut self, fill: bool) {
+        self.fill_height = fill;
     }
 
     pub fn content(&self) -> String {
@@ -143,8 +151,17 @@ impl TextInput {
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let multiline = self.multiline;
+        let height: gpui::Length = if multiline {
+            if self.fill_height {
+                relative(1.).into()
+            } else {
+                px(240.).into()
+            }
+        } else {
+            px(34.).into()
+        };
         let container = div()
-            .h(if multiline { px(240.) } else { px(34.) })
+            .h(height)
             .w_full()
             .px(px(10.))
             .flex()

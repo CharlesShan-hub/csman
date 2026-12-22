@@ -37,8 +37,12 @@ pub(super) fn confirm(
                     .child(message),
             ),
     );
-    // 「只影响记录」的提示只对移出 / 删除类确认有意义；运行脚本是真实执行命令，不显示
-    if !matches!(kind, ConfirmKind::RunScript { .. }) {
+    // 「只影响记录」的提示只对移出 / 删除类确认有意义；运行脚本是真实执行命令，
+    // 放弃修改是丢输入，都不显示
+    if !matches!(
+        kind,
+        ConfirmKind::RunScript { .. } | ConfirmKind::DiscardForm
+    ) {
         body = body.child(
             div()
                 .mt(px(8.))
@@ -48,35 +52,78 @@ pub(super) fn confirm(
         );
     }
 
-    let footer = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(cancel_button(cx))
-        .child(
-            div()
-                .id("confirm-ok")
-                .h(px(32.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .bg(color(DANGER))
-                .cursor_pointer()
-                .hover(|style| style.bg(color(DANGER_HOVER)))
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(widgets::text_color(0xffff_ffu32))
-                .child("确认")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.apply_confirm(kind);
-                    this.close_overlay();
-                    cx.notify();
-                })),
-        );
+    let footer = match kind {
+        // 放弃修改：取消 = 继续编辑（dismiss_overlay 恢复原表单），确认 = 真正丢弃
+        ConfirmKind::DiscardForm => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(cancel_button(cx))
+            .child(
+                div()
+                    .id("confirm-discard")
+                    .h(px(32.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .bg(color(DANGER))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(color(DANGER_HOVER)))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(widgets::text_color(0xffff_ffu32))
+                    .child("放弃")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let back = this.dismiss_back.take();
+                        match back {
+                            Some(back) => this.open_overlay(back),
+                            None => this.close_overlay(),
+                        }
+                        this.status = "已放弃修改".into();
+                        cx.notify();
+                    })),
+            ),
+        _ => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(cancel_button(cx))
+            .child(
+                div()
+                    .id("confirm-ok")
+                    .h(px(32.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .bg(color(DANGER))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(color(DANGER_HOVER)))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(widgets::text_color(0xffff_ffu32))
+                    .child("确认")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.apply_confirm(kind);
+                        this.close_overlay();
+                        cx.notify();
+                    })),
+            ),
+    };
 
-    ("确认操作", 420., body, footer)
+    (
+        if matches!(kind, ConfirmKind::DiscardForm) {
+            "放弃修改"
+        } else {
+            "确认操作"
+        },
+        420.,
+        body,
+        footer,
+    )
 }
 
 fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
@@ -147,5 +194,22 @@ fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
                 .map(|s| s.name.as_str())
                 .unwrap_or("")
         ),
+        ConfirmKind::RemoveNote { note } => format!(
+            "确定移出备忘录「{}」吗？",
+            project
+                .and_then(|p| p.notes.get(note))
+                .map(|n| n.title.as_str())
+                .unwrap_or("")
+        ),
+        ConfirmKind::RemoveGroup => {
+            let target = app.remove_group_target.as_deref().unwrap_or("");
+            let count = app
+                .projects
+                .iter()
+                .filter(|project| project.group.trim() == target)
+                .count();
+            format!("确定删除分组「{target}」吗？组内 {count} 个项目将移入未分组。")
+        }
+        ConfirmKind::DiscardForm => "输入还没有保存，确定放弃吗？".into(),
     }
 }

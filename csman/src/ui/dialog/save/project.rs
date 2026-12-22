@@ -35,6 +35,16 @@ pub(super) fn save(
     let mut moved = 0;
     if let Some(old) = old_project.filter(|p| p.name != name) {
         moved = migrate_project_secrets(&old, &name);
+        // 隐藏状态按项目名索引：改名同步，避免隐藏标记丢失
+        if let Some(position) = app
+            .config
+            .hidden_projects
+            .iter()
+            .position(|hidden| hidden == &old.name)
+        {
+            app.config.hidden_projects[position] = name.clone();
+            app.persist_config();
+        }
     }
     app.reload_data();
     if let Some(position) = app.projects.iter().position(|p| p.name == name) {

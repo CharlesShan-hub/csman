@@ -278,6 +278,155 @@ impl CsmanApp {
         }
     }
 
+    // ---------- 分组管理 ----------
+
+    /// 校验组名：非空、非保留名、不与现有组重名（exclude 为重命名时的自身旧名）。
+    fn validate_group_name(&self, name: &str, exclude: Option<&str>) -> Result<(), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("分组名不能为空".into());
+        }
+        if model::is_archive_group(trimmed) {
+            return Err(format!("「{trimmed}」是保留分组名，不能作为普通分组名"));
+        }
+        if self
+            .config
+            .groups
+            .iter()
+            .any(|g| g == trimmed && Some(g.as_str()) != exclude)
+        {
+            return Err(format!("分组已存在：{trimmed}"));
+        }
+        Ok(())
+    }
+
+    /// 新建分组（设置页弹窗 / 项目表单就地新建共用）。
+    pub fn create_group(&mut self, name: &str) -> Result<(), String> {
+        self.validate_group_name(name, None)?;
+        self.config.groups.push(name.trim().to_string());
+        self.persist_config();
+        Ok(())
+    }
+
+    /// 重命名分组：config 三处 + YAML 所有成员（group / archived_from）联动，原位保序。
+    pub fn rename_group(&mut self, old: &str, new: &str) -> Result<(), String> {
+        let new = new.trim();
+        self.validate_group_name(new, Some(old))?;
+        if old == new {
+            return Ok(());
+        }
+        model::rename_group_entries(old, new)?;
+        for group in self
+            .config
+            .groups
+            .iter_mut()
+            .chain(self.config.collapsed_groups.iter_mut())
+            .chain(self.config.hidden_groups.iter_mut())
+        {
+            if group == old {
+                *group = new.to_string();
+            }
+        }
+        if self.collapsed.remove(old) {
+            self.collapsed.insert(new.to_string());
+        }
+        self.persist_config();
+        Ok(())
+    }
+
+    /// 解散分组：成员项目移入未分组，config 里的组名与折叠 / 隐藏状态一并移除。
+    pub fn dissolve_group(&mut self, group: &str) {
+        match model::dissolve_group_entries(group) {
+            Ok(()) => {
+                self.config.groups.retain(|g| g != group);
+                self.config.collapsed_groups.retain(|g| g != group);
+                self.config.hidden_groups.retain(|g| g != group);
+                self.collapsed.remove(group);
+                self.persist_config();
+                self.reload_data();
+                self.status = format!("已删除分组「{group}」，成员项目移入未分组");
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 归档项目：进归档分组，原分组记进 YAML 的 archived_from。
+    pub fn archive_project(&mut self, index: usize) {
+        let Some(project) = self.projects.get(index) else {
+            return;
+        };
+        let name = project.name.clone();
+        match model::archive_project_entry(&name) {
+            Ok(()) => {
+                self.reload_data();
+                self.status = format!("已归档项目：{name}");
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 取消归档：回 archived_from 记录的原分组（原分组已不在则回未分组）。
+    pub fn unarchive_project(&mut self, index: usize) {
+        let Some(project) = self.projects.get(index) else {
+            return;
+        };
+        let name = project.name.clone();
+        // 现存组 = config.groups + 其它项目的 group（归档名除外）
+        let mut existing: Vec<String> = self.config.groups.clone();
+        for other in &self.projects {
+            let group = other.group.trim();
+            if !group.is_empty()
+                && !model::is_archive_group(group)
+                && other.name != name
+                && !existing.iter().any(|g| g == group)
+            {
+                existing.push(group.to_string());
+            }
+        }
+        match model::unarchive_project_entry(&name, &existing) {
+            Ok(()) => {
+                self.reload_data();
+                self.status = format!("已取消归档：{name}");
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 切换分组可见性：归档组走 archive_visible，普通组走 hidden_groups。
+    pub fn toggle_group_visibility(&mut self, group: &str) {
+        if model::is_archive_group(group) {
+            self.config.archive_visible = !self.config.archive_visible;
+            self.status = if self.config.archive_visible {
+                "已显示归档分组".into()
+            } else {
+                "已隐藏归档分组".into()
+            };
+        } else if let Some(pos) = self.config.hidden_groups.iter().position(|g| g == group) {
+            self.config.hidden_groups.remove(pos);
+            self.status = format!("已显示分组：{group}");
+        } else {
+            self.config.hidden_groups.push(group.to_string());
+            self.status = format!("已隐藏分组：{group}");
+        }
+        self.persist_config();
+    }
+
+    /// 切换项目可见性（按项目名，存 config.hidden_projects）。
+    pub fn toggle_project_visibility(&mut self, index: usize) {
+        let Some(project) = self.projects.get(index) else {
+            return;
+        };
+        let name = project.name.clone();
+        if let Some(pos) = self.config.hidden_projects.iter().position(|n| n == &name) {
+            self.config.hidden_projects.remove(pos);
+            self.status = format!("已显示项目：{name}");
+        } else {
+            self.config.hidden_projects.push(name.clone());
+            self.status = format!("已隐藏项目：{name}");
+        }
+        self.persist_config();
+    }
+
     /// 确认弹窗点「确认」后执行对应操作。
     pub fn apply_confirm(&mut self, kind: ConfirmKind) {
         match kind {
@@ -337,6 +486,15 @@ impl CsmanApp {
                     self.remove_named_row("secrets", &key);
                 }
             }
+            ConfirmKind::RemoveNote { note } => {
+                let title = self
+                    .current_project()
+                    .and_then(|p| p.notes.get(note))
+                    .map(|note| note.title.clone());
+                if let Some(title) = title {
+                    self.remove_named_row("notes", &title);
+                }
+            }
             ConfirmKind::RemoveDatabase(row) => {
                 let name = self
                     .current_project()
@@ -357,6 +515,15 @@ impl CsmanApp {
             }
             ConfirmKind::ResetRowActions => self.reset_row_actions(),
             ConfirmKind::RunScript { script } => self.run_confirmed_script(script),
+            // 放弃修改不走这里：确认弹窗的「放弃」按钮单独处理（要回上一层表单链），
+            // 「取消」由 dismiss_overlay 恢复原表单
+            ConfirmKind::RemoveGroup => {
+                let target = self.remove_group_target.take().unwrap_or_default();
+                if !target.is_empty() {
+                    self.dissolve_group(&target);
+                }
+            }
+            ConfirmKind::DiscardForm => {}
         }
     }
 

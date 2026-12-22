@@ -22,7 +22,7 @@ pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl 
                 Ok(message) => {
                     this.status = message;
                     // 有上一层弹窗（如参数面板）时保存完回去继续，否则整体关闭
-                    this.dismiss_overlay();
+                    this.dismiss_overlay(cx);
                 }
                 Err(err) => this.status = err,
             }
@@ -47,7 +47,7 @@ pub(super) fn cancel_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
         .text_color(widgets::text_color(TEXT))
         .child("取消")
         .on_click(cx.listener(|this, _, _, cx| {
-            this.dismiss_overlay();
+            this.dismiss_overlay(cx);
             cx.notify();
         }))
 }
@@ -124,11 +124,10 @@ pub(super) fn browse_field(
                     _ => None,
                 };
                 if let Some(path) = picked {
-                    target
-                        .update(cx, |input, cx| {
-                            input.set_content(&path.display().to_string(), cx)
-                        })
-                        .ok();
+                    // 强引用 Entity::update 在 0.3.0 起直接返回闭包结果，不再包 Result
+                    target.update(cx, |input, cx| {
+                        input.set_content(&path.display().to_string(), cx)
+                    });
                 }
             })
             .detach();

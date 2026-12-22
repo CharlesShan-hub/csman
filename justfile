@@ -1,3 +1,8 @@
+# 开发调试运行：debug 构建 csman 并启动（在 csman/ 目录执行）
+# 用「;」连接 sh 与 PowerShell 通用（Windows PowerShell 5.1 不支持「&&」）
+run:
+    cd csman; cargo run
+
 # 一键打包当前平台 → dist/csman-v{version}-{win64|linux-{arch}}.zip
 # Windows：复用 build-rust.ps1；Linux：arch 取 uname -m（x86_64 / aarch64 两台 Linux 机通用）
 # Linux 依赖：cargo、zip；并行度在 ~/.cargo/config.toml 里 [build] jobs 控制

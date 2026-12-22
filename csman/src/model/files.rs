@@ -54,6 +54,9 @@ pub(crate) struct ProjectEntry {
     pub(crate) databases: BTreeMap<String, Value>,
     #[serde(default)]
     pub(crate) secrets: BTreeMap<String, Value>,
+    /// 项目备忘录（标题 → Markdown 正文或 {content: 正文}）。
+    #[serde(default)]
+    pub(crate) notes: BTreeMap<String, Value>,
 }
 
 #[derive(Default, Deserialize)]

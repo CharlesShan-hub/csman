@@ -248,3 +248,125 @@ pub(super) fn opens_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
     )
     .child(body)
 }
+
+/// 备忘录区块：标题 + 首行摘要 + 行内编辑 / 移出；点击行进入阅读子页面。
+/// 加号直接进子页面新建（Markdown 编辑要大屏，不走弹窗）。
+pub(super) fn notes_section(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
+    let project = &app.projects[index];
+    let mut body = div().px(px(16.)).pb(px(14.));
+    for (row_index, note) in project.notes.iter().enumerate() {
+        let summary = note.summary();
+        let note_index = row_index;
+        let open_hint = "打开备忘录阅读";
+        let edit_hint = "编辑备忘录";
+        let remove_hint = "移出备忘录（确认后删除）";
+        let row = div()
+            .id(("note-row", row_index))
+            .h(px(32.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .child(widgets::icon("file-text", 14., 0.55))
+            .child(
+                div()
+                    .w(px(150.))
+                    .flex_shrink_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(widgets::text_color(TEXT))
+                    .child(note.title.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child(summary),
+            )
+            // 行内编辑：stop_propagation 避免冒泡触发整行的「打开」
+            .child(
+                div()
+                    .id(("note-inline-edit", row_index))
+                    .cursor_pointer()
+                    .child(widgets::small_button("pencil", false))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        set_hint(this, *hovered, edit_hint);
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_note_editor(Some(note_index), cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id(("note-inline-remove", row_index))
+                    .cursor_pointer()
+                    .child(widgets::small_button("x", true))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        set_hint(this, *hovered, remove_hint);
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.overlay = Some(Overlay::Confirm(ConfirmKind::RemoveNote {
+                            note: note_index,
+                        }));
+                        this.overlay_back = None;
+                        cx.notify();
+                    })),
+            )
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                set_hint(this, *hovered, open_hint);
+                cx.notify();
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.note_page = Some(NotePage::Reading(note_index));
+                cx.notify();
+            }));
+        body = body.child(row);
+    }
+    // 加号进子页面新建（不走弹窗）
+    div()
+        .mb(px(10.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(CARD))
+        .child(
+            div()
+                .px(px(16.))
+                .pt(px(12.))
+                .pb(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(widgets::section_title("file-text", "备忘录", project.notes.len()))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("add-note")
+                        .w(px(26.))
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(color(CARD_HOVER)))
+                        .child(widgets::icon("plus", 14., 0.7))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_note_editor(None, cx);
+                            cx.notify();
+                        })),
+                ),
+        )
+        .child(body)
+}

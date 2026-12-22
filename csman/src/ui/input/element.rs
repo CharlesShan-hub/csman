@@ -12,14 +12,6 @@ pub(super) struct PrepaintState {
     selections: Vec<PaintQuad>,
 }
 
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TextElement {
     type RequestLayoutState = ();
     type PrepaintState = PrepaintState;
@@ -182,7 +174,7 @@ impl Element for TextElement {
                 bounds.left(),
                 bounds.top() + line_height * index as f32,
             );
-            line.paint(origin, line_height, window, cx).unwrap();
+            line.paint(origin, line_height, TextAlign::Left, None, window, cx).unwrap();
         }
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()

@@ -1,5 +1,16 @@
 use super::*;
 
+// ---------- 归档 / 保留分组 ----------
+
+/// 归档分组的固定显示名（保留组，不能作为普通分组名）。
+pub const ARCHIVE_GROUP: &str = "归档";
+
+/// 是否归档保留组名（「Archive」不分大小写）。保留名拦截与归档判定共用。
+pub fn is_archive_group(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed == ARCHIVE_GROUP || trimmed.eq_ignore_ascii_case("Archive")
+}
+
 // ---------- 配置 ----------
 
 #[derive(Default, Clone, Deserialize)]
@@ -20,6 +31,15 @@ pub struct ConfigFile {
     pub terminal_paths: BTreeMap<String, String>,
     #[serde(default)]
     pub collapsed_groups: Vec<String>,
+    /// 侧栏隐藏的分组（归档组除外，归档组用 archive_visible）。
+    #[serde(default)]
+    pub hidden_groups: Vec<String>,
+    /// 侧栏隐藏的项目（按项目名）。
+    #[serde(default)]
+    pub hidden_projects: Vec<String>,
+    /// 归档分组是否在侧栏显示（默认 false = 不可见）。
+    #[serde(default)]
+    pub archive_visible: bool,
     #[serde(default)]
     pub row_actions: BTreeMap<String, bool>,
     #[serde(default)]
@@ -103,6 +123,21 @@ pub fn save_config(config: &ConfigFile) -> Result<(), String> {
         map,
         "collapsed_groups",
         (!config.collapsed_groups.is_empty()).then(|| string_sequence(&config.collapsed_groups)),
+    );
+    set_or_remove(
+        map,
+        "hidden_groups",
+        (!config.hidden_groups.is_empty()).then(|| string_sequence(&config.hidden_groups)),
+    );
+    set_or_remove(
+        map,
+        "hidden_projects",
+        (!config.hidden_projects.is_empty()).then(|| string_sequence(&config.hidden_projects)),
+    );
+    set_or_remove(
+        map,
+        "archive_visible",
+        config.archive_visible.then_some(Value::Bool(true)),
     );
     set_or_remove(
         map,

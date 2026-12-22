@@ -13,7 +13,7 @@ mod project;
 mod row;
 
 pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<CsmanApp>) -> Result<String, String> {
-    match overlay {
+    let result = match overlay {
         Overlay::Project(index) => project::save(app, index, cx),
         Overlay::Connection(index) => connection::save(app, index, cx),
         Overlay::ProjectConnection => connection::save_new_for_project(app, cx),
@@ -33,8 +33,17 @@ pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<C
         Overlay::ImportYaml => save_import_yaml(app, cx),
         Overlay::BackupExport => save_backup_export(app, cx),
         Overlay::BackupRestore => save_backup_restore(app, cx),
+        Overlay::GroupCreate => save_group_create(app, cx),
+        Overlay::GroupRename => save_group_rename(app, cx),
         _ => Ok("设置已保存".into()),
+    };
+    // 保存成功后把当前输入记为新基线：之后的关闭弹窗不再触发「放弃」确认
+    if result.is_ok() {
+        if let Some(form) = app.form.as_mut() {
+            form.sync_initial(cx);
+        }
     }
+    result
 }
 
 fn save_editor(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanApp>) -> Result<String, String> {
@@ -153,6 +162,30 @@ fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<St
         return Err("请先粘贴 YAML".into());
     }
     crate::actions::import_yaml(app, &raw, cx)
+}
+
+/// 设置页新建分组：校验（保留名 / 重名）在 create_group 里。
+fn save_group_create(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let name = form_value(app, "group_name", cx);
+    app.create_group(&name)?;
+    Ok(format!("已新建分组：{}", name.trim()))
+}
+
+/// 设置页重命名分组：config 三处 + YAML 成员联动在 rename_group 里。
+fn save_group_rename(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+    let old = app
+        .rename_group_source
+        .clone()
+        .ok_or("未选择要重命名的分组")?;
+    let new = form_value(app, "group_name", cx);
+    let new = new.trim().to_string();
+    app.rename_group(&old, &new)?;
+    app.reload_data();
+    if old == new {
+        Ok(format!("分组「{old}」未变化"))
+    } else {
+        Ok(format!("已重命名分组：{old} → {new}"))
+    }
 }
 
 fn save_backup_export(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
