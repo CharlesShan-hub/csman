@@ -288,22 +288,5 @@ fn terminal_path(app: &CsmanApp, key: &str) -> Option<String> {
             .find(|p| Path::new(p).is_dir())
             .map(str::to_string);
     }
-    which(key)
-}
-
-fn which(name: &str) -> Option<String> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        for ext in ["exe", "cmd", "bat"] {
-            let candidate = dir.join(format!("{name}.{ext}"));
-            if candidate.is_file() {
-                return Some(candidate.display().to_string());
-            }
-        }
-        let direct = dir.join(name);
-        if direct.is_file() {
-            return Some(direct.display().to_string());
-        }
-    }
-    None
+    crate::actions::which(key).map(|p| p.display().to_string())
 }

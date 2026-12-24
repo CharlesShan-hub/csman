@@ -94,15 +94,82 @@ fn askpass_env(password: &str) -> Option<Vec<(String, String)>> {
     ])
 }
 
-pub fn connect_ssh(config: &ConfigFile, project: &Project, connection: &Connection) -> Result<(), String> {
+/// 直接执行 `ssh` 所需的信息：argv（不含程序名）、可复制到 shell 的展示命令、自动输密码环境变量。
+pub struct SshInvocation {
+    pub program: &'static str,
+    pub args: Vec<String>,
+    pub command: String,
+    pub env: Vec<(String, String)>,
+}
+
+fn ssh_args(
+    user: &str,
+    host: &str,
+    port: Option<&str>,
+    accept_new: bool,
+    remote: &[String],
+) -> Vec<String> {
+    let mut args = Vec::new();
+    if accept_new {
+        args.push("-o".to_string());
+        args.push("StrictHostKeyChecking=accept-new".to_string());
+    }
+    if let Some(port) = port.filter(|port| !port.is_empty()) {
+        args.push("-p".to_string());
+        args.push(port.to_string());
+    }
+    let target = if user.is_empty() {
+        host.to_string()
+    } else {
+        format!("{user}@{host}")
+    };
+    args.push(target);
+    args.extend(remote.iter().cloned());
+    args
+}
+
+/// 构造一次 ssh 调用（含免密）：既有 GUI 新终端与 CLI 直接执行共用。
+pub fn ssh_invocation(connection: &Connection, remote: &[String]) -> SshInvocation {
     let password = crate::secrets::get(&crate::secrets::global_service(), &connection.name);
     let env = password.as_deref().and_then(askpass_env).unwrap_or_default();
     // 首连自动接受新主机密钥：askpass 被强制接管时，确认指纹会反复弹同一问题。
-    let command = ssh_command(
+    let accept_new = !env.is_empty();
+    let args = ssh_args(
         &connection.user,
         &connection.host,
         connection.port.as_deref(),
-        !env.is_empty(),
+        accept_new,
+        remote,
     );
-    spawn_terminal_env(config, Path::new(&project.path), &command, &env)
+    let mut command = ssh_command(
+        &connection.user,
+        &connection.host,
+        connection.port.as_deref(),
+        accept_new,
+    );
+    for token in remote {
+        command.push(' ');
+        if token.is_empty() {
+            command.push_str("\"\"");
+        } else {
+            command.push_str(&super::script_run::quote_arg(token));
+        }
+    }
+    SshInvocation {
+        program: "ssh",
+        args,
+        command,
+        env,
+    }
+}
+
+/// 在终端发起 SSH（GUI 行为不变）。
+pub fn connect_ssh(config: &ConfigFile, project: &Project, connection: &Connection) -> Result<(), String> {
+    let invocation = ssh_invocation(connection, &[]);
+    spawn_terminal_env(
+        config,
+        Path::new(&project.path),
+        &invocation.command,
+        &invocation.env,
+    )
 }

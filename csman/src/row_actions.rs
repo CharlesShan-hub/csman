@@ -1,6 +1,6 @@
-//! 资源行动作目录，对应 Python 版 `row_actions.py`。
+//! 资源行动作目录。
 //!
-//! 每个动作可以显示在行尾，也可以收进 `…` 菜单；默认值保持与 Python 版一致。
+//! 每个动作可以显示在行尾，也可以收进 `…` 菜单；默认位置与顺序集中在 `ACTIONS`。
 
 use crate::model::ConfigFile;
 
@@ -318,7 +318,7 @@ pub fn inline_ids(config: &ConfigFile, kind: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// 行尾「…」菜单里的固定项，跟随「导出 YAML」的位置，与 Python 版一致。
+/// 行尾「…」菜单里的固定项，跟随「导出 YAML」的位置排列。
 pub const IMPORT_YAML: RowAction = RowAction {
     id: "import_yaml",
     label: "导入 YAML",

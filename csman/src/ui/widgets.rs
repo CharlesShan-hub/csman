@@ -14,8 +14,8 @@ pub fn text_color(value: impl Into<u32>) -> Hsla {
     color(value).into()
 }
 
-/// 把任意字符串组合成稳定的 ElementId（GPUI 只接受 &str 或单一数字）。
-pub fn hash_id(prefix: &str, value: &str) -> u64 {
+/// 把前缀与任意可哈希值组合成稳定的 ElementId（GPUI 只接受 &str 或单一数字）。
+pub fn hash_id<T: std::hash::Hash + ?Sized>(prefix: &str, value: &T) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();

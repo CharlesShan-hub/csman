@@ -200,87 +200,309 @@ pub fn download(
     Ok(())
 }
 
-/// 下载文件大小下限（防止把错误页 / 空响应当成新版本）。
-const MIN_EXE_BYTES: u64 = 1_000_000;
+/// 主程序最小字节数（防止把错误页 / 空响应当成新版本）。
+const MIN_GUI_BYTES: u64 = 1_000_000;
 
-/// 更新包里的二进制名：Windows/Linux zip 是 csman.exe / csman，mac zip 是
-/// csman.app/Contents/MacOS/csman——统一按「路径以 /<exe_name> 结尾」匹配。
-fn binary_name() -> &'static str {
-    if cfg!(target_os = "windows") { "csman.exe" } else { "csman" }
+/// 命令行组件最小字节数（同样防错误页 / 半截文件；正常构建远大于此值）。
+const MIN_CLI_BYTES: u64 = 100_000;
+
+/// 随安装包同行的可执行组件：都在主程序旁（macOS 同在 csman.app/Contents/MacOS），
+/// 更新解压 / 备份回滚 / 清理 `.old` / 启动自愈都按这份清单统一处理。
+#[derive(Clone, Copy, Debug)]
+pub struct Component {
+    /// 界面显示名。
+    pub label: &'static str,
+    /// 安装目录中的文件名。
+    pub file_name: &'static str,
+    /// 发布 zip 里的预期完整路径。
+    pub zip_path: &'static str,
+    /// 有效文件的最小字节数。
+    pub min_bytes: u64,
 }
 
-/// 当前二进制的备份文件名（更新失败回滚 + 启动时清理都靠它）。
-fn backup_name() -> &'static str {
-    if cfg!(target_os = "windows") { "csman.exe.old" } else { "csman.old" }
+#[cfg(target_os = "windows")]
+const MANIFEST: &[Component] = &[
+    Component {
+        label: "主程序",
+        file_name: "csman.exe",
+        zip_path: "csman/csman.exe",
+        min_bytes: MIN_GUI_BYTES,
+    },
+    Component {
+        label: "命令行",
+        file_name: "csman-cli.exe",
+        zip_path: "csman/csman-cli.exe",
+        min_bytes: MIN_CLI_BYTES,
+    },
+];
+
+#[cfg(target_os = "macos")]
+const MANIFEST: &[Component] = &[
+    Component {
+        label: "主程序",
+        file_name: "csman",
+        zip_path: "csman.app/Contents/MacOS/csman",
+        min_bytes: MIN_GUI_BYTES,
+    },
+    Component {
+        label: "命令行",
+        file_name: "csman-cli",
+        zip_path: "csman.app/Contents/MacOS/csman-cli",
+        min_bytes: MIN_CLI_BYTES,
+    },
+];
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+const MANIFEST: &[Component] = &[
+    Component {
+        label: "主程序",
+        file_name: "csman",
+        zip_path: "csman/csman",
+        min_bytes: MIN_GUI_BYTES,
+    },
+    Component {
+        label: "命令行",
+        file_name: "csman-cli",
+        zip_path: "csman/csman-cli",
+        min_bytes: MIN_CLI_BYTES,
+    },
+];
+
+/// 组件检查结果（设置 · 介绍页「组件检查」卡片展示）。
+#[derive(Clone, Debug)]
+pub struct ComponentState {
+    pub component: &'static Component,
+    /// 实际文件大小；缺失时为 None。
+    pub size: Option<u64>,
+    /// 是否就位（存在且不小于最小字节数）。
+    pub ok: bool,
 }
 
-/// 从下载好的 zip 里解出主程序到 `to`，返回新程序的字节数。
-/// 只认文件名（zip 根目录或任意层级都可以）。
-pub fn extract_exe(zip_path: &Path, to: &Path) -> Result<u64, String> {
-    let exe_name = binary_name();
-    let file =
-        std::fs::File::open(zip_path).map_err(|err| format!("打开更新包失败：{err}"))?;
-    let mut archive =
-        zip::ZipArchive::new(file).map_err(|err| format!("读取更新包失败：{err}"))?;
-    for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|err| format!("读取更新包条目失败：{err}"))?;
-        let name = entry.name().replace('\\', "/");
-        let is_exe = name == exe_name || name.ends_with(&format!("/{exe_name}"));
-        if !entry.is_file() || !is_exe {
+/// 组件补齐状态（介绍页卡片展示，启动自愈与拉取按钮共用）。
+#[derive(Clone, Debug)]
+pub enum RepairPhase {
+    /// 未拉取过 / 组件齐全。
+    Idle,
+    /// 正在下载同版本发布包并补齐缺失组件。
+    Repairing,
+    /// 补齐成功（带结果说明）。
+    Done(String),
+    /// 补齐失败。
+    Failed(String),
+}
+
+/// 当前程序所在目录：全部组件都在这里（安装目录 / macOS Contents/MacOS）。
+fn install_dir() -> PathBuf {
+    crate::install::exe_dir()
+}
+
+fn inspect_in(dir: &Path) -> Vec<ComponentState> {
+    MANIFEST
+        .iter()
+        .map(|component| {
+            let size = std::fs::metadata(dir.join(component.file_name))
+                .ok()
+                .filter(|meta| meta.is_file())
+                .map(|meta| meta.len());
+            ComponentState {
+                component,
+                size,
+                ok: size.is_some_and(|value| value >= component.min_bytes),
+            }
+        })
+        .collect()
+}
+
+/// 检查安装目录里的全部组件。
+pub fn inspect_components() -> Vec<ComponentState> {
+    inspect_in(&install_dir())
+}
+
+fn missing_in(dir: &Path) -> Vec<&'static Component> {
+    inspect_in(dir)
+        .into_iter()
+        .filter(|state| !state.ok)
+        .map(|state| state.component)
+        .collect()
+}
+
+#[derive(Debug)]
+struct Staged {
+    component: &'static Component,
+    path: PathBuf,
+    size: u64,
+}
+
+fn stage_dir(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    temp_dir().join(format!("stage-{tag}-{}-{nanos}", std::process::id()))
+}
+
+/// 条目匹配：优先清单里的预期完整路径，也接受任意层级的同名文件
+/// （兼容用户用工具重新打包、顶层目录名不同的情况）。
+fn find_entry(entries: &[(usize, String)], component: &Component) -> Option<usize> {
+    let same_name = |name: &str| {
+        name == component.file_name || name.ends_with(&format!("/{}", component.file_name))
+    };
+    entries
+        .iter()
+        .find(|(_, name)| name == component.zip_path)
+        .or_else(|| entries.iter().find(|(_, name)| same_name(name)))
+        .map(|(index, _)| *index)
+}
+
+/// 从 zip 里按清单解出指定组件到独立暂存目录并校验最小字节数。
+/// 任一组件缺失或不完整都整体失败（已创建的暂存目录会被清理）。
+fn extract_to_stage(
+    zip_path: &Path,
+    tag: &str,
+    components: &[&'static Component],
+) -> Result<(PathBuf, Vec<Staged>), String> {
+    let stage = stage_dir(tag);
+    let build = (|| -> Result<Vec<Staged>, String> {
+        std::fs::create_dir_all(&stage)
+            .map_err(|err| format!("创建临时目录失败：{err}"))?;
+        let file =
+            std::fs::File::open(zip_path).map_err(|err| format!("打开更新包失败：{err}"))?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|err| format!("读取更新包失败：{err}"))?;
+
+        let mut entries = Vec::new();
+        for index in 0..archive.len() {
+            let entry = archive
+                .by_index(index)
+                .map_err(|err| format!("读取更新包条目失败：{err}"))?;
+            if entry.is_file() {
+                entries.push((index, entry.name().replace('\\', "/")));
+            }
+        }
+
+        let mut staged = Vec::with_capacity(components.len());
+        for component in components {
+            let index = find_entry(&entries, component).ok_or_else(|| {
+                format!(
+                    "更新包里没有找到{}（{}）",
+                    component.label, component.file_name
+                )
+            })?;
+            let mut entry = archive
+                .by_index(index)
+                .map_err(|err| format!("读取更新包条目失败：{err}"))?;
+            let to = stage.join(component.file_name);
+            let mut out =
+                std::fs::File::create(&to).map_err(|err| format!("创建临时文件失败：{err}"))?;
+            std::io::copy(&mut entry, &mut out)
+                .map_err(|err| format!("解压{}失败：{err}", component.label))?;
+            out.flush()
+                .map_err(|err| format!("解压{}失败：{err}", component.label))?;
+            let size = out
+                .metadata()
+                .map(|meta| meta.len())
+                .map_err(|err| format!("读取解压结果失败：{err}"))?;
+            if size < component.min_bytes {
+                return Err(format!(
+                    "解压出的{}不完整（{size} 字节），已放弃替换",
+                    component.label
+                ));
+            }
+            staged.push(Staged {
+                component,
+                path: to,
+                size,
+            });
+        }
+        Ok(staged)
+    })();
+    match build {
+        Ok(staged) => Ok((stage, staged)),
+        Err(err) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            Err(err)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn mark_executable(path: &Path) {
+    // Unix 上写入的文件不一定保留可执行位，补上再交付
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+}
+
+#[cfg(windows)]
+fn mark_executable(_path: &Path) {}
+
+/// 把暂存的新组件装到 `dir`：先把现有组件改名为 `<文件名>.old` 备份，
+/// 再逐个写入；任一步失败回滚全部已改动的组件。
+/// 返回 (备份路径列表, 新组件总字节数)。
+fn install_staged(staged: &[Staged], dir: &Path) -> Result<(Vec<PathBuf>, u64), String> {
+    let mut backup_pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut installed: Vec<PathBuf> = Vec::new();
+    let mut backups: Vec<PathBuf> = Vec::new();
+
+    for item in staged {
+        let target = dir.join(item.component.file_name);
+        if !target.exists() {
             continue;
         }
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| format!("创建临时目录失败：{err}"))?;
+        let backup = dir.join(format!("{}.old", item.component.file_name));
+        let _ = std::fs::remove_file(&backup);
+        if let Err(err) = std::fs::rename(&target, &backup) {
+            rollback(&installed, &backup_pairs);
+            return Err(format!("备份当前{}失败：{err}", item.component.label));
         }
-        let mut out = std::fs::File::create(to)
-            .map_err(|err| format!("创建临时文件失败：{err}"))?;
-        std::io::copy(&mut entry, &mut out)
-            .map_err(|err| format!("解压失败：{err}"))?;
-        out.flush().map_err(|err| format!("解压失败：{err}"))?;
-        let size = out
-            .metadata()
-            .map(|meta| meta.len())
-            .map_err(|err| format!("读取解压结果失败：{err}"))?;
-        return Ok(size);
+        backup_pairs.push((target, backup.clone()));
+        backups.push(backup);
     }
-    Err(format!("更新包里没有找到 {exe_name}"))
+
+    let mut total = 0u64;
+    for item in staged {
+        let target = dir.join(item.component.file_name);
+        if let Err(err) = std::fs::copy(&item.path, &target) {
+            let _ = std::fs::remove_file(&target);
+            rollback(&installed, &backup_pairs);
+            return Err(format!("写入新{}失败：{err}", item.component.label));
+        }
+        mark_executable(&target);
+        installed.push(target);
+        total += item.size;
+    }
+    Ok((backups, total))
 }
 
-/// 把下载好的 zip 应用到当前安装位置：解出主程序 → 备份旧版 → 替换。
-/// 返回 (旧版本备份路径, 新程序字节数)。失败时自动回滚改名。
-pub fn apply(downloaded_zip: &Path) -> Result<(PathBuf, u64), String> {
-    let extracted = temp_dir().join("csman-new.bin");
-    let _ = std::fs::remove_file(&extracted);
-    let size = extract_exe(downloaded_zip, &extracted)?;
-    if size < MIN_EXE_BYTES {
-        return Err(format!("解压出的程序不完整（{size} 字节），已放弃替换"));
+/// 回滚：删掉本次写入的新文件，再把备份改名还原。
+fn rollback(installed: &[PathBuf], backup_pairs: &[(PathBuf, PathBuf)]) {
+    for target in installed.iter().rev() {
+        let _ = std::fs::remove_file(target);
     }
+    for (target, backup) in backup_pairs.iter().rev() {
+        if backup.exists() {
+            let _ = std::fs::rename(backup, target);
+        }
+    }
+}
 
-    let current = std::env::current_exe().map_err(|err| format!("定位当前程序失败：{err}"))?;
-    let backup = current.with_file_name(backup_name());
-    let _ = std::fs::remove_file(&backup);
-    std::fs::rename(&current, &backup).map_err(|err| format!("备份当前版本失败：{err}"))?;
-    match std::fs::copy(&extracted, &current) {
-        Ok(_) => {
-            #[cfg(not(windows))]
-            {
-                // Unix 上写入的文件不一定保留可执行位，补上再交付
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(
-                    &current,
-                    std::fs::Permissions::from_mode(0o755),
-                );
-            }
-            Ok((backup, size))
-        }
-        Err(err) => {
-            let _ = std::fs::rename(&backup, &current);
-            Err(format!("写入新版本失败：{err}"))
-        }
-    }
+fn apply_in(downloaded_zip: &Path, dir: &Path) -> Result<(Vec<PathBuf>, u64), String> {
+    let all: Vec<&'static Component> = MANIFEST.iter().collect();
+    let (stage, staged) = extract_to_stage(downloaded_zip, "apply", &all)?;
+    let result = install_staged(&staged, dir);
+    let _ = std::fs::remove_dir_all(&stage);
+    result
+}
+
+/// 把下载好的 zip 应用到当前安装位置：按组件清单解出全部组件 → 逐个备份旧版 →
+/// 逐个替换。返回 (旧版本备份路径列表, 新组件总字节数)；失败时自动回滚全部组件。
+pub fn apply(downloaded_zip: &Path) -> Result<(Vec<PathBuf>, u64), String> {
+    let current =
+        std::env::current_exe().map_err(|err| format!("定位当前程序失败：{err}"))?;
+    let dir = current
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "定位当前程序失败：找不到所在目录".to_string())?;
+    apply_in(downloaded_zip, &dir)
 }
 
 /// 启动新版本并退出当前进程。
@@ -292,11 +514,75 @@ pub fn restart() -> Result<(), String> {
     std::process::exit(0);
 }
 
-/// 启动时清理上次更新留下的备份。
-pub fn cleanup_old() {
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::fs::remove_file(exe.with_file_name(backup_name()));
+fn cleanup_old_in(dir: &Path) {
+    for component in MANIFEST {
+        let _ = std::fs::remove_file(dir.join(format!("{}.old", component.file_name)));
     }
+}
+
+/// 启动时清理上次更新留下的备份（覆盖清单里的全部组件）。
+pub fn cleanup_old() {
+    cleanup_old_in(&install_dir());
+}
+
+fn repair_zip_path() -> PathBuf {
+    temp_dir().join("csman-repair.zip")
+}
+
+/// 同版本发布 zip 的下载地址（GitHub Release 资产命名约定与打包脚本一致）。
+fn same_version_zip_url() -> String {
+    let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+    format!(
+        "https://github.com/CharlesShan-hub/csman/releases/download/{tag}/{}",
+        release_zip_name(&tag)
+    )
+}
+
+/// 从同版本 zip 补齐指定目录里的缺失组件，返回已补齐的组件显示名。
+/// 全部组件都在位时直接返回空列表（不打开 zip）。
+fn repair_in(zip_path: &Path, dir: &Path) -> Result<Vec<String>, String> {
+    let missing = missing_in(dir);
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (stage, staged) = extract_to_stage(zip_path, "repair", &missing)?;
+    let mut repaired = Vec::new();
+    for item in &staged {
+        let target = dir.join(item.component.file_name);
+        let tmp = dir.join(format!("{}.tmp", item.component.file_name));
+        let _ = std::fs::remove_file(&tmp);
+        let placed = std::fs::copy(&item.path, &tmp)
+            .map(|_| ())
+            .map_err(|err| format!("写入{}失败：{err}", item.component.label))
+            .and_then(|()| {
+                mark_executable(&tmp);
+                let _ = std::fs::remove_file(&target);
+                std::fs::rename(&tmp, &target)
+                    .map_err(|err| format!("放置{}失败：{err}", item.component.label))
+            });
+        if let Err(err) = placed {
+            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(err);
+        }
+        repaired.push(item.component.label.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&stage);
+    Ok(repaired)
+}
+
+/// 启动自愈 / 介绍页拉取：组件缺失时下载同版本发布 zip 补齐。
+/// 全都在位时不发网络请求；失败由调用方决定静默重试或展示在卡片里。
+pub fn repair_components() -> Result<Vec<String>, String> {
+    let dir = install_dir();
+    if missing_in(&dir).is_empty() {
+        return Ok(Vec::new());
+    }
+    let zip_path = repair_zip_path();
+    download(&same_version_zip_url(), &zip_path, &mut |_, _| {})?;
+    let result = repair_in(&zip_path, &dir);
+    let _ = std::fs::remove_file(&zip_path);
+    result
 }
 
 /// 下载暂存路径（更新 zip）。
@@ -432,46 +718,260 @@ mod tests {
         assert_eq!(info.download_url, "https://x/exact");
     }
 
-    #[test]
-    fn extract_exe_pulls_exe_from_zip() {
-        let exe_name = binary_name();
+    const GUI_SIZE: usize = 1_100_000;
+    const CLI_SIZE: usize = 200_000;
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
         let dir = std::env::temp_dir().join(format!(
-            "csman-ut-zip-{}",
+            "csman-ut-{tag}-{}-{nanos}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let zip_path = dir.join("pkg.zip");
-        let file = std::fs::File::create(&zip_path).unwrap();
+        dir
+    }
+
+    fn write_zip(zip_path: &Path, items: &[(&str, u8, usize)]) {
+        let file = std::fs::File::create(zip_path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         let options: zip::write::FileOptions<'_, ()> =
             zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        // 任意层级的同名二进制都认（mac 的 csman.app/Contents/MacOS/csman）
-        let entry_name = if cfg!(target_os = "macos") {
-            format!("csman.app/Contents/MacOS/{exe_name}")
-        } else {
-            exe_name.to_string()
-        };
-        writer.start_file(&entry_name, options).unwrap();
-        std::io::Write::write_all(&mut writer, &vec![7u8; 2_000_000]).unwrap();
+        for (name, fill, size) in items {
+            writer.start_file(*name, options).unwrap();
+            std::io::Write::write_all(&mut writer, &vec![*fill; *size]).unwrap();
+        }
         writer.finish().unwrap();
+    }
 
-        let out = dir.join("extracted.bin");
-        let size = extract_exe(&zip_path, &out).unwrap();
-        assert_eq!(size, 2_000_000);
-        assert_eq!(std::fs::metadata(&out).unwrap().len(), 2_000_000);
+    fn full_zip(zip_path: &Path, gui_fill: u8, cli_fill: u8) {
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        write_zip(
+            zip_path,
+            &[
+                (gui.zip_path, gui_fill, GUI_SIZE),
+                (cli.zip_path, cli_fill, CLI_SIZE),
+            ],
+        );
+    }
 
-        // 缺主程序的 zip 报错
-        let empty_zip = dir.join("empty.zip");
-        let file = std::fs::File::create(&empty_zip).unwrap();
-        let mut writer = zip::ZipWriter::new(file);
-        writer
-            .start_file("readme.txt", options)
-            .unwrap();
-        std::io::Write::write_all(&mut writer, b"hi").unwrap();
-        writer.finish().unwrap();
-        assert!(extract_exe(&empty_zip, &dir.join("x.bin")).is_err());
+    fn fill_byte(path: &Path) -> u8 {
+        std::fs::read(path).unwrap()[0]
+    }
 
-        std::fs::remove_dir_all(&dir).ok();
+    #[test]
+    fn extract_all_components_from_zip() {
+        let dir = temp_test_dir("extract");
+        let zip_path = dir.join("pkg.zip");
+        full_zip(&zip_path, 9, 8);
+
+        let comps: Vec<&'static Component> = MANIFEST.iter().collect();
+        let (stage, staged) = extract_to_stage(&zip_path, "test", &comps).unwrap();
+        assert_eq!(staged.len(), 2);
+        for item in &staged {
+            assert_eq!(std::fs::metadata(&item.path).unwrap().len(), item.size as u64);
+            assert!(item.size >= item.component.min_bytes);
+        }
+        assert_eq!(fill_byte(&staged[0].path), 9);
+        assert_eq!(fill_byte(&staged[1].path), 8);
+
+        // 顶层目录名不同（裸文件名）也能按任意层级同名回退匹配
+        let bare_zip = dir.join("bare.zip");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        write_zip(
+            &bare_zip,
+            &[
+                (gui.file_name, 5, GUI_SIZE),
+                (cli.file_name, 6, CLI_SIZE),
+            ],
+        );
+        let (bare_stage, bare) = extract_to_stage(&bare_zip, "bare", &comps).unwrap();
+        assert_eq!(bare.len(), 2);
+        assert_eq!(fill_byte(&bare[0].path), 5);
+        assert_eq!(fill_byte(&bare[1].path), 6);
+
+        // 缺命令行组件的 zip 报错，且不留暂存目录
+        let missing_zip = dir.join("missing.zip");
+        write_zip(&missing_zip, &[(gui.zip_path, 5, GUI_SIZE)]);
+        let err = extract_to_stage(&missing_zip, "missing", &comps).unwrap_err();
+        assert!(err.contains("命令行"), "错误应指出缺失组件：{err}");
+        // 失败路径要清理暂存目录（以本次进程前缀识别，不碰真实环境的其它临时目录）
+        let prefix = format!("stage-missing-{}-", std::process::id());
+        let leftovers = std::fs::read_dir(temp_dir())
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok())
+                    .filter(|entry| {
+                        entry.file_name().to_string_lossy().starts_with(&prefix)
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(leftovers, 0, "失败时不应留下暂存目录");
+
+        let _ = std::fs::remove_dir_all(&stage);
+        let _ = std::fs::remove_dir_all(&bare_stage);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_replaces_all_components_and_cleanup_covers_them() {
+        let dir = temp_test_dir("apply");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        std::fs::write(dir.join(gui.file_name), vec![1u8; 128]).unwrap();
+        std::fs::write(dir.join(cli.file_name), vec![2u8; 64]).unwrap();
+
+        let zip_path = dir.join("pkg.zip");
+        full_zip(&zip_path, 9, 8);
+        let (backups, total) = apply_in(&zip_path, &dir).unwrap();
+        assert_eq!(backups.len(), 2);
+        assert_eq!(total, (GUI_SIZE + CLI_SIZE) as u64);
+
+        // 两个组件都换成新版本，旧版备份都在
+        assert_eq!(
+            std::fs::metadata(dir.join(gui.file_name)).unwrap().len(),
+            GUI_SIZE as u64
+        );
+        assert_eq!(fill_byte(&dir.join(gui.file_name)), 9);
+        assert_eq!(
+            std::fs::metadata(dir.join(cli.file_name)).unwrap().len(),
+            CLI_SIZE as u64
+        );
+        assert_eq!(fill_byte(&dir.join(cli.file_name)), 8);
+        assert_eq!(fill_byte(&dir.join(format!("{}.old", gui.file_name))), 1);
+        assert_eq!(fill_byte(&dir.join(format!("{}.old", cli.file_name))), 2);
+
+        // 启动清理覆盖全部组件的 .old
+        cleanup_old_in(&dir);
+        assert!(!dir.join(format!("{}.old", gui.file_name)).exists());
+        assert!(!dir.join(format!("{}.old", cli.file_name)).exists());
+        assert!(dir.join(gui.file_name).exists());
+        assert!(dir.join(cli.file_name).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_rejects_incomplete_component_without_touching_old() {
+        let dir = temp_test_dir("incomplete");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        std::fs::write(dir.join(gui.file_name), vec![1u8; 128]).unwrap();
+        std::fs::write(dir.join(cli.file_name), vec![2u8; 64]).unwrap();
+
+        // 命令行条目太小（按错误页 / 半截文件处理）
+        let zip_path = dir.join("tiny-cli.zip");
+        write_zip(
+            &zip_path,
+            &[
+                (gui.zip_path, 9, GUI_SIZE),
+                (cli.zip_path, 8, 50),
+            ],
+        );
+        let err = apply_in(&zip_path, &dir).unwrap_err();
+        assert!(err.contains("命令行"), "错误应指出组件：{err}");
+        assert_eq!(std::fs::metadata(dir.join(gui.file_name)).unwrap().len(), 128);
+        assert_eq!(fill_byte(&dir.join(gui.file_name)), 1);
+        assert_eq!(std::fs::metadata(dir.join(cli.file_name)).unwrap().len(), 64);
+        assert_eq!(fill_byte(&dir.join(cli.file_name)), 2);
+        assert!(!dir.join(format!("{}.old", gui.file_name)).exists());
+        assert!(!dir.join(format!("{}.old", cli.file_name)).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rollback_restores_backups_and_removes_new_files() {
+        let dir = temp_test_dir("rollback");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        let gui_target = dir.join(gui.file_name);
+        let gui_backup = dir.join(format!("{}.old", gui.file_name));
+        let cli_target = dir.join(cli.file_name);
+        std::fs::write(&gui_backup, b"old-gui").unwrap();
+        std::fs::write(&gui_target, b"new-gui").unwrap();
+        std::fs::write(&cli_target, b"new-cli").unwrap();
+
+        rollback(
+            &[gui_target.clone(), cli_target.clone()],
+            &[(gui_target.clone(), gui_backup.clone())],
+        );
+        assert_eq!(std::fs::read(&gui_target).unwrap(), b"old-gui");
+        assert!(!gui_backup.exists());
+        assert!(!cli_target.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repair_fills_missing_and_tiny_components() {
+        let dir = temp_test_dir("repair");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        // 主程序缺失；命令行是残缺小文件
+        std::fs::write(dir.join(cli.file_name), vec![3u8; 10]).unwrap();
+        let states = inspect_in(&dir);
+        assert!(states.iter().all(|state| !state.ok));
+        assert_eq!(states[0].size, None);
+        assert_eq!(states[1].size, Some(10));
+
+        let zip_path = dir.join("pkg.zip");
+        full_zip(&zip_path, 9, 8);
+        let repaired = repair_in(&zip_path, &dir).unwrap();
+        assert_eq!(repaired, vec!["主程序".to_string(), "命令行".to_string()]);
+        assert_eq!(
+            std::fs::metadata(dir.join(gui.file_name)).unwrap().len(),
+            GUI_SIZE as u64
+        );
+        assert_eq!(fill_byte(&dir.join(gui.file_name)), 9);
+        assert_eq!(
+            std::fs::metadata(dir.join(cli.file_name)).unwrap().len(),
+            CLI_SIZE as u64
+        );
+        assert_eq!(fill_byte(&dir.join(cli.file_name)), 8);
+        assert!(inspect_in(&dir).iter().all(|state| state.ok));
+        assert!(!dir.join(format!("{}.tmp", cli.file_name)).exists());
+
+        // 全部就位时不再读 zip（路径不存在也直接返回空）
+        assert!(repair_in(Path::new("no-such.zip"), &dir).unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repair_only_touches_missing_cli() {
+        let dir = temp_test_dir("repair-cli");
+        let gui = &MANIFEST[0];
+        let cli = &MANIFEST[1];
+        std::fs::write(dir.join(gui.file_name), vec![1u8; GUI_SIZE]).unwrap();
+
+        let zip_path = dir.join("pkg.zip");
+        full_zip(&zip_path, 9, 8);
+        let repaired = repair_in(&zip_path, &dir).unwrap();
+        assert_eq!(repaired, vec!["命令行".to_string()]);
+        // 已有的主程序保持原样，不被动更新
+        assert_eq!(fill_byte(&dir.join(gui.file_name)), 1);
+        assert_eq!(fill_byte(&dir.join(cli.file_name)), 8);
+        assert!(inspect_in(&dir).iter().all(|state| state.ok));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn same_version_zip_url_uses_release_naming() {
+        let ver = env!("CARGO_PKG_VERSION");
+        let asset = release_zip_name(&format!("v{ver}"));
+        assert_eq!(
+            same_version_zip_url(),
+            format!(
+                "https://github.com/CharlesShan-hub/csman/releases/download/v{ver}/{asset}"
+            )
+        );
     }
 }

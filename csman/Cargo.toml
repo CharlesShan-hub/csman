@@ -1,13 +1,15 @@
 [package]
 name = "csman"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 description = "集中管理项目、连接、脚本与备份的跨平台原生应用"
+default-run = "csman"
 
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
 base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
 gpui = "0.3.0"
 # gpui 0.3.0 起平台启动拆到独立 crate，Application 入口由它提供；
 # wayland/x11 供 Linux 构建（Windows 上无副作用），font-kit 是官方跨平台默认

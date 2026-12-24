@@ -118,6 +118,7 @@ pub fn install_into(
         std::fs::copy(&current, &target_exe)
             .map_err(|e| format!("复制程序失败：{e}"))?;
     }
+    copy_sibling_cli(current.parent(), install_dir)?;
     std::fs::create_dir_all(install_dir.join("assets").join("custom").join("themes"))
         .map_err(|e| format!("创建资源目录失败：{e}"))?;
 
@@ -134,6 +135,29 @@ pub fn install_into(
         crate::path_env::toggle_user_path(install_dir, true)?;
     }
     Ok(target_exe)
+}
+
+/// 安装时把同目录的命令行程序一起带过去（缺失时跳过，兼容旧包 / 测试环境）。
+fn copy_sibling_cli(current_dir: Option<&Path>, install_dir: &Path) -> Result<(), String> {
+    let Some(dir) = current_dir else {
+        return Ok(());
+    };
+    let cli_name = if cfg!(target_os = "windows") {
+        "csman-cli.exe"
+    } else {
+        "csman-cli"
+    };
+    let source = dir.join(cli_name);
+    if !source.is_file() {
+        return Ok(());
+    }
+    let target = install_dir.join(cli_name);
+    if target == source {
+        return Ok(());
+    }
+    std::fs::copy(&source, &target)
+        .map(|_| ())
+        .map_err(|e| format!("复制命令行程序失败：{e}"))
 }
 
 /// 把旧数据目录的 yaml 搬到自定义数据目录（老用户选择自定义位置时）。
@@ -428,6 +452,38 @@ mod tests {
         std::fs::remove_dir_all(&old).ok();
         std::fs::remove_dir_all(&target).ok();
         std::fs::remove_dir_all(&external).ok();
+    }
+
+    #[test]
+    fn copy_sibling_cli_copies_when_present_and_skips_missing() {
+        let source = temp_dir();
+        let target = temp_dir();
+        let cli_name = if cfg!(target_os = "windows") {
+            "csman-cli.exe"
+        } else {
+            "csman-cli"
+        };
+
+        // 同目录没有 cli：不报错、不产生文件
+        copy_sibling_cli(Some(&source), &target).unwrap();
+        assert!(std::fs::read_dir(&target).unwrap().next().is_none());
+
+        std::fs::write(source.join(cli_name), "cli-bytes").unwrap();
+        copy_sibling_cli(Some(&source), &target).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(target.join(cli_name)).unwrap(),
+            "cli-bytes"
+        );
+
+        // 就地安装（源目录 = 目标目录）不报错
+        copy_sibling_cli(Some(&target), &target).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(target.join(cli_name)).unwrap(),
+            "cli-bytes"
+        );
+
+        std::fs::remove_dir_all(&source).ok();
+        std::fs::remove_dir_all(&target).ok();
     }
 
     #[test]

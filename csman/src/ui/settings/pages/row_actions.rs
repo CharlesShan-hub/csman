@@ -1,8 +1,5 @@
 //! 设置 · 行内操作：选择资源行尾显示哪些动作，并调整顺序。
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px};
 
 use super::{card, section_label};
@@ -65,7 +62,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             let kind_static = kind;
             let action_static = action.id;
             let mut row = div()
-                .id(("row", stable_id(kind, action.id)))
+                .id(("row", widgets::hash_id("row", &(kind, action.id))))
                 .h(px(34.))
                 .flex()
                 .items_center()
@@ -74,7 +71,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .cursor_pointer()
                 .child(
                     div()
-                        .id(("row-on", stable_id(kind, action.id)))
+                        .id(("row-on", widgets::hash_id("row-on", &(kind, action.id))))
                         .cursor_pointer()
                         .child(widgets::checkbox(on))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -133,12 +130,6 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         page = page.child(group);
     }
     page
-}
-
-fn stable_id(kind: &str, action: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    (kind, action).hash(&mut hasher);
-    hasher.finish()
 }
 
 /// 拖拽时携带的数据。

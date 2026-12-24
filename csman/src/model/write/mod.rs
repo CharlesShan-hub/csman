@@ -15,10 +15,39 @@ pub use connection::*;
 pub use editor::*;
 pub use project::*;
 
+/// 数据写入锁：持有 `config_dir/.lock` 的排他锁，直到 drop 时释放。
+pub struct WriteLock {
+    file: fs::File,
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
+/// 获取数据写入锁：所有 YAML 的读-改-写都在锁内完成，
+/// 避免 GUI 与 CLI 并发写入时互相覆盖。
+pub(crate) fn lock_writes() -> Result<WriteLock, String> {
+    let dir = config_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    let path = dir.join(".lock");
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("打开锁文件 {} 失败：{e}", path.display()))?;
+    file.lock()
+        .map_err(|e| format!("锁定 {} 失败：{e}", path.display()))?;
+    Ok(WriteLock { file })
+}
+
 fn mutate_project<F>(project: &str, mutate: F) -> Result<(), String>
 where
     F: FnOnce(&mut serde_yaml::Mapping),
 {
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     {
@@ -48,6 +77,7 @@ fn mutate_all_projects<F>(mutate: F) -> Result<(), String>
 where
     F: Fn(&mut serde_yaml::Mapping),
 {
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     {
@@ -79,21 +109,13 @@ fn set_entry_field(map: &mut serde_yaml::Mapping, key: &str, value: &str) {
     }
 }
 
-/// 头像颜色统一存 #RRGGBB：无 # 的六位十六进制自动补 #，
-/// 否则 Python 版（Tk / PIL）不认识这种格式会崩。颜色名等其它值原样保留。
+/// 头像颜色统一存 #RRGGBB：无 # 的六位十六进制自动补 #，其它值原样保留。
 fn normalize_color(value: &str) -> String {
     let raw = value.trim();
     match crate::theme::parse_hex(raw) {
         Some(hex) => format!("#{hex:06x}"),
         None => raw.to_string(),
     }
-}
-
-fn home_dir() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn expand_user_path(raw: &str) -> PathBuf {

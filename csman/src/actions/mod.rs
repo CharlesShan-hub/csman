@@ -1,7 +1,9 @@
 //! 资源动作：终端、编辑器、浏览器、剪贴板、SSH、隧道、脚本与 YAML 导入导出。
 //!
-//! 行为对齐 Python 版 `runner.py` / `gui/actions.py`，但直接操作本地数据，
-//! 不再经过 `csman` 命令行。
+//! 行为直接操作本地数据，不经过命令行。
+//!
+//! 约定：纯逻辑子模块（`export` / `import` 等）不依赖 gpui / `CsmanApp`，
+//! GUI 胶水（剪贴板、浏览器、`import_yaml` 包装）留在本文件与 `row.rs`。
 
 mod editor;
 mod export;
@@ -28,12 +30,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gpui::{ClipboardItem, Context};
-use serde_yaml::{Mapping, Value};
 
 use crate::app::{CsmanApp, Overlay};
 use crate::model::{
-    self, ConfigFile, Connection, Database, Editor, OpenTarget, Project, RecipeParam, Script, Site,
-    Tunnel,
+    self, ConfigFile, Connection, Editor, OpenTarget, Project, RecipeParam, Script, Tunnel,
 };
 
 use std::collections::BTreeMap;
@@ -70,4 +70,22 @@ pub fn open_url(cx: &mut Context<CsmanApp>, url: &str) -> Result<(), String> {
     };
     cx.open_url(&url);
     Ok(())
+}
+
+// ---------- YAML 导入（GUI 薄包装） ----------
+
+/// 解析 → 计划由 `import` 模块完成，这里只负责关菜单、刷新界面与状态文案。
+pub fn import_yaml(
+    app: &mut CsmanApp,
+    raw: &str,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
+    let parsed = import::parse_import(raw)?;
+    let project = app.current_project().map(|p| p.name.clone());
+    let plan = import::plan_import(&parsed, project.as_deref())?;
+    app.close_menu();
+    cx.notify();
+    import::apply_import(&plan)?;
+    app.reload_data();
+    Ok(import::import_message(&plan))
 }

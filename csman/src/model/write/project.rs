@@ -13,8 +13,13 @@ pub struct ProjectDraft {
     pub color: String,
 }
 
-/// 新增项目，或按 `original` 找到旧条目后更新（支持改名）。
-pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<(), String> {
+struct ResolvedDraft {
+    name: String,
+    path_text: String,
+    dir: PathBuf,
+}
+
+fn resolve_project_draft(draft: &ProjectDraft) -> Result<ResolvedDraft, String> {
     let draft_path = draft.path.trim();
     if draft_path.is_empty() {
         return Err("项目目录不能为空".into());
@@ -23,7 +28,6 @@ pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<()
     if !dir.is_dir() {
         return Err(format!("目录不存在：{}", dir.display()));
     }
-    let path_text = dir.display().to_string();
     let name = if draft.name.trim().is_empty() {
         dir.file_name()
             .and_then(|s| s.to_str())
@@ -32,7 +36,67 @@ pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<()
     } else {
         draft.name.trim().to_string()
     };
+    let path_text = dir.display().to_string();
+    Ok(ResolvedDraft {
+        name,
+        path_text,
+        dir,
+    })
+}
 
+fn validate_project_entries(
+    entries: &[Value],
+    original: Option<&str>,
+    resolved: &ResolvedDraft,
+) -> Result<Option<usize>, String> {
+    let index = match original {
+        Some(original) => Some(
+            find_entry_index(entries, original)
+                .ok_or_else(|| format!("未注册项目：{original}"))?,
+        ),
+        None => None,
+    };
+    for (position, entry) in entries.iter().enumerate() {
+        if Some(position) == index {
+            continue;
+        }
+        if entry_name(entry).eq_ignore_ascii_case(&resolved.name) {
+            return Err(format!("项目名已存在：{}", resolved.name));
+        }
+        if let Some(existing) = entry.get("path").and_then(Value::as_str) {
+            if same_path(existing, &resolved.dir) {
+                return Err(format!("该路径已注册：{}", resolved.dir.display()));
+            }
+        }
+    }
+    Ok(index)
+}
+
+/// 只校验不落盘（供 CLI `--dry-run` 预览复用 `upsert_project` 的规则），
+/// 返回 `(规范化项目名, 落盘路径)`。
+pub fn validate_project(
+    original: Option<&str>,
+    draft: &ProjectDraft,
+) -> Result<(String, String), String> {
+    let resolved = resolve_project_draft(draft)?;
+    let root = read_value(&projects_path());
+    let entries: Vec<Value> = root
+        .get("projects")
+        .and_then(Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
+    validate_project_entries(&entries, original, &resolved)?;
+    Ok((resolved.name, resolved.path_text))
+}
+
+/// 新增项目，或按 `original` 找到旧条目后更新（支持改名）。
+/// 返回 `(规范化项目名, 落盘路径)`。
+pub fn upsert_project(
+    original: Option<&str>,
+    draft: &ProjectDraft,
+) -> Result<(String, String), String> {
+    let resolved = resolve_project_draft(draft)?;
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     {
@@ -47,41 +111,22 @@ pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<()
             unreachable!();
         };
 
-        let index = match original {
-            Some(original) => Some(
-                find_entry_index(entries, original)
-                    .ok_or_else(|| format!("未注册项目：{original}"))?,
-            ),
-            None => None,
-        };
-        for (position, entry) in entries.iter().enumerate() {
-            if Some(position) == index {
-                continue;
-            }
-            if entry_name(entry).eq_ignore_ascii_case(&name) {
-                return Err(format!("项目名已存在：{name}"));
-            }
-            if let Some(existing) = entry.get("path").and_then(Value::as_str) {
-                if same_path(existing, &dir) {
-                    return Err(format!("该路径已注册：{}", dir.display()));
-                }
-            }
-        }
+        let index = validate_project_entries(entries, original, &resolved)?;
 
         if let Some(index) = index {
             let Value::Mapping(entry) = &mut entries[index] else {
                 return Err("项目条目格式不正确".into());
             };
-            set_entry_field(entry, "name", &name);
-            set_entry_field(entry, "path", &path_text);
+            set_entry_field(entry, "name", &resolved.name);
+            set_entry_field(entry, "path", &resolved.path_text);
             set_entry_field(entry, "group", &draft.group);
             set_entry_field(entry, "description", &draft.description);
             set_entry_field(entry, "icon", &draft.icon);
             set_entry_field(entry, "color", &normalize_color(&draft.color));
         } else {
             let mut entry = serde_yaml::Mapping::new();
-            set_entry_field(&mut entry, "name", &name);
-            set_entry_field(&mut entry, "path", &path_text);
+            set_entry_field(&mut entry, "name", &resolved.name);
+            set_entry_field(&mut entry, "path", &resolved.path_text);
             set_entry_field(&mut entry, "group", &draft.group);
             set_entry_field(&mut entry, "description", &draft.description);
             set_entry_field(&mut entry, "icon", &draft.icon);
@@ -89,7 +134,8 @@ pub fn upsert_project(original: Option<&str>, draft: &ProjectDraft) -> Result<()
             entries.push(Value::Mapping(entry));
         }
     }
-    write_value(&path, &root)
+    write_value(&path, &root)?;
+    Ok((resolved.name, resolved.path_text))
 }
 
 // ---------- 分组写操作 ----------
@@ -317,6 +363,13 @@ pub fn migrate_script(
     })
 }
 
+/// 设置项目默认脚本（空字符串表示清除）。
+pub fn set_default_script(project: &str, script: &str) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        set_entry_field(entry, "default_script", script.trim());
+    })
+}
+
 /// 设置项目默认打开方式（空字符串表示清除）。
 pub fn set_default_open(project: &str, name: &str) -> Result<(), String> {
     mutate_project(project, |entry| {
@@ -382,6 +435,7 @@ pub fn set_just_var_scope(project: &str, name: &str, values: &[String]) -> Resul
 
 /// 从 projects.yaml 移出项目（不删除任何文件）。
 pub fn remove_project_entry(project: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     {
@@ -482,4 +536,95 @@ pub fn project_remove_named(project: &str, attr: &str, name: &str) -> Result<(),
             entry.remove(&key);
         }
     })
+}
+
+/// 新建或修改备忘录：标题不能为空且同项目不重名；改名时删旧条目再写新条目。
+/// `original` 是正在编辑的旧标题（新建为 None）。
+pub fn set_note(
+    project: &str,
+    original: Option<&str>,
+    title: &str,
+    content: &str,
+) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("标题不能为空".into());
+    }
+    let _lock = lock_writes()?;
+    let path = projects_path();
+    let mut root = read_value(&path);
+    {
+        let map = mapping_mut(&mut root);
+        let entries = map
+            .entry(Value::String("projects".into()))
+            .or_insert_with(|| Value::Sequence(Vec::new()));
+        if !entries.is_sequence() {
+            *entries = Value::Sequence(Vec::new());
+        }
+        let Value::Sequence(entries) = entries else {
+            unreachable!();
+        };
+        let index = find_entry_index(entries, project)
+            .ok_or_else(|| format!("未注册项目：{project}"))?;
+        let Value::Mapping(entry) = &mut entries[index] else {
+            return Err(format!("项目条目格式不正确：{project}"));
+        };
+        let key = Value::String("notes".into());
+        let mut notes = entry
+            .get(&key)
+            .and_then(Value::as_mapping)
+            .cloned()
+            .unwrap_or_default();
+        let title_key = Value::String(title.to_string());
+        if original != Some(title) && notes.contains_key(&title_key) {
+            return Err(format!("已有同名备忘录「{title}」"));
+        }
+        if let Some(old) = original.filter(|old| *old != title) {
+            notes.remove(Value::String(old.to_string()));
+        }
+        notes.insert(title_key, Value::String(content.to_string()));
+        entry.insert(key, Value::Mapping(notes));
+    }
+    write_value(&path, &root)
+}
+
+/// 移除项目的某条备忘录。
+pub fn remove_note(project: &str, title: &str) -> Result<(), String> {
+    project_remove_named(project, "notes", title)
+}
+
+/// 项目改名后把已保存的密钥 / 数据库密码迁移到新项目 service，返回迁移条数。
+pub fn migrate_project_secrets(old: &Project, new_name: &str) -> usize {
+    let old_service = crate::secrets::service(&old.name);
+    let new_service = crate::secrets::service(new_name);
+    if old_service == new_service {
+        return 0;
+    }
+    let mut moved = 0;
+    for secret in &old.secrets {
+        if let Some(value) = crate::secrets::get(&old_service, &secret.key) {
+            if crate::secrets::set(&new_service, &secret.key, &value).is_ok() {
+                let _ = crate::secrets::delete(&old_service, &secret.key);
+                moved += 1;
+            }
+        }
+    }
+    for database in &old.databases {
+        let key = crate::secrets::db_key(&database.name);
+        if let Some(value) = crate::secrets::get(&old_service, &key) {
+            if crate::secrets::set(&new_service, &key, &value).is_ok() {
+                let _ = crate::secrets::delete(&old_service, &key);
+                moved += 1;
+            }
+        }
+    }
+    moved
+}
+
+/// 项目改名后的联动：迁移已存凭据并同步 config.yaml 的隐藏标记，返回迁移条数。
+/// 项目条目本身由调用方先经 `upsert_project` 改名。
+pub fn after_project_rename(old: &Project, new_name: &str) -> Result<usize, String> {
+    let moved = migrate_project_secrets(old, new_name);
+    super::super::config::rename_hidden_project(&old.name, new_name)?;
+    Ok(moved)
 }

@@ -96,6 +96,49 @@ impl ConfigFile {
 
 /// 把设置写回 config.yaml，保留文件里其它未知字段。
 pub fn save_config(config: &ConfigFile) -> Result<(), String> {
+    let _lock = super::write::lock_writes()?;
+    save_config_unlocked(config)
+}
+
+/// 确保分组已登记在 config.groups（空名 / 归档保留名忽略），返回是否新增。
+pub fn ensure_group(group: &str) -> Result<bool, String> {
+    let group = group.trim();
+    if group.is_empty() || is_archive_group(group) {
+        return Ok(false);
+    }
+    let _lock = super::write::lock_writes()?;
+    let path = config_path();
+    let mut config: ConfigFile = super::files::read_yaml(&path)?;
+    if config
+        .groups
+        .iter()
+        .any(|existing| existing.trim() == group)
+    {
+        return Ok(false);
+    }
+    config.groups.push(group.to_string());
+    save_config_unlocked(&config)?;
+    Ok(true)
+}
+
+/// 项目改名时同步 config.yaml 的隐藏项目标记，返回是否有改动。
+pub fn rename_hidden_project(old_name: &str, new_name: &str) -> Result<bool, String> {
+    let _lock = super::write::lock_writes()?;
+    let path = config_path();
+    let mut config: ConfigFile = super::files::read_yaml(&path)?;
+    let Some(position) = config
+        .hidden_projects
+        .iter()
+        .position(|name| name == old_name)
+    else {
+        return Ok(false);
+    };
+    config.hidden_projects[position] = new_name.to_string();
+    save_config_unlocked(&config)?;
+    Ok(true)
+}
+
+fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     let dir = config_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
     let path = config_path();

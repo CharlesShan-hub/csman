@@ -55,14 +55,11 @@ fn item(level: Level, project: &str, message: String) -> HealthItem {
 
 fn expand_tilde(raw: &str) -> PathBuf {
     let raw = raw.trim();
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from);
     if raw == "~" {
-        return home.unwrap_or_else(|| PathBuf::from("."));
+        return crate::model::home_dir();
     }
     if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(home) = home {
+        if let Some(home) = crate::model::home_dir_opt() {
             return home.join(rest);
         }
     }

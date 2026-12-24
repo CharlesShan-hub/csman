@@ -2,7 +2,7 @@
 
 use serde_yaml::Value;
 
-use super::write::{entry_name, write_value};
+use super::write::{entry_name, lock_writes, write_value};
 use super::{connections_path, projects_path, read_value};
 
 /// 全局连接名是否存在（大小写不敏感）。
@@ -49,6 +49,7 @@ pub fn projects_referencing(name: &str) -> Vec<String> {
 
 /// 把所有项目对 old_name 的引用改成 new_name。
 pub fn rename_connection_refs(old_name: &str, new_name: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     let mut changed = false;
@@ -77,6 +78,7 @@ pub fn rename_connection_refs(old_name: &str, new_name: &str) -> Result<(), Stri
 
 /// 从所有项目里摘除对某个全局连接的引用。
 pub fn detach_connection_refs(name: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = projects_path();
     let mut root = read_value(&path);
     let mut changed = false;

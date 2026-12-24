@@ -235,7 +235,7 @@ impl Project {
         let no_confirm: BTreeSet<String> = entry.no_confirm_scripts.iter().cloned().collect();
         let notes = entry.script_notes.clone();
 
-        // 先放 justfile 里的 recipe，再追加 YAML 里显式声明的脚本（对齐 Python 版顺序）。
+        // 先放 justfile 里的 recipe，再追加 YAML 里显式声明的脚本。
         let mut scripts: Vec<Script> = justfile_recipes(Path::new(&entry.path))
             .into_iter()
             .map(|recipe| Script {

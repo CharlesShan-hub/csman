@@ -22,20 +22,12 @@ pub(super) fn save(
     if draft.path.trim().is_empty() {
         return Err("项目目录不能为空".into());
     }
-    model::upsert_project(original.as_deref(), &draft)?;
-    let name = if draft.name.trim().is_empty() {
-        std::path::Path::new(draft.path.trim())
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("未命名")
-            .to_string()
-    } else {
-        draft.name.trim().to_string()
-    };
+    let (name, _path) = model::upsert_project(original.as_deref(), &draft)?;
     let mut moved = 0;
     if let Some(old) = old_project.filter(|p| p.name != name) {
-        moved = migrate_project_secrets(&old, &name);
+        moved = model::after_project_rename(&old, &name)?;
         // 隐藏状态按项目名索引：改名同步，避免隐藏标记丢失
+        // （文件内的隐藏标记已由 model 同步写回，这里只更新内存）。
         if let Some(position) = app
             .config
             .hidden_projects
@@ -43,7 +35,6 @@ pub(super) fn save(
             .position(|hidden| hidden == &old.name)
         {
             app.config.hidden_projects[position] = name.clone();
-            app.persist_config();
         }
     }
     app.reload_data();
@@ -60,30 +51,4 @@ pub(super) fn save(
     } else {
         base
     })
-}
-
-/// 项目改名后把密钥 / 数据库密码迁移到新的 service 下。
-fn migrate_project_secrets(old: &crate::model::Project, new_name: &str) -> usize {
-    let old_service = crate::secrets::service(&old.name);
-    let new_service = crate::secrets::service(new_name);
-    let keys = old
-        .secrets
-        .iter()
-        .map(|secret| secret.key.clone())
-        .chain(
-            old.databases
-                .iter()
-                .map(|database| crate::secrets::db_key(&database.name)),
-        );
-    let mut moved = 0;
-    for key in keys {
-        let Some(value) = crate::secrets::get(&old_service, &key) else {
-            continue;
-        };
-        if crate::secrets::set(&new_service, &key, &value).is_ok() {
-            crate::secrets::delete(&old_service, &key);
-            moved += 1;
-        }
-    }
-    moved
 }

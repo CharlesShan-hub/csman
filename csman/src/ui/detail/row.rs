@@ -1,6 +1,3 @@
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -58,7 +55,7 @@ pub(super) fn resource_row(
             let hint = meta.hint;
             row = row.child(
                 div()
-                    .id(("row-act", stable_id(kind, row_index, meta.id)))
+                    .id(("row-act", widgets::hash_id("row-act", &(kind, row_index, meta.id))))
                     .cursor_pointer()
                     .child(widgets::small_button(meta.icon, meta.danger))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -82,7 +79,7 @@ pub(super) fn resource_row(
         );
         row = row.child(
             div()
-                .id(("row-more", stable_id(kind, row_index, "more")))
+                .id(("row-more", widgets::hash_id("row-more", &(kind, row_index, "more"))))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -102,12 +99,6 @@ pub(super) fn resource_row(
     }
 
     row
-}
-
-fn stable_id(kind: &str, row: usize, action: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    (kind, row, action).hash(&mut hasher);
-    hasher.finish()
 }
 
 fn action_available(action: &'static str, has_password: bool) -> bool {

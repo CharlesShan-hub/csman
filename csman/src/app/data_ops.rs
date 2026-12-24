@@ -256,7 +256,12 @@ impl CsmanApp {
         };
         let project_name = project.name.clone();
         let clear_default = attr == "opens" && project.default_open == name;
-        match model::project_remove_named(&project_name, attr, name) {
+        let result = if attr == "notes" {
+            model::remove_note(&project_name, name)
+        } else {
+            model::project_remove_named(&project_name, attr, name)
+        };
+        match result {
             Ok(()) => {
                 if clear_default {
                     let _ = model::set_default_open(&project_name, "");
@@ -599,22 +604,23 @@ impl CsmanApp {
 
     /// 重新读取 projects / connections / editors，保留当前配置与选中项。
     pub fn reload_data(&mut self) {
+        let selected_name = self
+            .selected
+            .and_then(|index| self.projects.get(index))
+            .map(|project| project.name.clone());
         match model::load_all() {
             Ok((projects, connections, editors, _config)) => {
                 self.projects = projects;
                 self.connections = connections;
                 self.editors = editors;
-                let out_of_range = self
-                    .selected
-                    .map(|index| index >= self.projects.len())
-                    .unwrap_or(true);
-                if out_of_range {
-                    self.selected = if self.projects.is_empty() {
-                        None
-                    } else {
-                        Some(0)
-                    };
-                }
+                let index = selected_name
+                    .as_deref()
+                    .and_then(|name| self.projects.iter().position(|p| p.name == name))
+                    .or(self
+                        .selected
+                        .filter(|index| *index < self.projects.len()))
+                    .or_else(|| (!self.projects.is_empty()).then_some(0));
+                self.selected = index;
             }
             Err(err) => self.error = Some(err),
         }

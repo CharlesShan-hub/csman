@@ -97,6 +97,18 @@ enum EditorValue {
 
 // ---------- 读取 ----------
 
+/// 当前用户主目录（`USERPROFILE` / `HOME`）；都未设置时返回 `None`。
+pub fn home_dir_opt() -> Option<PathBuf> {
+    env::var_os("USERPROFILE")
+        .or_else(|| env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+/// 当前用户主目录；无法确定时退化为当前目录。
+pub fn home_dir() -> PathBuf {
+    home_dir_opt().unwrap_or_else(|| PathBuf::from("."))
+}
+
 pub fn config_dir() -> PathBuf {
     if let Some(home) = env::var_os("CSMAN_HOME") {
         return PathBuf::from(home);
@@ -105,18 +117,16 @@ pub fn config_dir() -> PathBuf {
     if let Some(dir) = crate::install::data_dir_override() {
         return dir;
     }
-    let base = env::var_os("USERPROFILE")
-        .or_else(|| env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join(".csman")
+    home_dir().join(".csman")
 }
 
 pub fn config_path() -> PathBuf {
     config_dir().join("config.yaml")
 }
 
-fn read_yaml<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
+pub(crate) fn read_yaml<T: for<'de> Deserialize<'de> + Default>(
+    path: &Path,
+) -> Result<T, String> {
     if !path.exists() {
         return Ok(T::default());
     }

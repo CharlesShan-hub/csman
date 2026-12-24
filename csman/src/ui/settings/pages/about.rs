@@ -1,4 +1,4 @@
-//! 设置 · 介绍页：品牌横幅、特性卡片、更新卡片与底部链接行。
+//! 设置 · 介绍页：品牌横幅、特性卡片、更新卡片、组件检查卡片与底部链接行。
 
 use gpui::{
     ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px, relative, svg,
@@ -51,6 +51,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 )),
         )
         .child(update_section(app, cx))
+        .child(component_section(app, cx))
         .child(links_row(cx))
         .child(div().h(px(6.)))
 }
@@ -208,6 +209,108 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         }
     }
     section
+}
+
+// ---------- 组件检查卡片 ----------
+
+fn component_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+    let missing = app.components.iter().any(|state| !state.ok);
+    let mut section = div()
+        .mt(px(14.))
+        .w(px(560.))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(color(BORDER))
+        .bg(color(CARD))
+        .p(px(14.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(title("组件检查"))
+                .child(version_pill(&format!("同版本 v{APP_VERSION} 补齐"))),
+        );
+
+    for state in &app.components {
+        let component = state.component;
+        let text = match (state.ok, state.size) {
+            (true, Some(size)) => format!(
+                "{}（{}）· {} · 就位",
+                component.label,
+                component.file_name,
+                file_size_text(size)
+            ),
+            (false, Some(size)) => format!(
+                "{}（{}）· {} · 不完整（至少需要 {}）",
+                component.label,
+                component.file_name,
+                file_size_text(size),
+                file_size_text(component.min_bytes)
+            ),
+            _ => format!("{}（{}）· 缺失", component.label, component.file_name),
+        };
+        section = section.child(if state.ok {
+            status_line("check", ACCENT, &text)
+        } else {
+            status_line("triangle-alert", DANGER, &text)
+        });
+    }
+
+    section = match &app.component_repair {
+        updater::RepairPhase::Idle => section.child(if missing {
+            status_line(
+                "triangle-alert",
+                WARN,
+                "检测到组件缺失或不完整；点「拉取补齐」从同版本发布包取回。",
+            )
+        } else {
+            status_line(
+                "check",
+                MUTED,
+                "随主程序同行的组件都在位；缺失时可用同版本发布包补齐。",
+            )
+        }),
+        updater::RepairPhase::Repairing => section.child(status_line(
+            "refresh-cw",
+            MUTED,
+            "正在下载同版本发布包并补齐组件…",
+        )),
+        updater::RepairPhase::Done(message) => {
+            section.child(status_line("check", ACCENT, message))
+        }
+        updater::RepairPhase::Failed(err) => {
+            section.child(status_line("triangle-alert", DANGER, &format!("补齐失败：{err}")))
+        }
+    };
+
+    if missing && !matches!(app.component_repair, updater::RepairPhase::Repairing) {
+        let label = if matches!(app.component_repair, updater::RepairPhase::Failed(_)) {
+            "重新拉取"
+        } else {
+            "拉取补齐"
+        };
+        section = section.child(actions(vec![pill(
+            "components-repair",
+            label,
+            true,
+            cx.listener(|app, _, _, cx| app.repair_components(cx)),
+        )]));
+    }
+    section
+}
+
+fn file_size_text(bytes: u64) -> String {
+    if bytes >= 1_000_000 {
+        format!("{:.1} MB", mb(bytes))
+    } else if bytes >= 1_000 {
+        format!("{:.0} KB", bytes as f64 / 1024.)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn title(text: &str) -> Div {

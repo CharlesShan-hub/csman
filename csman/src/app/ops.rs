@@ -92,11 +92,7 @@ impl CsmanApp {
                     .strip_prefix("~/")
                     .or_else(|| trimmed.strip_prefix("~\\"))
                 {
-                    let home = std::env::var_os("USERPROFILE")
-                        .or_else(|| std::env::var_os("HOME"))
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| PathBuf::from("."));
-                    home.join(rest)
+                    crate::model::home_dir().join(rest)
                 } else {
                     PathBuf::from(trimmed)
                 };

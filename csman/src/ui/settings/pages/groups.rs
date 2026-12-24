@@ -1,8 +1,5 @@
 //! 设置 · 分组：新建 / 重命名 / 删除分组、调整项目分组在侧栏的显示顺序。
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use gpui::{Context, Div, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, px};
 
 use super::card;
@@ -85,12 +82,6 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     page.child(card().flex().flex_col().child(rows))
 }
 
-fn stable_id(group: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    group.hash(&mut hasher);
-    hasher.finish()
-}
-
 /// 成员计数徽章。
 fn count_view(count: usize) -> Div {
     div()
@@ -153,7 +144,7 @@ fn group_row(app: &CsmanApp, group: String, cx: &mut Context<CsmanApp>) -> State
     let rename_name = group.clone();
     let remove_name = group.clone();
     div()
-        .id(("group-row", stable_id(&group)))
+        .id(("group-row", widgets::hash_id("group-row", &group)))
         .h(px(34.))
         .flex()
         .items_center()
@@ -172,7 +163,7 @@ fn group_row(app: &CsmanApp, group: String, cx: &mut Context<CsmanApp>) -> State
         .child(count_view(count))
         .child(
             div()
-                .id(("group-rename", stable_id(&group)))
+                .id(("group-rename", widgets::hash_id("group-rename", &group)))
                 .cursor_pointer()
                 .child(widgets::small_button("pencil", false))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -183,7 +174,7 @@ fn group_row(app: &CsmanApp, group: String, cx: &mut Context<CsmanApp>) -> State
         )
         .child(
             div()
-                .id(("group-remove", stable_id(&group)))
+                .id(("group-remove", widgets::hash_id("group-remove", &group)))
                 .cursor_pointer()
                 .child(widgets::small_button("x", true))
                 .on_click(cx.listener(move |this, _, _, cx| {

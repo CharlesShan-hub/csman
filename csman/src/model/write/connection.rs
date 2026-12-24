@@ -4,6 +4,7 @@ use super::*;
 
 /// 给全局连接新增或更新一条。
 pub fn put_connection(name: &str, value: Value) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = connections_path();
     let mut root = read_value(&path);
     let map = mapping_mut(&mut root);
@@ -20,6 +21,7 @@ pub fn put_connection(name: &str, value: Value) -> Result<(), String> {
 
 /// 从全局连接里删除一个。
 pub fn remove_connection(name: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = connections_path();
     let mut root = read_value(&path);
     let map = mapping_mut(&mut root);

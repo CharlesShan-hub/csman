@@ -27,7 +27,9 @@ pub fn row_action(
             cx.notify();
         }
         "export" => {
-            if let Some((name, yaml)) = export_row_yaml(app, kind, row) {
+            if let Some((name, yaml)) =
+                export_row_yaml(app.current_project(), &app.connections, kind, row)
+            {
                 copy_text(cx, &yaml);
                 app.status = format!("已复制 YAML：{name}");
             }

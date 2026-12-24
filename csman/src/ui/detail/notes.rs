@@ -15,11 +15,18 @@ fn save_note(
     original: Option<usize>,
     cx: &mut Context<CsmanApp>,
 ) -> Result<String, String> {
-    let project_name = app
-        .projects
-        .get(app.selected.unwrap_or(usize::MAX))
-        .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+    let (project_name, original_title) = {
+        let project = app
+            .projects
+            .get(app.selected.unwrap_or(usize::MAX))
+            .ok_or("请先选择一个项目")?;
+        (
+            project.name.clone(),
+            original
+                .and_then(|index| project.notes.get(index))
+                .map(|note| note.title.clone()),
+        )
+    };
     let title = app
         .note_title_input
         .as_ref()
@@ -30,42 +37,7 @@ fn save_note(
         .as_ref()
         .map(|input| input.read(cx).content())
         .unwrap_or_default();
-    if title.is_empty() {
-        return Err("标题不能为空".into());
-    }
-    // 查重：同项目已有同名备忘录（且不是正在编辑的这条）
-    let clash = app
-        .projects
-        .get(app.selected.unwrap_or(usize::MAX))
-        .map(|p| {
-            p.notes
-                .iter()
-                .position(|n| n.title == title)
-                .is_some_and(|pos| Some(pos) != original)
-        })
-        .unwrap_or(false);
-    if clash {
-        return Err(format!("已有同名备忘录「{title}」"));
-    }
-    // 改名：先删旧条目再写入新条目
-    if let Some(index) = original {
-        if let Some(old) = app
-            .projects
-            .get(app.selected.unwrap_or(usize::MAX))
-            .and_then(|p| p.notes.get(index))
-            .map(|n| n.title.clone())
-        {
-            if old != title {
-                crate::model::project_remove_named(&project_name, "notes", &old)?;
-            }
-        }
-    }
-    crate::model::project_put_named(
-        &project_name,
-        "notes",
-        &title,
-        serde_yaml::Value::String(content),
-    )?;
+    crate::model::set_note(&project_name, original_title.as_deref(), &title, &content)?;
     app.reload_data();
     let index = app
         .projects

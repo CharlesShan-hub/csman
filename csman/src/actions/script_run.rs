@@ -115,8 +115,41 @@ pub fn build_script_cmd(
     }
 }
 
+/// CLI 与 GUI 共用的最终执行命令：合并已存参数与临时覆盖，校验参数名，
+/// 再拼接 just 变量注入；不落盘、不执行。
+pub fn build_run_command(
+    project: &Project,
+    script: &Script,
+    overrides: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    for name in overrides.keys() {
+        if !script.params.iter().any(|param| &param.name == name) {
+            let signature = param_signature(&script.params);
+            let hint = if signature.trim().is_empty() {
+                "该脚本没有可传参数".to_string()
+            } else {
+                format!("参数签名：{}", signature.trim())
+            };
+            return Err(format!("脚本「{}」没有参数「{name}」；{hint}", script.name));
+        }
+    }
+    let mut saved = project.script_args.get(&script.name).cloned().unwrap_or_default();
+    for (name, value) in overrides {
+        saved.insert(name.clone(), value.clone());
+    }
+    let command = build_script_cmd(script, Some(&saved)).map_err(|err| {
+        let signature = param_signature(&script.params);
+        if signature.trim().is_empty() {
+            err
+        } else {
+            format!("{err}；参数签名：{}", signature.trim())
+        }
+    })?;
+    Ok(with_just_sets(&command, project))
+}
+
 /// 参数值含空白或 shell 特殊字符时加引号包裹（防注入，也防拆参）。
-fn quote_arg(value: &str) -> String {
+pub(crate) fn quote_arg(value: &str) -> String {
     let plain = value
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '@' | '%' | '+' | '='));
@@ -161,6 +194,7 @@ mod tests {
             cmd: "just deploy".into(),
             description: String::new(),
             hidden: false,
+            confirm: true,
             params: params(&[("target", None, false), ("env", Some("dev"), false)]),
         };
 
@@ -214,9 +248,9 @@ mod tests {
         assert_eq!(
             with_just_sets("just build", &project),
             if cfg!(windows) {
-                "just --set port 9090 --set msg \"a b\" build"
+                "just --set msg \"a b\" --set port 9090 build"
             } else {
-                "just --set port 9090 --set msg 'a b' build"
+                "just --set msg 'a b' --set port 9090 build"
             }
         );
     }

@@ -1,4 +1,4 @@
-//! 加密备份与恢复（.csmanbak），文件格式与 Python 版保持一致。
+//! 加密备份与恢复（.csmanbak）。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -104,13 +104,6 @@ fn iso_now() -> String {
 
 pub fn default_name() -> String {
     format!("csman-backup-{}.csmanbak", stamp())
-}
-
-pub fn home_dir() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 // ---------- 加密 ----------
@@ -237,6 +230,8 @@ pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupRe
     if password.chars().count() < MIN_PASSWORD {
         return Err(format!("备份密码至少 {MIN_PASSWORD} 位"));
     }
+    // 与 GUI / CLI 的 YAML 写入共用文件锁，避免备份到写了一半的配置。
+    let _lock = model::lock_writes()?;
     let created_at = iso_now();
     let payload = json!({
         "created_at": created_at,
@@ -338,6 +333,8 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
         return Err("备份里没有 csman 配置文件".into());
     }
 
+    // 覆盖留底、写回配置与恢复凭据全程持锁，避免与并发写入交错。
+    let _lock = model::lock_writes()?;
     let dir = model::config_dir();
     let stamp = stamp();
     let existing: Vec<&String> = files

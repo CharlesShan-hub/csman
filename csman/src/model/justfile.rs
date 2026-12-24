@@ -20,7 +20,7 @@ pub struct Recipe {
 }
 
 /// 读取项目目录下的 justfile，提取可运行的 recipe 与参数定义。
-/// 对齐 Python 版 `justfile.py`：跳过缩进命令体、注释、变量赋值和 `_` 私有 recipe；
+/// 跳过缩进命令体、注释、变量赋值和 `_` 私有 recipe；
 /// 冒号前的其余 token 是参数（`name` / `name="默认"` / `*可变`）。
 pub fn justfile_recipes(dir: &Path) -> Vec<Recipe> {
     let Some(justfile) = find_justfile(dir) else {

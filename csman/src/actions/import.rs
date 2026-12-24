@@ -1,6 +1,12 @@
-use super::*;
+//! YAML 导入的实现层：解析 → 变更计划 → 落盘。
+//!
+//! 不依赖 gpui / CsmanApp，GUI 与 CLI 都走这三个函数；
+//! 确认弹窗、状态栏提示、重新加载界面等由入口层负责。
 
-// ---------- 从 YAML 导入 ----------
+use serde_yaml::{Mapping, Value};
+
+use super::export::{insert_if, mapping, text};
+use crate::model;
 
 fn import_alias(kind: &str) -> Option<&'static str> {
     match kind {
@@ -21,58 +27,89 @@ fn str_field(map: &Mapping, key: &str) -> String {
         .to_string()
 }
 
-pub fn import_yaml(app: &mut CsmanApp, raw: &str, cx: &mut Context<CsmanApp>) -> Result<String, String> {
-    let parsed: Value = serde_yaml::from_str(raw)
-        .map_err(|err| format!("YAML 解析失败：{err}"))?;
-    let Value::Mapping(map) = &parsed else {
+/// 解析后的 YAML 原文：已确认顶层映射与 type，其余语义留给 `plan_import`。
+pub struct ParsedImport {
+    pub kind: &'static str,
+    pub name: String,
+    map: Mapping,
+}
+
+/// 变更计划要写入的目标。
+pub enum ImportTarget {
+    /// 全局连接：`fields` 写入 connections.yaml；可选密码与引用项目。
+    Connection {
+        fields: Value,
+        password: Option<String>,
+        attach_to: Option<String>,
+    },
+    /// 项目内命名条目：`value` 写入 projects.yaml 对应段；
+    /// `secret` 为要写入凭据库的 (service, account, value)。
+    ProjectRow {
+        project: String,
+        attr: &'static str,
+        key: String,
+        value: Value,
+        secret: Option<(String, String, String)>,
+    },
+}
+
+/// 一次导入的完整计划（解析校验已完成，落盘前可预览）。
+pub struct ImportPlan {
+    pub kind: &'static str,
+    pub name: String,
+    pub target: ImportTarget,
+}
+
+/// 第一步：解析 YAML 与顶层 `type`。
+pub fn parse_import(raw: &str) -> Result<ParsedImport, String> {
+    let parsed: Value =
+        serde_yaml::from_str(raw).map_err(|err| format!("YAML 解析失败：{err}"))?;
+    let Value::Mapping(map) = parsed else {
         return Err("无法识别 YAML：顶层应为映射".into());
     };
-    let kind = str_field(map, "type");
+    let kind = str_field(&map, "type");
     let Some(kind) = import_alias(kind.trim()) else {
         return Err(
             "无法识别 type，应为 ssh-connection / database / secret / site / tunnel / open".into(),
         );
     };
-    let name = str_field(map, "name").trim().to_string();
-    let result = match kind {
+    let name = str_field(&map, "name").trim().to_string();
+    Ok(ParsedImport { kind, name, map })
+}
+
+/// 第二步：生成本次导入的变更计划。`project` 为当前项目名（连接类可不填）。
+pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<ImportPlan, String> {
+    let map = &parsed.map;
+    let name = &parsed.name;
+    let target = match parsed.kind {
         "ssh-connection" => {
             if name.is_empty() {
-                Err("连接名不能为空".to_string())
-            } else {
-                let mut fields = Vec::new();
-                insert_if(&mut fields, "host", &str_field(map, "host"));
-                insert_if(&mut fields, "port", &str_field(map, "port"));
-                insert_if(&mut fields, "user", &str_field(map, "user"));
-                insert_if(&mut fields, "url", &str_field(map, "url"));
-                let result = model::put_connection(&name, mapping(fields));
-                if result.is_ok() {
-                    let password = str_field(map, "password");
-                    if !password.is_empty() {
-                        let _ = crate::secrets::set(
-                            &crate::secrets::global_service(),
-                            &name,
-                            &password,
-                        );
-                    }
-                    if let Some(project) = app.current_project().map(|p| p.name.clone()) {
-                        let _ = model::attach_connection_ref(&project, &name);
-                    }
-                }
-                result
+                return Err("连接名不能为空".into());
+            }
+            let mut fields = Vec::new();
+            insert_if(&mut fields, "host", &str_field(map, "host"));
+            insert_if(&mut fields, "port", &str_field(map, "port"));
+            insert_if(&mut fields, "user", &str_field(map, "user"));
+            insert_if(&mut fields, "url", &str_field(map, "url"));
+            let password = Some(str_field(map, "password")).filter(|p| !p.is_empty());
+            ImportTarget::Connection {
+                fields: mapping(fields),
+                password,
+                attach_to: project.map(str::to_string),
             }
         }
         _ => {
-            let Some(project) = app.current_project().cloned() else {
+            let Some(project) = project else {
                 return Err("请先选择一个项目".into());
             };
-            let key = match kind {
+            let key = match parsed.kind {
                 "secret" => str_field(map, "key"),
                 _ => name.clone(),
             };
             if key.trim().is_empty() {
                 return Err("名称不能为空".into());
             }
-            let value = match kind {
+            let value = match parsed.kind {
                 "site" => {
                     let description = str_field(map, "description");
                     let url = str_field(map, "url");
@@ -105,47 +142,94 @@ pub fn import_yaml(app: &mut CsmanApp, raw: &str, cx: &mut Context<CsmanApp>) ->
                 }
                 _ => text(""),
             };
-            let attr = match kind {
+            let attr = match parsed.kind {
                 "site" => "sites",
                 "tunnel" => "tunnels",
                 "database" => "databases",
                 "secret" => "secrets",
                 _ => "opens",
             };
-            let result = model::project_put_named(&project.name, attr, &key, value);
-            if result.is_ok() {
-                let service = crate::secrets::service(&project.name);
-                match kind {
-                    "database" => {
-                        let password = str_field(map, "password");
-                        if !password.is_empty() {
-                            let _ = crate::secrets::set(
-                                &service,
-                                &crate::secrets::db_key(&key),
-                                &password,
-                            );
-                        }
-                    }
-                    "secret" => {
-                        let value = str_field(map, "value");
-                        let value = if value.is_empty() {
-                            str_field(map, "password")
-                        } else {
-                            value
-                        };
-                        if !value.is_empty() {
-                            let _ = crate::secrets::set(&service, &key, &value);
-                        }
-                    }
-                    _ => {}
+            let service = crate::secrets::service(project);
+            let secret = match parsed.kind {
+                "database" => {
+                    let password = str_field(map, "password");
+                    (!password.is_empty()).then(|| {
+                        (
+                            service,
+                            crate::secrets::db_key(&key),
+                            password,
+                        )
+                    })
                 }
+                "secret" => {
+                    let value = str_field(map, "value");
+                    let value = if value.is_empty() {
+                        str_field(map, "password")
+                    } else {
+                        value
+                    };
+                    (!value.is_empty()).then(|| (service, key.clone(), value))
+                }
+                _ => None,
+            };
+            ImportTarget::ProjectRow {
+                project: project.to_string(),
+                attr,
+                key,
+                value,
+                secret,
             }
-            result
         }
     };
-    app.close_menu();
-    cx.notify();
-    result?;
-    app.reload_data();
-    Ok(format!("已导入：{}", if name.is_empty() { kind } else { &name }))
+    Ok(ImportPlan {
+        kind: parsed.kind,
+        name: name.clone(),
+        target,
+    })
+}
+
+/// 第三步：把计划写入 YAML 与凭据库。凭据写入失败按既有行为忽略（不阻断数据导入）。
+pub fn apply_import(plan: &ImportPlan) -> Result<(), String> {
+    match &plan.target {
+        ImportTarget::Connection {
+            fields,
+            password,
+            attach_to,
+        } => {
+            model::put_connection(&plan.name, fields.clone())?;
+            if let Some(password) = password {
+                let _ =
+                    crate::secrets::set(&crate::secrets::global_service(), &plan.name, password);
+            }
+            if let Some(project) = attach_to {
+                let _ = model::attach_connection_ref(project, &plan.name);
+            }
+            Ok(())
+        }
+        ImportTarget::ProjectRow {
+            project,
+            attr,
+            key,
+            value,
+            secret,
+        } => {
+            model::project_put_named(project, attr, key, value.clone())?;
+            if let Some((service, account, value)) = secret {
+                let _ = crate::secrets::set(service, account, value);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// 导入完成后的统一提示文案。
+pub fn import_message(plan: &ImportPlan) -> String {
+    let name = if !plan.name.is_empty() {
+        plan.name.as_str()
+    } else if let ImportTarget::ProjectRow { key, .. } = &plan.target {
+        key.as_str()
+    } else {
+        plan.kind
+    };
+    format!("已导入：{name}")
 }

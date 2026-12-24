@@ -1,15 +1,10 @@
 use std::fs;
 
+use crate::model::home_dir;
+
 use super::*;
 
 // ---------- 编辑器 ----------
-
-fn home_dir() -> PathBuf {
-    env::var_os("USERPROFILE")
-        .or_else(|| env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
 
 fn expand_path(raw: &str) -> PathBuf {
     let raw = raw.trim();

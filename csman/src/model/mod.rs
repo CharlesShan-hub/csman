@@ -1,7 +1,7 @@
 //! `~/.csman` 下的 YAML 数据模型。
 //!
-//! 字段结构对齐 Python 版 `registry.py` / `connections.py` / `editors.py`，
-//! 只是把“解析后”的结果整理成方便界面直接使用的形式。
+//! 字段结构覆盖项目、连接、备忘录与脚本配置，
+//! 解析后的结果整理成方便界面直接使用的形式。
 
 mod config;
 mod connections;

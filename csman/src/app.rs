@@ -60,6 +60,8 @@ pub struct CsmanApp {
     pub search: String,
     pub search_input: Option<Entity<TextInput>>,
     pub search_subscription: Option<gpui::Subscription>,
+    /// 窗口重新获得焦点时重载数据，避免旧内存覆盖其它进程（CLI）的写入。
+    pub activation_subscription: Option<gpui::Subscription>,
     pub status: String,
     pub hint: String,
     pub show_hidden: bool,
@@ -99,6 +101,10 @@ pub struct CsmanApp {
     pub icon_prefetch: IconPrefetch,
     pub update: crate::updater::Phase,
     pub ping: crate::updater::PingPhase,
+    /// 随安装包同行的组件状态（介绍页组件检查卡片）。
+    pub components: Vec<crate::updater::ComponentState>,
+    /// 缺失组件的后台补齐状态（启动自愈 / 拉取按钮）。
+    pub component_repair: crate::updater::RepairPhase,
     pub install_mode: bool,
     pub install_dir_input: Option<Entity<TextInput>>,
     pub install_data_dir_input: Option<Entity<TextInput>>,
@@ -127,6 +133,7 @@ impl Default for CsmanApp {
             search: String::new(),
             search_input: None,
             search_subscription: None,
+            activation_subscription: None,
             status: "就绪".into(),
             hint: String::new(),
             show_hidden: false,
@@ -154,6 +161,8 @@ impl Default for CsmanApp {
             icon_prefetch: IconPrefetch::default(),
             update: crate::updater::Phase::Idle,
             ping: crate::updater::PingPhase::Idle,
+            components: Vec::new(),
+            component_repair: crate::updater::RepairPhase::Idle,
             install_mode: !crate::install::is_installed(),
             install_dir_input: None,
             install_data_dir_input: None,
@@ -198,6 +207,7 @@ impl CsmanApp {
                 app.status = "配置加载失败".into();
             }
         }
+        app.components = crate::updater::inspect_components();
         app
     }
 
@@ -267,6 +277,7 @@ impl CsmanApp {
     }
 
     pub fn open_settings(&mut self) {
+        self.components = crate::updater::inspect_components();
         self.settings = Some(SettingsState {
             active: 0,
             search: None,
@@ -366,7 +377,7 @@ impl CsmanApp {
 
     /// 先选保存位置，再打开导出备份的密码弹窗。
     pub fn prompt_backup_export(&mut self, cx: &mut Context<Self>) {
-        let directory = crate::backup::home_dir();
+        let directory = crate::model::home_dir();
         let name = crate::backup::default_name();
         let receiver = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |weak, cx| {

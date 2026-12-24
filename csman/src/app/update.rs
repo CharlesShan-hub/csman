@@ -120,4 +120,78 @@ impl CsmanApp {
     pub fn restart_now(&mut self) {
         let _ = crate::updater::restart();
     }
+
+    /// 启动自愈：检查随包组件是否齐全，缺失时后台拉取同版本发布包补齐。
+    /// 开发构建跳过，避免把发布包里的可执行文件覆盖到 target 下的开发产物上。
+    pub fn startup_component_check(&mut self, cx: &mut Context<Self>) {
+        self.components = crate::updater::inspect_components();
+        if cfg!(debug_assertions) {
+            return;
+        }
+        if self.components.iter().all(|state| state.ok) {
+            return;
+        }
+        self.repair_components(cx);
+    }
+
+    /// 拉取同版本发布包补齐缺失组件（介绍页按钮与启动自愈共用）：
+    /// 下载与放置跑在后台线程，状态经通道回传，UI 端定时轮询刷新。
+    pub fn repair_components(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.component_repair, crate::updater::RepairPhase::Repairing) {
+            return;
+        }
+        self.components = crate::updater::inspect_components();
+        if self.components.iter().all(|state| state.ok) {
+            self.component_repair = crate::updater::RepairPhase::Idle;
+            cx.notify();
+            return;
+        }
+        self.component_repair = crate::updater::RepairPhase::Repairing;
+        cx.notify();
+
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done_tx.send(crate::updater::repair_components());
+        });
+
+        cx.spawn(async move |weak, cx| {
+            loop {
+                match done_rx.try_recv() {
+                    Ok(result) => {
+                        weak.update(cx, |app, cx| {
+                            app.components = crate::updater::inspect_components();
+                            app.component_repair = match result {
+                                Ok(labels) if labels.is_empty() => {
+                                    crate::updater::RepairPhase::Idle
+                                }
+                                Ok(labels) => crate::updater::RepairPhase::Done(format!(
+                                    "已补齐：{}",
+                                    labels.join("、")
+                                )),
+                                Err(err) => crate::updater::RepairPhase::Failed(err),
+                            };
+                            cx.notify();
+                        })
+                        .ok();
+                        return;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        weak.update(cx, |app, cx| {
+                            app.component_repair = crate::updater::RepairPhase::Failed(
+                                "补齐线程异常退出".into(),
+                            );
+                            cx.notify();
+                        })
+                        .ok();
+                        return;
+                    }
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(120))
+                    .await;
+            }
+        })
+        .detach();
+    }
 }

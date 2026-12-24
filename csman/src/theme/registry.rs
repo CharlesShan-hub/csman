@@ -301,7 +301,7 @@ pub fn palette(name: &str) -> ThemePalette {
 }
 
 /// 按 `appearance`（dark/light/system）与主题名解析出实际生效的主题。
-/// 与 Python 版 `themes.resolve_theme` 一致：别名会归一，模式不匹配时回退默认。
+/// 别名会归一，模式不匹配时回退默认。
 pub fn resolve(appearance: &str, theme: &str) -> &'static str {
     let mode = if appearance == "light" { "light" } else { "dark" };
     with_registry(|reg| {

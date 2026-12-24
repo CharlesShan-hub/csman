@@ -4,6 +4,7 @@ use super::*;
 
 /// 新增或更新编辑器。
 pub fn put_editor(name: &str, path: &str, args: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let file = editors_path();
     let mut root = read_value(&file);
     let map = mapping_mut(&mut root);
@@ -28,6 +29,7 @@ pub fn put_editor(name: &str, path: &str, args: &str) -> Result<(), String> {
 
 /// 从 editors.yaml 里移除一个编辑器（大小写不敏感）。
 pub fn remove_editor(name: &str) -> Result<(), String> {
+    let _lock = lock_writes()?;
     let path = editors_path();
     let mut root = read_value(&path);
     let map = mapping_mut(&mut root);

@@ -23,8 +23,7 @@ pub fn search_icons(query: &str, limit: usize) -> Vec<String> {
     let mut local = Vec::new();
     let mut remote = Vec::new();
     for name in ICON_NAMES {
-        let matched = query.is_empty() || name.contains(&query);
-        if !matched {
+        if !query.is_empty() && !name.contains(&query) {
             continue;
         }
         if crate::bundled::icon_available(name) {
@@ -32,12 +31,8 @@ pub fn search_icons(query: &str, limit: usize) -> Vec<String> {
         } else {
             remote.push(name.to_string());
         }
-        if local.len() + remote.len() >= limit && !query.is_empty() {
-            break;
-        }
     }
-    local.extend(remote);
-    local
+    local.into_iter().chain(remote).take(limit).collect()
 }
 
 /// 图标 CDN 候选：fastly 镜像在国内通常比主站快，失败再回退主站。

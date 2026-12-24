@@ -1,6 +1,6 @@
 //! 密码存取：Windows 凭据管理器 / macOS 钥匙串（security CLI）。
 //!
-//! 与 Python 版共用同一套命名，保证两边可以互相读取：
+//! 沿用稳定的命名，保证旧版保存的凭据仍可读取，GUI 与 CLI 共用同一套：
 //! - 全局连接：service = `csman/_connections`，key = 连接名
 //! - 项目密钥：service = `csman/<项目>`，key = 密钥名
 //! - 数据库：service = `csman/<项目>`，key = `db:<备忘名>`

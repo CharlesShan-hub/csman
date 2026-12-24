@@ -26,6 +26,8 @@ _package-unix:
     stage="$(mktemp -d)"
     mkdir "$stage/csman"
     cp "$crate/target/release/csman" "$stage/csman/csman"
+    cp "$crate/target/release/csman-cli" "$stage/csman/csman-cli"
+    chmod 755 "$stage/csman/csman" "$stage/csman/csman-cli"
     cp -r "$root/assets" "$stage/csman/assets"
     rm -rf "$stage/csman/assets/custom"
     mkdir -p "$root/dist"
@@ -54,7 +56,8 @@ _package-mac:
     app="$stage/csman.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$crate/target/release/csman" "$app/Contents/MacOS/csman"
-    chmod 755 "$app/Contents/MacOS/csman"
+    cp "$crate/target/release/csman-cli" "$app/Contents/MacOS/csman-cli"
+    chmod 755 "$app/Contents/MacOS/csman" "$app/Contents/MacOS/csman-cli"
     cat > "$app/Contents/Info.plist" <<PLIST
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
