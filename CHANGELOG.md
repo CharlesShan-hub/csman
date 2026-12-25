@@ -3,6 +3,10 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.15.0] - 开发中
+
+
+
 ## [0.14.0] - 2026-12-25 - 国际化与体验优化
 
 ### 新增
@@ -343,6 +347,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.15.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.0
 [0.14.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.14.0
 [0.13.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.13.0
 [0.12.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.12.0
