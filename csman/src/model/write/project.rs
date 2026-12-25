@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 /// 新建 / 修改项目时提交的字段。
 #[derive(Default)]
 pub struct ProjectDraft {
@@ -22,16 +24,19 @@ struct ResolvedDraft {
 fn resolve_project_draft(draft: &ProjectDraft) -> Result<ResolvedDraft, String> {
     let draft_path = draft.path.trim();
     if draft_path.is_empty() {
-        return Err("项目目录不能为空".into());
+        return Err(t("model.write_project.dir_required").into());
     }
     let dir = expand_user_path(draft_path);
     if !dir.is_dir() {
-        return Err(format!("目录不存在：{}", dir.display()));
+        return Err(tf(
+            "model.write_project.dir_missing",
+            &[("path", &dir.display().to_string())],
+        ));
     }
     let name = if draft.name.trim().is_empty() {
         dir.file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or("未命名")
+            .unwrap_or(t("model.entities.unnamed"))
             .to_string()
     } else {
         draft.name.trim().to_string()
@@ -51,8 +56,12 @@ fn validate_project_entries(
 ) -> Result<Option<usize>, String> {
     let index = match original {
         Some(original) => Some(
-            find_entry_index(entries, original)
-                .ok_or_else(|| format!("未注册项目：{original}"))?,
+            find_entry_index(entries, original).ok_or_else(|| {
+                tf(
+                    "model.write.project_not_registered",
+                    &[("project", original)],
+                )
+            })?,
         ),
         None => None,
     };
@@ -61,13 +70,18 @@ fn validate_project_entries(
             continue;
         }
         if entry_name(entry).eq_ignore_ascii_case(&resolved.name) {
-            return Err(format!("项目名已存在：{}", resolved.name));
+            return Err(tf(
+                "model.write_project.name_exists",
+                &[("name", &resolved.name)],
+            ));
         }
-        if let Some(existing) = entry.get("path").and_then(Value::as_str) {
-            if same_path(existing, &resolved.dir) {
-                return Err(format!("该路径已注册：{}", resolved.dir.display()));
+        if let Some(existing) = entry.get("path").and_then(Value::as_str)
+            && same_path(existing, &resolved.dir) {
+                return Err(tf(
+                    "model.write_project.path_exists",
+                    &[("path", &resolved.dir.display().to_string())],
+                ));
             }
-        }
     }
     Ok(index)
 }
@@ -115,7 +129,7 @@ pub fn upsert_project(
 
         if let Some(index) = index {
             let Value::Mapping(entry) = &mut entries[index] else {
-                return Err("项目条目格式不正确".into());
+                return Err(t("model.write_project.entry_invalid").into());
             };
             set_entry_field(entry, "name", &resolved.name);
             set_entry_field(entry, "path", &resolved.path_text);
@@ -167,7 +181,7 @@ pub fn unarchive_project_entry(project: &str, existing_groups: &[String]) -> Res
         let valid = !restore.is_empty() && existing_groups.iter().any(|g| g == &restore);
         let target = if valid { restore.as_str() } else { "" };
         set_entry_field(entry, "group", target);
-        entry.remove(&Value::String("archived_from".into()));
+        entry.remove(Value::String("archived_from".into()));
     })
 }
 
@@ -312,8 +326,8 @@ pub fn migrate_script(
 
         if notes {
             let key = Value::String("script_notes".into());
-            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned() {
-                if let Some(value) = mapping.remove(&from_key) {
+            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned()
+                && let Some(value) = mapping.remove(&from_key) {
                     mapping.insert(to_key.clone(), value);
                     if mapping.is_empty() {
                         entry.remove(&key);
@@ -321,7 +335,6 @@ pub fn migrate_script(
                         entry.insert(key, Value::Mapping(mapping));
                     }
                 }
-            }
         }
 
         if hidden {
@@ -349,8 +362,8 @@ pub fn migrate_script(
 
         if args {
             let key = Value::String("script_args".into());
-            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned() {
-                if let Some(value) = mapping.remove(&from_key) {
+            if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned()
+                && let Some(value) = mapping.remove(&from_key) {
                     mapping.insert(to_key.clone(), value);
                     if mapping.is_empty() {
                         entry.remove(&key);
@@ -358,7 +371,6 @@ pub fn migrate_script(
                         entry.insert(key, Value::Mapping(mapping));
                     }
                 }
-            }
         }
     })
 }
@@ -447,7 +459,10 @@ pub fn remove_project_entry(project: &str) -> Result<(), String> {
             return Ok(());
         };
         let Some(index) = find_entry_index(entries, project) else {
-            return Err(format!("未注册项目：{project}"));
+            return Err(tf(
+                "model.write.project_not_registered",
+                &[("project", project)],
+            ));
         };
         entries.remove(index);
     }
@@ -548,7 +563,7 @@ pub fn set_note(
 ) -> Result<(), String> {
     let title = title.trim();
     if title.is_empty() {
-        return Err("标题不能为空".into());
+        return Err(t("model.write_project.note_title_required").into());
     }
     let _lock = lock_writes()?;
     let path = projects_path();
@@ -564,10 +579,17 @@ pub fn set_note(
         let Value::Sequence(entries) = entries else {
             unreachable!();
         };
-        let index = find_entry_index(entries, project)
-            .ok_or_else(|| format!("未注册项目：{project}"))?;
+        let index = find_entry_index(entries, project).ok_or_else(|| {
+            tf(
+                "model.write.project_not_registered",
+                &[("project", project)],
+            )
+        })?;
         let Value::Mapping(entry) = &mut entries[index] else {
-            return Err(format!("项目条目格式不正确：{project}"));
+            return Err(tf(
+                "model.write.project_entry_invalid",
+                &[("project", project)],
+            ));
         };
         let key = Value::String("notes".into());
         let mut notes = entry
@@ -577,7 +599,7 @@ pub fn set_note(
             .unwrap_or_default();
         let title_key = Value::String(title.to_string());
         if original != Some(title) && notes.contains_key(&title_key) {
-            return Err(format!("已有同名备忘录「{title}」"));
+            return Err(tf("model.write_project.note_exists", &[("title", title)]));
         }
         if let Some(old) = original.filter(|old| *old != title) {
             notes.remove(Value::String(old.to_string()));
@@ -595,28 +617,26 @@ pub fn remove_note(project: &str, title: &str) -> Result<(), String> {
 
 /// 项目改名后把已保存的密钥 / 数据库密码迁移到新项目 service，返回迁移条数。
 pub fn migrate_project_secrets(old: &Project, new_name: &str) -> usize {
-    let old_service = crate::secrets::service(&old.name);
-    let new_service = crate::secrets::service(new_name);
+    let old_service = crate::infra::secrets::service(&old.name);
+    let new_service = crate::infra::secrets::service(new_name);
     if old_service == new_service {
         return 0;
     }
     let mut moved = 0;
     for secret in &old.secrets {
-        if let Some(value) = crate::secrets::get(&old_service, &secret.key) {
-            if crate::secrets::set(&new_service, &secret.key, &value).is_ok() {
-                let _ = crate::secrets::delete(&old_service, &secret.key);
+        if let Some(value) = crate::infra::secrets::get(&old_service, &secret.key)
+            && crate::infra::secrets::set(&new_service, &secret.key, &value).is_ok() {
+                let _ = crate::infra::secrets::delete(&old_service, &secret.key);
                 moved += 1;
             }
-        }
     }
     for database in &old.databases {
-        let key = crate::secrets::db_key(&database.name);
-        if let Some(value) = crate::secrets::get(&old_service, &key) {
-            if crate::secrets::set(&new_service, &key, &value).is_ok() {
-                let _ = crate::secrets::delete(&old_service, &key);
+        let key = crate::infra::secrets::db_key(&database.name);
+        if let Some(value) = crate::infra::secrets::get(&old_service, &key)
+            && crate::infra::secrets::set(&new_service, &key, &value).is_ok() {
+                let _ = crate::infra::secrets::delete(&old_service, &key);
                 moved += 1;
             }
-        }
     }
     moved
 }

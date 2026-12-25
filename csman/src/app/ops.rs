@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::infra::i18n::{t, tf};
 
 impl CsmanApp {
     pub fn row_form(&self, kind: &str, target: usize) -> Overlay {
@@ -85,7 +86,7 @@ impl CsmanApp {
             Some(path) => {
                 let trimmed = path.trim();
                 if trimmed.is_empty() {
-                    self.status = "请选择终端 exe".into();
+                    self.status = t("app.status.terminal_exe_required").into();
                     return;
                 }
                 let expanded = if let Some(rest) = trimmed
@@ -97,24 +98,26 @@ impl CsmanApp {
                     PathBuf::from(trimmed)
                 };
                 if !expanded.is_file() {
-                    self.status = format!("路径不存在：{trimmed}");
+                    self.status = tf("app.status.path_not_found", &[("path", trimmed)]);
                     return;
                 }
                 if !expanded
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
                 {
-                    self.status = "请选择 .exe 文件".into();
+                    self.status = t("app.status.choose_exe_file").into();
                     return;
                 }
+                let expanded_path = expanded.display().to_string();
                 self.config
                     .terminal_paths
-                    .insert(key.to_string(), expanded.display().to_string());
-                self.status = format!("已指定 {key} 路径：{}", expanded.display());
+                    .insert(key.to_string(), expanded_path.clone());
+                self.status =
+                    tf("app.status.terminal_path_set", &[("key", key), ("path", &expanded_path)]);
             }
             None => {
                 self.config.terminal_paths.remove(key);
-                self.status = format!("已恢复自动检测：{key}");
+                self.status = tf("app.status.terminal_path_reset", &[("key", key)]);
             }
         }
         self.persist_config();
@@ -123,7 +126,7 @@ impl CsmanApp {
     /// 把 config.yaml 写回磁盘；失败时只更新状态栏，不打断操作。
     pub fn persist_config(&mut self) {
         if let Err(err) = model::save_config(&self.config) {
-            self.status = format!("保存设置失败：{err}");
+            self.status = tf("app.status.save_config_failed", &[("error", &err)]);
         }
     }
 
@@ -132,9 +135,10 @@ impl CsmanApp {
         self.config.theme = Some(name.to_string());
         self.config.appearance = Some(mode.to_string());
         theme::apply(name);
+        let display_name = theme::palette(name).display_name();
         self.status = match model::save_config(&self.config) {
-            Ok(()) => format!("已切换主题：{name}"),
-            Err(err) => format!("主题已切换，但保存失败：{err}"),
+            Ok(()) => tf("app.status.theme_switched", &[("theme", display_name)]),
+            Err(err) => tf("app.status.theme_save_failed", &[("error", &err)]),
         };
     }
 
@@ -143,8 +147,11 @@ impl CsmanApp {
         match theme::ensure_custom_themes_dir() {
             Ok(dir) => {
                 self.status =
-                    match crate::install::open_in_file_manager(&dir) {
-                        Ok(()) => format!("已打开主题文件夹：{}", dir.display()),
+                    match crate::infra::install::open_in_file_manager(&dir) {
+                        Ok(()) => tf(
+                            "app.status.theme_folder_opened",
+                            &[("path", &dir.display().to_string())],
+                        ),
                         Err(err) => err,
                     };
             }
@@ -158,9 +165,13 @@ impl CsmanApp {
         let warnings = theme::rescan();
         theme::apply(&self.config.theme_name());
         self.status = if warnings.is_empty() {
-            format!("已重新扫描主题：{} 套可选", theme::palettes().len())
+            tf(
+                "app.status.themes_rescanned",
+                &[("count", &theme::palettes().len().to_string())],
+            )
         } else {
-            format!("主题重扫完成：{}", warnings.join("；"))
+            let joined = warnings.join(t("app.ops.warning_separator"));
+            tf("app.status.themes_rescan_warnings", &[("warnings", &joined)])
         };
         cx.notify();
     }
@@ -169,11 +180,48 @@ impl CsmanApp {
     pub fn apply_appearance(&mut self, appearance: &str) {
         self.config.appearance = Some(appearance.to_string());
         let name = self.config.theme_name();
+        let display_name = theme::palette(&name).display_name();
         self.config.theme = Some(name.clone());
         theme::apply(&name);
         self.status = match model::save_config(&self.config) {
-            Ok(()) => format!("外观模式：{appearance} · {name}"),
-            Err(err) => format!("外观已切换，但保存失败：{err}"),
+            Ok(()) => tf(
+                "app.status.appearance_mode",
+                &[("appearance", appearance), ("theme", display_name)],
+            ),
+            Err(err) => tf("app.status.appearance_save_failed", &[("error", &err)]),
         };
+    }
+
+    /// 设置 · 界面：切换界面语言，写回 config.yaml 并立即重绘。
+    pub fn apply_language(&mut self, code: &str, cx: &mut Context<Self>) {
+        self.config.language = Some(code.to_string());
+        crate::infra::i18n::set_locale(code);
+        crate::apply_window_title(self.window, cx);
+        // 已创建的输入框占位提示是快照，切语言时手动刷新
+        if let Some(input) = self.search_input.clone() {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("app.search_placeholder"), cx);
+            });
+        }
+        if let Some(input) = self.note_title_input.clone() {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("app.note_title_placeholder"), cx);
+            });
+        }
+        if let Some(input) = self.note_content_input.clone() {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("app.note_content_placeholder"), cx);
+            });
+        }
+        if let Some(input) = self.settings.as_ref().and_then(|state| state.search.clone()) {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("settings.connections.search_placeholder"), cx);
+            });
+        }
+        self.status = match model::save_language(code) {
+            Ok(()) => crate::infra::i18n::t("app.status.language_switched").to_string(),
+            Err(err) => crate::infra::i18n::tf("app.status.language_save_failed", &[("error", &err)]),
+        };
+        cx.notify();
     }
 }

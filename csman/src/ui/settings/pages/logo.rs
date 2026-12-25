@@ -3,6 +3,7 @@
 use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 
 use crate::app::CsmanApp;
+use crate::infra::i18n::t;
 use crate::theme::{ACCENT, BORDER, CARD, CARD_HOVER, ICON_URL, MUTED, TEXT, color};
 use crate::ui::widgets;
 
@@ -15,8 +16,8 @@ const LOGOS: [&str; 20] = [
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let current = app.config.logo();
     let mut page = div().flex().flex_col().child(super::page(
-        "应用图标",
-        "点一个就立即换上（保存在 ~/.csman/config.yaml）",
+        t("settings.logo.title"),
+        t("settings.logo.desc"),
     ));
 
     page = page.child(
@@ -29,7 +30,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .cursor_pointer()
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("图标素材来自 iconfont「猫猫合集」")
+            .child(t("settings.logo.source"))
             .child(widgets::icon("arrow-up-right", 11., 0.5))
             .on_click(cx.listener(|_, _, _, cx| {
                 cx.open_url(ICON_URL);
@@ -68,7 +69,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.config.logo = Some(name.to_string());
                         this.persist_config();
-                        crate::window_icon::apply(window, name);
+                        crate::infra::window_icon::apply(window, name);
                         cx.notify();
                     })),
             );

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
     let project = &app.projects[index];
     let mut title_row = div()
@@ -22,7 +24,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
         )));
     }
     if !project.path_exists {
-        title_row = title_row.child(div().child(widgets::pill("目录不存在", DANGER, DANGER_SOFT)));
+        title_row = title_row.child(div().child(widgets::pill(t("detail.header.path_missing"), DANGER, DANGER_SOFT)));
     }
     if let Some(default_script) = app
         .projects
@@ -30,7 +32,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
         .and_then(|p| p.default_script.clone())
     {
         title_row = title_row.child(div().child(widgets::pill(
-            format!("默认脚本：{default_script}"),
+            tf("detail.header.default_script", &[("name", &default_script)]),
             MUTED,
             CARD_HOVER,
         )));
@@ -45,7 +47,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                     cx.notify();
                 }),
             ),
-            "移出项目 · 从 csman 移除，不会删除磁盘上的文件",
+            t("detail.header.hint.remove_project"),
             cx,
         ))
         .child(with_hint(
@@ -55,7 +57,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                     this.open_overlay(Overlay::Project(Some(index)));
                     cx.notify();
                 })),
-            "修改信息 · 修改项目名称、分组、简介和路径",
+            t("detail.header.hint.edit_project"),
             cx,
         ))
         .child(with_hint(
@@ -64,13 +66,13 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                 .on_click(cx.listener(|this, _, _, cx| {
                     let result = match this.current_project() {
                         Some(project) => actions::open_folder(cx, &project.path)
-                            .map(|_| format!("已打开目录：{}", project.path)),
-                        None => Err("未选择项目".into()),
+                            .map(|_| tf("detail.header.opened_dir", &[("path", &project.path)])),
+                        None => Err(t("detail.header.no_project").into()),
                     };
                     this.status = result.unwrap_or_else(|err| err);
                     cx.notify();
                 })),
-            "打开目录 · 在文件资源管理器中打开项目",
+            t("detail.header.hint.open_folder"),
             cx,
         ))
         .child(with_hint(
@@ -85,14 +87,19 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                                 &editor,
                                 &this.editors,
                             )
-                            .map(|_| format!("已用「{editor}」打开：{}", project.name))
+                            .map(|_| {
+                                tf(
+                                    "detail.header.opened_in_editor",
+                                    &[("editor", &editor), ("name", &project.name)],
+                                )
+                            })
                         }
-                        None => Err("未选择项目".into()),
+                        None => Err(t("detail.header.no_project").into()),
                     };
                     this.status = result.unwrap_or_else(|err| err);
                     cx.notify();
                 })),
-            "编辑器打开 · 用默认编辑器打开项目",
+            t("detail.header.hint.open_editor"),
             cx,
         ))
         .child(with_hint(
@@ -105,7 +112,7 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                         cx.notify();
                     }),
                 ),
-            "添加 · 连接 / 数据库 / 链接 / 密钥 / 打开方式 / 隧道 / 备忘录",
+            t("detail.header.hint.add"),
             cx,
         ));
 

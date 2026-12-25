@@ -5,6 +5,8 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 pub(super) fn save_site(
     app: &mut CsmanApp,
     index: Option<usize>,
@@ -13,7 +15,7 @@ pub(super) fn save_site(
     let project = app
         .current_project()
         .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+        .ok_or(t("dialog.save.project_required"))?;
     let original = app
         .current_project()
         .and_then(|p| index.and_then(|i| p.sites.get(i)))
@@ -23,7 +25,7 @@ pub(super) fn save_site(
     let url = form_value(app, "url", cx);
     let description = form_value(app, "description", cx);
     if name.is_empty() || url.trim().is_empty() {
-        return Err("链接名和网址都不能为空".into());
+        return Err(t("dialog.save_row.site_required").into());
     }
     if app
         .current_project()
@@ -35,7 +37,10 @@ pub(super) fn save_site(
         })
         .unwrap_or(false)
     {
-        return Err(format!("链接名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_row.site_name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     if !original.is_empty() && original != name {
         model::project_remove_named(&project, "sites", &original)?;
@@ -47,7 +52,7 @@ pub(super) fn save_site(
     };
     model::project_put_named(&project, "sites", &name, value)?;
     app.reload_data();
-    Ok(format!("已保存链接：{name}"))
+    Ok(tf("dialog.save_row.site_saved", &[("name", name.as_str())]))
 }
 
 pub(super) fn save_tunnel(
@@ -58,7 +63,7 @@ pub(super) fn save_tunnel(
     let project = app
         .current_project()
         .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+        .ok_or(t("dialog.save.project_required"))?;
     let original = app
         .current_project()
         .and_then(|p| index.and_then(|i| p.tunnels.get(i)))
@@ -67,7 +72,7 @@ pub(super) fn save_tunnel(
     let name = form_value(app, "name", cx).trim().to_string();
     let config = form_value(app, "config", cx);
     if name.is_empty() || config.trim().is_empty() {
-        return Err("隧道名和配置文件都不能为空".into());
+        return Err(t("dialog.save_row.tunnel_required").into());
     }
     if app
         .current_project()
@@ -79,7 +84,10 @@ pub(super) fn save_tunnel(
         })
         .unwrap_or(false)
     {
-        return Err(format!("隧道名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_row.tunnel_name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     if !original.is_empty() && original != name {
         model::project_remove_named(&project, "tunnels", &original)?;
@@ -91,7 +99,7 @@ pub(super) fn save_tunnel(
         serde_yaml::Value::String(config.trim().to_string()),
     )?;
     app.reload_data();
-    Ok(format!("已保存隧道：{name}"))
+    Ok(tf("dialog.save_row.tunnel_saved", &[("name", name.as_str())]))
 }
 
 pub(super) fn save_secret(
@@ -102,7 +110,7 @@ pub(super) fn save_secret(
     let project = app
         .current_project()
         .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+        .ok_or(t("dialog.save.project_required"))?;
     let original = app
         .current_project()
         .and_then(|p| index.and_then(|i| p.secrets.get(i)))
@@ -112,7 +120,7 @@ pub(super) fn save_secret(
     let description = form_value(app, "description", cx);
     let password = form_value(app, "password", cx);
     if key.is_empty() {
-        return Err("键名不能为空".into());
+        return Err(t("dialog.save_row.secret_key_required").into());
     }
     if app
         .current_project()
@@ -124,15 +132,18 @@ pub(super) fn save_secret(
         })
         .unwrap_or(false)
     {
-        return Err(format!("密钥已存在：{key}"));
+        return Err(tf(
+            "dialog.save_row.secret_key_exists",
+            &[("key", key.as_str())],
+        ));
     }
-    let service = crate::secrets::service(&project);
+    let service = crate::infra::secrets::service(&project);
     if !original.is_empty() && original != key {
         model::project_remove_named(&project, "secrets", &original)?;
-        if let Some(saved) = crate::secrets::get(&service, &original) {
-            crate::secrets::set(&service, &key, &saved)?;
+        if let Some(saved) = crate::infra::secrets::get(&service, &original) {
+            crate::infra::secrets::set(&service, &key, &saved)?;
         }
-        crate::secrets::delete(&service, &original);
+        crate::infra::secrets::delete(&service, &original);
     }
     model::project_put_named(
         &project,
@@ -141,13 +152,13 @@ pub(super) fn save_secret(
         serde_yaml::Value::String(description.trim().to_string()),
     )?;
     if form_flag(app, "clear_password") {
-        crate::secrets::delete(&service, &key);
+        crate::infra::secrets::delete(&service, &key);
     }
     if !password.is_empty() {
-        crate::secrets::set(&service, &key, &password)?;
+        crate::infra::secrets::set(&service, &key, &password)?;
     }
     app.reload_data();
-    Ok(format!("已保存密钥：{key}"))
+    Ok(tf("dialog.save_row.secret_saved", &[("key", key.as_str())]))
 }
 
 pub(super) fn save_database(
@@ -158,7 +169,7 @@ pub(super) fn save_database(
     let project = app
         .current_project()
         .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+        .ok_or(t("dialog.save.project_required"))?;
     let original = app
         .current_project()
         .and_then(|p| index.and_then(|i| p.databases.get(i)))
@@ -167,7 +178,7 @@ pub(super) fn save_database(
     let name = form_value(app, "name", cx).trim().to_string();
     let password = form_value(app, "password", cx);
     if name.is_empty() {
-        return Err("备忘名不能为空".into());
+        return Err(t("dialog.save_row.database_name_required").into());
     }
     if app
         .current_project()
@@ -179,16 +190,19 @@ pub(super) fn save_database(
         })
         .unwrap_or(false)
     {
-        return Err(format!("数据库名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_row.database_name_exists",
+            &[("name", name.as_str())],
+        ));
     }
-    let service = crate::secrets::service(&project);
+    let service = crate::infra::secrets::service(&project);
     if !original.is_empty() && original != name {
         model::project_remove_named(&project, "databases", &original)?;
-        let old_key = crate::secrets::db_key(&original);
-        if let Some(saved) = crate::secrets::get(&service, &old_key) {
-            crate::secrets::set(&service, &crate::secrets::db_key(&name), &saved)?;
+        let old_key = crate::infra::secrets::db_key(&original);
+        if let Some(saved) = crate::infra::secrets::get(&service, &old_key) {
+            crate::infra::secrets::set(&service, &crate::infra::secrets::db_key(&name), &saved)?;
         }
-        crate::secrets::delete(&service, &old_key);
+        crate::infra::secrets::delete(&service, &old_key);
     }
     let value = yaml_fields(&[
         ("kind", form_value(app, "kind", cx)),
@@ -200,13 +214,16 @@ pub(super) fn save_database(
     ]);
     model::project_put_named(&project, "databases", &name, value)?;
     if form_flag(app, "clear_password") {
-        crate::secrets::delete(&service, &crate::secrets::db_key(&name));
+        crate::infra::secrets::delete(&service, &crate::infra::secrets::db_key(&name));
     }
     if !password.is_empty() {
-        crate::secrets::set(&service, &crate::secrets::db_key(&name), &password)?;
+        crate::infra::secrets::set(&service, &crate::infra::secrets::db_key(&name), &password)?;
     }
     app.reload_data();
-    Ok(format!("已保存数据库：{name}"))
+    Ok(tf(
+        "dialog.save_row.database_saved",
+        &[("name", name.as_str())],
+    ))
 }
 
 pub(super) fn save_open(
@@ -217,7 +234,7 @@ pub(super) fn save_open(
     let project = app
         .current_project()
         .map(|p| p.name.clone())
-        .ok_or("请先选择一个项目")?;
+        .ok_or(t("dialog.save.project_required"))?;
     let original = app
         .current_project()
         .and_then(|p| index.and_then(|i| p.opens.get(i)))
@@ -227,7 +244,7 @@ pub(super) fn save_open(
     let editor = form_value(app, "editor", cx);
     let dir = form_value(app, "dir", cx);
     if name.is_empty() {
-        return Err("名称不能为空".into());
+        return Err(t("dialog.save_row.open_name_required").into());
     }
     if app
         .current_project()
@@ -239,7 +256,10 @@ pub(super) fn save_open(
         })
         .unwrap_or(false)
     {
-        return Err(format!("打开方式名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_row.open_name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     let default_open = app
         .current_project()
@@ -258,5 +278,5 @@ pub(super) fn save_open(
     };
     model::project_put_named(&project, "opens", &name, value)?;
     app.reload_data();
-    Ok(format!("已保存打开方式：{name}"))
+    Ok(tf("dialog.save_row.open_saved", &[("name", name.as_str())]))
 }

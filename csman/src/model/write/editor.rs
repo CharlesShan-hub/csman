@@ -34,7 +34,7 @@ pub fn remove_editor(name: &str) -> Result<(), String> {
     let mut root = read_value(&path);
     let map = mapping_mut(&mut root);
     let Some(items) = map
-        .get_mut(&Value::String("editors".into()))
+        .get_mut(Value::String("editors".into()))
         .and_then(Value::as_mapping_mut)
     else {
         return Ok(());

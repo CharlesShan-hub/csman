@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 pub(super) fn save(
     app: &mut CsmanApp,
     index: Option<usize>,
@@ -12,21 +14,27 @@ pub(super) fn save(
         .map(|c| c.name.clone());
     let name = form_value(app, "name", cx).trim().to_string();
     if name.is_empty() {
-        return Err("连接名不能为空".into());
+        return Err(t("dialog.save_connection.name_required").into());
     }
     let host = form_value(app, "host", cx);
     if host.trim().is_empty() {
-        return Err("地址不能为空".into());
+        return Err(t("dialog.save_connection.host_required").into());
     }
     let renamed = original
         .as_ref()
         .map(|old| old != &name)
         .unwrap_or(false);
     if renamed && model::connection_exists(&name)? {
-        return Err(format!("连接名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_connection.name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     if original.is_none() && model::connection_exists(&name)? {
-        return Err(format!("连接名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_connection.name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     if let Some(old) = original.as_ref().filter(|_| renamed) {
         let old_refs = model::projects_referencing(old);
@@ -42,9 +50,9 @@ pub(super) fn save(
         if !conflicts.is_empty() {
             let names: Vec<String> =
                 conflicts.iter().map(|name| name.to_string()).collect();
-            return Err(format!(
-                "这些项目同时引用了新旧连接名，无法重命名：{}",
-                names.join(", ")
+            return Err(tf(
+                "dialog.save_connection.rename_conflict",
+                &[("projects", names.join(", ").as_str())],
             ));
         }
     }
@@ -55,38 +63,44 @@ pub(super) fn save(
         ("user", form_value(app, "user", cx)),
         ("url", form_value(app, "url", cx)),
     ]);
-    let service = crate::secrets::global_service();
+    let service = crate::infra::secrets::global_service();
     model::put_connection(&name, value)?;
     if let Some(old) = original.filter(|old| old != &name) {
-        if let Some(saved) = crate::secrets::get(&service, &old) {
-            crate::secrets::set(&service, &name, &saved)?;
+        if let Some(saved) = crate::infra::secrets::get(&service, &old) {
+            crate::infra::secrets::set(&service, &name, &saved)?;
         }
-        crate::secrets::delete(&service, &old);
+        crate::infra::secrets::delete(&service, &old);
         model::remove_connection(&old)?;
         model::rename_connection_refs(&old, &name)?;
     }
     if form_flag(app, "clear_password") {
-        crate::secrets::delete(&service, &name);
+        crate::infra::secrets::delete(&service, &name);
     }
     if !password.is_empty() {
-        crate::secrets::set(&service, &name, &password)?;
+        crate::infra::secrets::set(&service, &name, &password)?;
     }
     app.reload_data();
-    Ok(format!("已保存连接：{name}"))
+    Ok(tf(
+        "dialog.save_connection.saved",
+        &[("name", name.as_str())],
+    ))
 }
 
 pub(super) fn save_new_for_project(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
     let project = app.current_project().map(|p| p.name.clone());
     let name = form_value(app, "name", cx).trim().to_string();
     if name.is_empty() {
-        return Err("连接名不能为空".into());
+        return Err(t("dialog.save_connection.name_required").into());
     }
     if model::connection_exists(&name)? {
-        return Err(format!("连接名已存在：{name}"));
+        return Err(tf(
+            "dialog.save_connection.name_exists",
+            &[("name", name.as_str())],
+        ));
     }
     let host = form_value(app, "host", cx);
     if host.trim().is_empty() {
-        return Err("地址不能为空".into());
+        return Err(t("dialog.save_connection.host_required").into());
     }
     let password = form_value(app, "password", cx);
     let value = yaml_fields(&[
@@ -100,8 +114,11 @@ pub(super) fn save_new_for_project(app: &mut CsmanApp, cx: &mut Context<CsmanApp
         model::attach_connection_ref(&project, &name)?;
     }
     if !password.is_empty() {
-        crate::secrets::set(&crate::secrets::global_service(), &name, &password)?;
+        crate::infra::secrets::set(&crate::infra::secrets::global_service(), &name, &password)?;
     }
     app.reload_data();
-    Ok(format!("已添加连接：{name}"))
+    Ok(tf(
+        "dialog.save_connection.added",
+        &[("name", name.as_str())],
+    ))
 }

@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::infra::i18n::{t, tf};
 use gpui::{Context, Div};
 
 pub(super) fn project_form(
@@ -14,10 +15,21 @@ pub(super) fn project_form(
         .cloned();
 
     let body = div()
-        .child(input_field(app, "name", "项目名"))
-        .child(browse_field(app, "path", "项目目录", "浏览目录", true, cx))
+        .child(input_field(app, "name", t("dialog.project.name_label")))
+        .child(browse_field(
+            app,
+            "path",
+            t("dialog.project.path_label"),
+            t("dialog.project.browse_dir"),
+            true,
+            cx,
+        ))
         .child(group_selector(app, cx))
-        .child(input_field(app, "description", "备注（可选）"))
+        .child(input_field(
+            app,
+            "description",
+            t("dialog.project.description_label"),
+        ))
         // 头像颜色：色板点选 + 右侧显示当前值（代替输入框）
         .child(
             div()
@@ -25,7 +37,7 @@ pub(super) fn project_form(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::field_label("头像颜色"))
+                .child(widgets::field_label(t("dialog.project.avatar_color_label")))
                 .child(color_value_view(app, cx)),
         )
         // 头像颜色：固定两排各 10 个圆形色块，整齐排列
@@ -37,10 +49,14 @@ pub(super) fn project_form(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::field_label("图标"))
+                .child(widgets::field_label(t("dialog.project.icon_label")))
                 .child(icon_value_view(app, cx)),
         )
-        .child(input_field(app, "icon_search", "搜索更多图标（联网随用随下）"))
+        .child(input_field(
+            app,
+            "icon_search",
+            t("dialog.project.icon_search_label"),
+        ))
         .child(icon_grid(app, cx))
         // 预览实时跟随（改名 / 换色 / 换图标立即看到效果）
         .child(
@@ -50,7 +66,7 @@ pub(super) fn project_form(
                 .items_center()
                 .gap(px(8.))
                 .child(widgets::avatar(
-                    &form_value(app, "name", cx).trim().to_string(),
+                    form_value(app, "name", cx).trim(),
                     form_value(app, "icon", cx).trim(),
                     form_value(app, "color", cx).trim().trim_start_matches('#'),
                     34.,
@@ -61,7 +77,7 @@ pub(super) fn project_form(
                         .text_size(px(12.))
                         .text_color(widgets::text_color(MUTED))
                         .child(if form_value(app, "icon", cx).trim().is_empty() {
-                            "自动（项目首字母）".to_string()
+                            t("dialog.project.icon_auto").to_string()
                         } else {
                             form_value(app, "icon", cx).trim().to_string()
                         }),
@@ -76,7 +92,11 @@ pub(super) fn project_form(
         .child(save_button(Overlay::Project(index), cx));
 
     (
-        if index.is_some() { "修改项目" } else { "添加项目" },
+        if index.is_some() {
+            t("dialog.project.title_edit")
+        } else {
+            t("dialog.project.title_add")
+        },
         500.,
         body,
         footer,
@@ -146,7 +166,9 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .cloned();
     let raw = form_value(app, "group", cx).trim().to_string();
     let current = if raw.is_empty() {
-        "未分组".to_string()
+        t("common.ungrouped").to_string()
+    } else if crate::model::is_archive_group(&raw) {
+        t("common.archive").to_string()
     } else {
         raw.clone()
     };
@@ -159,9 +181,9 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .filter(|g| !crate::model::is_archive_group(g))
         .map(|g| (g.clone(), g, false))
         .collect();
-    options.push((String::new(), "未分组".into(), false));
+    options.push((String::new(), t("common.ungrouped").to_string(), false));
     if crate::model::is_archive_group(&raw) {
-        options.push((raw.clone(), raw.clone(), true));
+        options.push((raw.clone(), t("common.archive").to_string(), true));
     }
 
     let mut body = div().mb(px(10.)).flex().flex_col().gap(px(4.));
@@ -171,7 +193,7 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .flex()
             .items_center()
             .justify_between()
-            .child(widgets::field_label("分组"))
+            .child(widgets::field_label(t("dialog.project.group_label")))
             .child(
                 div()
                     .flex()
@@ -182,7 +204,10 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         div()
                             .text_size(px(11.))
                             .text_color(widgets::text_color(MUTED))
-                            .child(format!("({current})")),
+                            .child(tf(
+                                "dialog.project.group_current",
+                                &[("current", current.as_str())],
+                            )),
                     ),
             ),
     );
@@ -232,7 +257,10 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                                         });
                                     }
                                     this.group_new_input = None;
-                                    this.status = format!("已新建分组：{name}");
+                                    this.status = tf(
+                                        "dialog.project.group_created",
+                                        &[("name", name.as_str())],
+                                    );
                                 }
                                 Err(err) => this.status = err,
                             }
@@ -294,7 +322,7 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     div()
                         .text_size(px(10.))
                         .text_color(widgets::text_color(MUTED))
-                        .child("归档组")
+                        .child(t("dialog.project.archive_group_tag"))
                 } else {
                     div()
                 })
@@ -325,14 +353,16 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .text_size(px(11.5))
                     .text_color(widgets::text_color(MUTED))
                     .child(if app.group_new_input.is_some() {
-                        "输入新分组名…"
+                        t("dialog.project.new_group_placeholder_active")
                     } else {
-                        "新建分组…"
+                        t("dialog.project.new_group_placeholder")
                     }),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.group_new_input.is_none() {
-                    let input = cx.new(|cx| TextInput::new("输入新分组名", "", cx));
+                    let input = cx.new(|cx| {
+                        TextInput::new(t("dialog.project.new_group_input_placeholder"), "", cx)
+                    });
                     this.group_new_input = Some(input);
                 }
                 cx.notify();
@@ -372,7 +402,7 @@ fn color_swatches(
                         color(0x0000_0000u32)
                     })
                     .cursor_pointer()
-                    .hover(|style| style.border_color(alpha(0xffff_ffu32, 0.5)))
+                    .hover(|style| style.border_color(alpha(0x00ff_ffff_u32, 0.5)))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         if let Some(input) = target.as_ref() {
                             input.update(cx, |input, cx| input.set_content(&hex, cx));
@@ -396,7 +426,7 @@ fn color_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .w(px(16.))
             .h(px(16.))
             .rounded(px(99.))
-            .bg(color(tint.unwrap_or(0x4444_44u32)))
+            .bg(color(tint.unwrap_or(0x0044_4444_u32)))
             .border_1()
             .border_color(color(BORDER)),
     );
@@ -405,9 +435,9 @@ fn color_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
             .child(if raw.is_empty() {
-                "(自动)".to_string()
+                t("dialog.project.auto_short").to_string()
             } else {
-                format!("(#{raw})")
+                tf("dialog.project.color_current", &[("value", raw.as_str())])
             }),
     );
     row
@@ -422,17 +452,20 @@ fn icon_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             div()
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("(自动)"),
+                .child(t("dialog.project.auto_short")),
         );
     } else {
-        if crate::bundled::icon_available(&name) {
+        if crate::infra::bundled::icon_available(&name) {
             row = row.child(widgets::icon(&name, 14., 0.65));
         }
         row = row.child(
             div()
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child(format!("({name})")),
+                .child(tf(
+                    "dialog.project.icon_current",
+                    &[("name", name.as_str())],
+                )),
         );
     }
     row
@@ -461,7 +494,7 @@ fn spawn_prefetch_batch(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) {
         .iter()
         .filter(|name| {
             !name.is_empty()
-                && !crate::bundled::icon_available(name.as_str())
+                && !crate::infra::bundled::icon_available(name.as_str())
                 && !prefetch.tried.contains(*name)
         })
         .take(slots)
@@ -516,19 +549,19 @@ fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .py(px(10.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("没有匹配的图标，换个关键词试试"),
+                .child(t("dialog.project.icon_empty")),
         );
     }
     for pair in names.chunks(2) {
         let mut line = div().flex().gap(px(2.));
         for name in pair {
-            let available = name.is_empty() || crate::bundled::icon_available(name);
+            let available = name.is_empty() || crate::infra::bundled::icon_available(name);
             let selected = icon_value == name.as_str();
             let target = icon_input.clone();
             let download_name = name.clone();
             let select_name = name.clone();
             let label = if name.is_empty() {
-                "自动（项目首字母）".to_string()
+                t("dialog.project.icon_auto").to_string()
             } else {
                 name.clone()
             };
@@ -574,7 +607,10 @@ fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                             if let Some(input) = target.as_ref() {
                                 input.update(cx, |input, cx| input.set_content(&download_name, cx));
                             }
-                            this.status = format!("已下载图标：{download_name}");
+                            this.status = tf(
+                                "dialog.project.icon_downloaded",
+                                &[("name", download_name.as_str())],
+                            );
                         }
                         Err(err) => this.status = err,
                     }

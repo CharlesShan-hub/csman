@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::tf;
+
 // ---------- 归档 / 保留分组 ----------
 
 /// 归档分组的固定显示名（保留组，不能作为普通分组名）。
@@ -21,6 +23,9 @@ pub struct ConfigFile {
     pub appearance: Option<String>,
     #[serde(default)]
     pub theme: Option<String>,
+    /// 界面语言标签（如 `zh-CN` / `en-US`），未设置时用默认语言。
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default)]
     pub logo: Option<String>,
     #[serde(default)]
@@ -40,6 +45,10 @@ pub struct ConfigFile {
     /// 归档分组是否在侧栏显示（默认 false = 不可见）。
     #[serde(default)]
     pub archive_visible: bool,
+    /// 网络代理：URL（http:// / socks5://）；none/off/direct 强制直连；
+    /// env 只看环境变量；system 只看系统代理；未设置自动（env > Windows 系统代理）。
+    #[serde(default)]
+    pub proxy: Option<String>,
     #[serde(default)]
     pub row_actions: BTreeMap<String, bool>,
     #[serde(default)]
@@ -57,6 +66,13 @@ impl ConfigFile {
     pub fn theme_name(&self) -> String {
         crate::theme::resolve(&self.appearance(), self.theme.as_deref().unwrap_or(""))
             .to_string()
+    }
+
+    pub fn language(&self) -> String {
+        self.language
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| crate::infra::i18n::DEFAULT_LOCALE.to_string())
     }
 
     pub fn logo(&self) -> String {
@@ -94,10 +110,25 @@ impl ConfigFile {
     }
 }
 
+/// 启动时尽早按 config.yaml 切好界面语言（CLI / GUI 入口在输出任何文案前调用）。
+pub fn apply_language() {
+    let config: ConfigFile = super::files::read_yaml(&config_path()).unwrap_or_default();
+    crate::infra::i18n::set_locale(&config.language());
+}
+
 /// 把设置写回 config.yaml，保留文件里其它未知字段。
 pub fn save_config(config: &ConfigFile) -> Result<(), String> {
     let _lock = super::write::lock_writes()?;
     save_config_unlocked(config)
+}
+
+/// 只更新 config.yaml 的 `language` 字段（保留其它配置），供 CLI / GUI 切换界面语言共用。
+pub fn save_language(code: &str) -> Result<(), String> {
+    let _lock = super::write::lock_writes()?;
+    let path = config_path();
+    let mut config: ConfigFile = super::files::read_yaml(&path)?;
+    config.language = Some(code.to_string());
+    save_config_unlocked(&config)
 }
 
 /// 确保分组已登记在 config.groups（空名 / 归档保留名忽略），返回是否新增。
@@ -140,7 +171,15 @@ pub fn rename_hidden_project(old_name: &str, new_name: &str) -> Result<bool, Str
 
 fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     let dir = config_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| {
+        tf(
+            "model.config.create_dir_failed",
+            &[
+                ("path", &dir.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })?;
     let path = config_path();
     let text = fs::read_to_string(&path).unwrap_or_default();
     let mut value: Value = serde_yaml::from_str(&text)
@@ -158,6 +197,8 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     );
     set_string(map, "appearance", &config.appearance);
     set_string(map, "theme", &config.theme);
+    set_string(map, "language", &config.language);
+    set_string(map, "proxy", &config.proxy);
     set_string(map, "logo", &config.logo);
     set_string(map, "editor", &config.editor);
     set_string(map, "terminal", &config.terminal);
@@ -198,8 +239,21 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
         (!config.row_action_order.is_empty()).then(|| list_mapping(&config.row_action_order)),
     );
 
-    let yaml = serde_yaml::to_string(&value).map_err(|e| format!("序列化配置失败：{e}"))?;
-    fs::write(&path, yaml).map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+    let yaml = serde_yaml::to_string(&value).map_err(|e| {
+        tf(
+            "model.config.serialize_failed",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    fs::write(&path, yaml).map_err(|e| {
+        tf(
+            "model.config.write_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })
 }
 
 fn set_string(map: &mut serde_yaml::Mapping, key: &str, value: &Option<String>) {

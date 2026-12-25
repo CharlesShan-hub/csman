@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
 use gpui::{Context, Div, FontWeight};
 
 pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static str, f32, Div, Div) {
@@ -40,18 +41,22 @@ pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static st
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(widgets::text_color(TEXT))
                                 .child(if clean {
-                                    "没有发现失效项"
+                                    t("dialog.health.clean_title")
                                 } else {
-                                    "有项目需要处理"
+                                    t("dialog.health.issues_title")
                                 }),
                         )
                         .child(
                             div()
                                 .text_size(px(11.))
                                 .text_color(widgets::text_color(MUTED))
-                                .child(format!(
-                                    "已检查 {} 个项目 · {} 个错误 · {} 个提示",
-                                    report.projects, report.errors, report.warnings
+                                .child(tf(
+                                    "dialog.health.stats",
+                                    &[
+                                        ("projects", &report.projects.to_string()),
+                                        ("errors", &report.errors.to_string()),
+                                        ("warnings", &report.warnings.to_string()),
+                                    ],
                                 )),
                         ),
                 ),
@@ -89,7 +94,7 @@ pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static st
                                 .text_size(px(12.))
                                 .text_color(widgets::text_color(TEXT))
                                 .child(if project.is_empty() {
-                                    "全局".to_string()
+                                    t("dialog.health.global").to_string()
                                 } else {
                                     project.clone()
                                 }),
@@ -139,13 +144,13 @@ pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static st
                 .hover(|style| style.bg(color(CARD_HOVER)))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(TEXT))
-                .child("复制清单")
+                .child(t("dialog.health.copy_list"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                    this.status = "已复制体检清单".into();
+                    this.status = t("dialog.health.copied_status").into();
                     cx.notify();
                 })),
         )
         .child(cancel_button(cx));
-    ("项目体检", 520., body, footer)
+    (t("dialog.health.title"), 520., body, footer)
 }

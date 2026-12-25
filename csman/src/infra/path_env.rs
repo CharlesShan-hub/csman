@@ -86,7 +86,7 @@ pub fn toggle_user_path(dir: &Path, add: bool) -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub fn toggle_user_path(_dir: &Path, _add: bool) -> Result<(), String> {
-    Err("仅支持 Windows".into())
+    Err(crate::infra::i18n::t("path_env.err_windows_only").into())
 }
 
 /// 渲染检测：PATH 字符串里是否已包含某目录（%变量% 条目按展开值比较）。
@@ -118,7 +118,7 @@ fn write_user_path(value: &str) -> Result<(), String> {
             &mut key,
         ) != 0
         {
-            return Err("打开注册表 Environment 失败".into());
+            return Err(crate::infra::i18n::t("path_env.err_open_registry").into());
         }
         // 保持原有值类型（用户 Path 几乎总是 REG_EXPAND_SZ），没有原值则用 REG_EXPAND_SZ
         let mut ty: u32 = REG_EXPAND_SZ;
@@ -143,7 +143,11 @@ fn write_user_path(value: &str) -> Result<(), String> {
         );
         RegCloseKey(key);
         if status != 0 {
-            return Err(format!("写入用户 PATH 失败（错误码 {status}）"));
+            let code = status.to_string();
+            return Err(crate::infra::i18n::tf(
+                "path_env.err_write_path",
+                &[("code", code.as_str())],
+            ));
         }
         // 通知 Explorer 广播环境变量变更，新开终端即可生效
         let param = wide("Environment");

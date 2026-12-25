@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::infra::i18n::t;
 use gpui::{Context, Div, FontWeight};
 
 pub(super) fn script_note(
@@ -28,7 +29,7 @@ pub(super) fn script_note(
                         .child(name.to_string()),
                 ),
         )
-        .child(input_field(app, "note", "脚本备注（可选）"));
+        .child(input_field(app, "note", t("dialog.script_forms.note_label")));
 
     let footer = div()
         .flex()
@@ -37,7 +38,7 @@ pub(super) fn script_note(
         .child(cancel_button(cx))
         .child(save_button(Overlay::ScriptNote(index), cx));
 
-    ("脚本备注", 440., body, footer)
+    (t("dialog.script_forms.note_title"), 440., body, footer)
 }
 
 /// 脚本参数弹窗：右键「修改参数」是保存模式；运行前缺参数是运行模式（带记住勾选）。
@@ -72,9 +73,9 @@ pub(super) fn script_args_form(
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
                 .child(if remember {
-                    "保存后点脚本按钮即按这些参数运行；留空表示用 justfile 里的默认值"
+                    t("dialog.script_forms.args_hint_save")
                 } else {
-                    "这个脚本还有必填参数没设置，填一次即可运行"
+                    t("dialog.script_forms.args_hint_run")
                 }),
         );
 
@@ -102,7 +103,12 @@ pub(super) fn script_args_form(
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(check_field(app, "remember_args", "记住为默认参数", cx))
+            .child(check_field(
+                app,
+                "remember_args",
+                t("dialog.script_forms.remember_args"),
+                cx,
+            ))
             .child(cancel_button(cx))
             .child(save_button(
                 Overlay::ScriptArgs {
@@ -113,7 +119,7 @@ pub(super) fn script_args_form(
             ))
     };
 
-    ("脚本参数", 440., body, footer)
+    (t("dialog.script_forms.args_title"), 440., body, footer)
 }
 
 /// 脚本数据迁移弹窗：来源是废弃命令（justfile 里已不存在的旧 recipe），
@@ -156,9 +162,7 @@ pub(super) fn script_migrate_form(
                 .mb(px(10.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child(
-                    "选择一个废弃命令，把它的备注、默认参数、隐藏状态搬过来；迁移是移动，完成后旧命令的数据会清掉",
-                ),
+                .child(t("dialog.script_forms.migrate_desc")),
         );
 
     let mut list = div().mb(px(10.)).flex().flex_col();
@@ -168,7 +172,7 @@ pub(super) fn script_migrate_form(
                 .py(px(14.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child("没有废弃命令"),
+                .child(t("dialog.script_forms.migrate_empty")),
         );
     }
     for (index, leftover) in leftovers.iter().enumerate() {
@@ -201,11 +205,26 @@ pub(super) fn script_migrate_form(
         })));
     }
     body = body
-        .child(widgets::field_label("来源脚本"))
+        .child(widgets::field_label(t("dialog.script_forms.migrate_source_label")))
         .child(list)
-        .child(check_field(app, "migrate_notes", "备注", cx))
-        .child(check_field(app, "migrate_args", "默认参数", cx))
-        .child(check_field(app, "migrate_hidden", "隐藏状态", cx));
+        .child(check_field(
+            app,
+            "migrate_notes",
+            t("dialog.script_forms.migrate_notes"),
+            cx,
+        ))
+        .child(check_field(
+            app,
+            "migrate_args",
+            t("dialog.script_forms.migrate_args"),
+            cx,
+        ))
+        .child(check_field(
+            app,
+            "migrate_hidden",
+            t("dialog.script_forms.migrate_hidden"),
+            cx,
+        ));
 
     let footer = div()
         .flex()
@@ -226,7 +245,7 @@ pub(super) fn script_migrate_form(
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(widgets::text_color(ON_ACCENT))
-                .child("迁移")
+                .child(t("dialog.script_forms.migrate_button"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     match save_form(this, Overlay::ScriptMigrate { script: script_index }, cx) {
                         Ok(message) => {
@@ -239,5 +258,5 @@ pub(super) fn script_migrate_form(
                 })),
         );
 
-    ("迁移脚本数据", 440., body, footer)
+    (t("dialog.script_forms.migrate_title"), 440., body, footer)
 }

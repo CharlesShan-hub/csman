@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::infra::i18n::t;
 use gpui::{Context, Div};
 
 pub(super) fn connection_form(
@@ -11,26 +12,26 @@ pub(super) fn connection_form(
     let has_password = connection.map(|c| c.has_password).unwrap_or(false);
 
     let mut body = div()
-        .child(input_field(app, "name", "连接名"))
+        .child(input_field(app, "name", t("dialog.shared.field_connection_name")))
         .child(two_col(
-            input_field(app, "user", "用户名"),
-            input_field(app, "port", "端口（可选）"),
+            input_field(app, "user", t("dialog.shared.field_username")),
+            input_field(app, "port", t("dialog.shared.field_port_optional")),
         ))
-        .child(input_field(app, "host", "地址"))
-        .child(input_field(app, "url", "网址（可选）"))
-        .child(input_field(app, "password", "密码（留空保持不变）"))
+        .child(input_field(app, "host", t("dialog.shared.field_address")))
+        .child(input_field(app, "url", t("dialog.shared.field_url_optional")))
+        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
                 .child(if has_password {
-                    "已保存密码；留空则保持不变，输入新密码会覆盖"
+                    t("dialog.shared.password_saved_hint")
                 } else {
-                    "密码保存在系统凭据管理器，不会写进 YAML"
+                    t("dialog.shared.password_credential_hint")
                 }),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", "清除已保存的密码", cx));
+        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
     }
 
     let footer = div()
@@ -41,7 +42,11 @@ pub(super) fn connection_form(
         .child(save_button(Overlay::Connection(index), cx));
 
     (
-        if index.is_some() { "修改连接" } else { "添加连接" },
+        if index.is_some() {
+            t("dialog.connection.title_edit")
+        } else {
+            t("dialog.connection.title_add")
+        },
         460.,
         body,
         footer,
@@ -54,7 +59,7 @@ pub(super) fn connection_picker(
 ) -> (&'static str, f32, Div, Div) {
     if app.picker_search.is_none() {
         app.picker_search = Some(cx.new(|cx| {
-            TextInput::new("搜索连接名 / 地址 / 用户", "", cx)
+            TextInput::new(t("dialog.connection.search_placeholder"), "", cx)
         }));
     }
     let search = app.picker_search.clone().expect("picker search");
@@ -67,7 +72,7 @@ pub(super) fn connection_picker(
                 .py(px(14.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child("还没有全局连接"),
+                .child(t("dialog.connection.empty")),
         );
     }
     for (index, connection) in app.connections.iter().enumerate() {
@@ -133,7 +138,7 @@ pub(super) fn connection_picker(
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(widgets::text_color(TEXT))
-                .child("新建连接")
+                .child(t("dialog.connection.new"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.open_overlay(Overlay::ProjectConnection);
                     // 弹窗链：新建连接取消 / 保存后回到选择连接
@@ -143,5 +148,5 @@ pub(super) fn connection_picker(
         )
         .child(cancel_button(cx));
 
-    ("选择连接", 500., body, footer)
+    (t("dialog.connection.title_picker"), 500., body, footer)
 }

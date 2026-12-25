@@ -11,13 +11,16 @@
 //! 5. 下次启动清理 `.old`。
 //!
 //! HTTP 用 ureq（同步阻塞）：检查与下载都跑在 GPUI 的后台线程上，
-//! 不占 UI 线程；代理走 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 环境变量。
+//! 不占 UI 线程；代理由 `net` 模块统一解析（config.yaml 的 proxy >
+//! 环境变量 > Windows 系统代理，Linux/macOS 用配置或环境变量）。
 
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
+
+use crate::infra::i18n::{t, tf};
 
 const RELEASE_API: &str = "https://api.github.com/repos/CharlesShan-hub/csman/releases/latest";
 
@@ -30,7 +33,7 @@ fn user_agent() -> String {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::infra::net::agent_builder()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
         .build()
@@ -112,11 +115,11 @@ pub fn latest_release() -> Result<Option<ReleaseInfo>, String> {
         .set("Accept", "application/vnd.github+json")
         .set("User-Agent", &user_agent())
         .call()
-        .map_err(|err| format!("连接 GitHub 失败：{err}"))?
+        .map_err(|err| tf("updater.connect_github_failed", &[("error", &err.to_string())]))?
         .into_string()
-        .map_err(|err| format!("读取发布信息失败：{err}"))?;
+        .map_err(|err| tf("updater.read_release_failed", &[("error", &err.to_string())]))?;
     let release: Release = serde_json::from_str(&text)
-        .map_err(|err| format!("解析发布信息失败：{err}"))?;
+        .map_err(|err| tf("updater.parse_release_failed", &[("error", &err.to_string())]))?;
 
     if !version_is_newer(&release.tag_name, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
@@ -124,9 +127,9 @@ pub fn latest_release() -> Result<Option<ReleaseInfo>, String> {
     find_zip_asset(&release)
         .map(Some)
         .ok_or_else(|| {
-        format!(
-            "发现新版本 {}，但发布页上还没有可用的 zip 更新包",
-            release.tag_name
+        tf(
+            "updater.no_update_package",
+            &[("version", &release.tag_name)],
         )
     })
 }
@@ -168,35 +171,46 @@ pub fn download(
         .get(url)
         .set("User-Agent", &user_agent())
         .call()
-        .map_err(|err| format!("下载失败：{err}"))?;
+        .map_err(|err| tf("updater.download_failed", &[("error", &err.to_string())]))?;
     let total: Option<u64> = response
         .header("Content-Length")
         .and_then(|value| value.parse().ok());
 
     if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("创建临时目录失败：{err}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|err| tf("updater.create_temp_dir_failed", &[("error", &err.to_string())]))?;
     }
-    let file = std::fs::File::create(to).map_err(|err| format!("创建临时文件失败：{err}"))?;
+    let file = std::fs::File::create(to)
+        .map_err(|err| tf("updater.create_temp_file_failed", &[("error", &err.to_string())]))?;
     let mut writer = BufWriter::new(file);
     let mut reader = response.into_reader();
     let mut buffer = [0u8; 64 * 1024];
     let mut received: u64 = 0;
     loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|err| format!("下载中断：{err}"))?;
+        let read = reader.read(&mut buffer).map_err(|err| {
+            tf(
+                "updater.download_interrupted",
+                &[("error", &err.to_string())],
+            )
+        })?;
         if read == 0 {
             break;
         }
-        writer
-            .write_all(&buffer[..read])
-            .map_err(|err| format!("写入临时文件失败：{err}"))?;
+        writer.write_all(&buffer[..read]).map_err(|err| {
+            tf(
+                "updater.write_temp_file_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
         received += read as u64;
         progress(received, total);
     }
-    writer
-        .flush()
-        .map_err(|err| format!("写入临时文件失败：{err}"))?;
+    writer.flush().map_err(|err| {
+        tf(
+            "updater.write_temp_file_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     Ok(())
 }
 
@@ -210,8 +224,8 @@ const MIN_CLI_BYTES: u64 = 100_000;
 /// 更新解压 / 备份回滚 / 清理 `.old` / 启动自愈都按这份清单统一处理。
 #[derive(Clone, Copy, Debug)]
 pub struct Component {
-    /// 界面显示名。
-    pub label: &'static str,
+    /// 界面显示名的文案键（按当前语言实时取，切语言即时生效）。
+    label_key: &'static str,
     /// 安装目录中的文件名。
     pub file_name: &'static str,
     /// 发布 zip 里的预期完整路径。
@@ -220,16 +234,23 @@ pub struct Component {
     pub min_bytes: u64,
 }
 
+impl Component {
+    /// 界面显示名（按当前语言）。
+    pub fn label(&self) -> &'static str {
+        t(self.label_key)
+    }
+}
+
 #[cfg(target_os = "windows")]
-const MANIFEST: &[Component] = &[
+static MANIFEST: [Component; 2] = [
     Component {
-        label: "主程序",
+        label_key: "updater.component_gui",
         file_name: "csman.exe",
         zip_path: "csman/csman.exe",
         min_bytes: MIN_GUI_BYTES,
     },
     Component {
-        label: "命令行",
+        label_key: "updater.component_cli",
         file_name: "csman-cli.exe",
         zip_path: "csman/csman-cli.exe",
         min_bytes: MIN_CLI_BYTES,
@@ -237,15 +258,15 @@ const MANIFEST: &[Component] = &[
 ];
 
 #[cfg(target_os = "macos")]
-const MANIFEST: &[Component] = &[
+static MANIFEST: [Component; 2] = [
     Component {
-        label: "主程序",
+        label_key: "updater.component_gui",
         file_name: "csman",
         zip_path: "csman.app/Contents/MacOS/csman",
         min_bytes: MIN_GUI_BYTES,
     },
     Component {
-        label: "命令行",
+        label_key: "updater.component_cli",
         file_name: "csman-cli",
         zip_path: "csman.app/Contents/MacOS/csman-cli",
         min_bytes: MIN_CLI_BYTES,
@@ -253,15 +274,15 @@ const MANIFEST: &[Component] = &[
 ];
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-const MANIFEST: &[Component] = &[
+static MANIFEST: [Component; 2] = [
     Component {
-        label: "主程序",
+        label_key: "updater.component_gui",
         file_name: "csman",
         zip_path: "csman/csman",
         min_bytes: MIN_GUI_BYTES,
     },
     Component {
-        label: "命令行",
+        label_key: "updater.component_cli",
         file_name: "csman-cli",
         zip_path: "csman/csman-cli",
         min_bytes: MIN_CLI_BYTES,
@@ -293,7 +314,7 @@ pub enum RepairPhase {
 
 /// 当前程序所在目录：全部组件都在这里（安装目录 / macOS Contents/MacOS）。
 fn install_dir() -> PathBuf {
-    crate::install::exe_dir()
+    crate::infra::install::exe_dir()
 }
 
 fn inspect_in(dir: &Path) -> Vec<ComponentState> {
@@ -364,17 +385,20 @@ fn extract_to_stage(
     let stage = stage_dir(tag);
     let build = (|| -> Result<Vec<Staged>, String> {
         std::fs::create_dir_all(&stage)
-            .map_err(|err| format!("创建临时目录失败：{err}"))?;
-        let file =
-            std::fs::File::open(zip_path).map_err(|err| format!("打开更新包失败：{err}"))?;
-        let mut archive =
-            zip::ZipArchive::new(file).map_err(|err| format!("读取更新包失败：{err}"))?;
+            .map_err(|err| tf("updater.create_temp_dir_failed", &[("error", &err.to_string())]))?;
+        let file = std::fs::File::open(zip_path)
+            .map_err(|err| tf("updater.open_package_failed", &[("error", &err.to_string())]))?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|err| tf("updater.read_package_failed", &[("error", &err.to_string())]))?;
 
         let mut entries = Vec::new();
         for index in 0..archive.len() {
-            let entry = archive
-                .by_index(index)
-                .map_err(|err| format!("读取更新包条目失败：{err}"))?;
+            let entry = archive.by_index(index).map_err(|err| {
+                tf(
+                    "updater.read_package_entry_failed",
+                    &[("error", &err.to_string())],
+                )
+            })?;
             if entry.is_file() {
                 entries.push((index, entry.name().replace('\\', "/")));
             }
@@ -383,29 +407,49 @@ fn extract_to_stage(
         let mut staged = Vec::with_capacity(components.len());
         for component in components {
             let index = find_entry(&entries, component).ok_or_else(|| {
-                format!(
-                    "更新包里没有找到{}（{}）",
-                    component.label, component.file_name
+                tf(
+                    "updater.package_missing_component",
+                    &[
+                        ("label", component.label()),
+                        ("file", component.file_name),
+                    ],
                 )
             })?;
-            let mut entry = archive
-                .by_index(index)
-                .map_err(|err| format!("读取更新包条目失败：{err}"))?;
+            let mut entry = archive.by_index(index).map_err(|err| {
+                tf(
+                    "updater.read_package_entry_failed",
+                    &[("error", &err.to_string())],
+                )
+            })?;
             let to = stage.join(component.file_name);
-            let mut out =
-                std::fs::File::create(&to).map_err(|err| format!("创建临时文件失败：{err}"))?;
-            std::io::copy(&mut entry, &mut out)
-                .map_err(|err| format!("解压{}失败：{err}", component.label))?;
-            out.flush()
-                .map_err(|err| format!("解压{}失败：{err}", component.label))?;
+            let mut out = std::fs::File::create(&to)
+                .map_err(|err| tf("updater.create_temp_file_failed", &[("error", &err.to_string())]))?;
+            std::io::copy(&mut entry, &mut out).map_err(|err| {
+                tf(
+                    "updater.extract_failed",
+                    &[("label", component.label()), ("error", &err.to_string())],
+                )
+            })?;
+            out.flush().map_err(|err| {
+                tf(
+                    "updater.extract_failed",
+                    &[("label", component.label()), ("error", &err.to_string())],
+                )
+            })?;
             let size = out
                 .metadata()
                 .map(|meta| meta.len())
-                .map_err(|err| format!("读取解压结果失败：{err}"))?;
+                .map_err(|err| {
+                    tf(
+                        "updater.read_extracted_failed",
+                        &[("error", &err.to_string())],
+                    )
+                })?;
             if size < component.min_bytes {
-                return Err(format!(
-                    "解压出的{}不完整（{size} 字节），已放弃替换",
-                    component.label
+                let size = size.to_string();
+                return Err(tf(
+                    "updater.extracted_incomplete",
+                    &[("label", component.label()), ("size", &size)],
                 ));
             }
             staged.push(Staged {
@@ -452,7 +496,10 @@ fn install_staged(staged: &[Staged], dir: &Path) -> Result<(Vec<PathBuf>, u64), 
         let _ = std::fs::remove_file(&backup);
         if let Err(err) = std::fs::rename(&target, &backup) {
             rollback(&installed, &backup_pairs);
-            return Err(format!("备份当前{}失败：{err}", item.component.label));
+            return Err(tf(
+                "updater.backup_component_failed",
+                &[("label", item.component.label()), ("error", &err.to_string())],
+            ));
         }
         backup_pairs.push((target, backup.clone()));
         backups.push(backup);
@@ -464,7 +511,10 @@ fn install_staged(staged: &[Staged], dir: &Path) -> Result<(Vec<PathBuf>, u64), 
         if let Err(err) = std::fs::copy(&item.path, &target) {
             let _ = std::fs::remove_file(&target);
             rollback(&installed, &backup_pairs);
-            return Err(format!("写入新{}失败：{err}", item.component.label));
+            return Err(tf(
+                "updater.write_new_component_failed",
+                &[("label", item.component.label()), ("error", &err.to_string())],
+            ));
         }
         mark_executable(&target);
         installed.push(target);
@@ -496,26 +546,27 @@ fn apply_in(downloaded_zip: &Path, dir: &Path) -> Result<(Vec<PathBuf>, u64), St
 /// 把下载好的 zip 应用到当前安装位置：按组件清单解出全部组件 → 逐个备份旧版 →
 /// 逐个替换。返回 (旧版本备份路径列表, 新组件总字节数)；失败时自动回滚全部组件。
 pub fn apply(downloaded_zip: &Path) -> Result<(Vec<PathBuf>, u64), String> {
-    let current =
-        std::env::current_exe().map_err(|err| format!("定位当前程序失败：{err}"))?;
+    let current = std::env::current_exe()
+        .map_err(|err| tf("updater.locate_program_failed", &[("error", &err.to_string())]))?;
     let dir = current
         .parent()
         .map(Path::to_path_buf)
-        .ok_or_else(|| "定位当前程序失败：找不到所在目录".to_string())?;
+        .ok_or_else(|| t("updater.locate_program_dir_missing").to_string())?;
     apply_in(downloaded_zip, &dir)
 }
 
 /// 启动新版本并退出当前进程。
 pub fn restart() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|err| format!("定位当前程序失败：{err}"))?;
+    let exe = std::env::current_exe()
+        .map_err(|err| tf("updater.locate_program_failed", &[("error", &err.to_string())]))?;
     std::process::Command::new(&exe)
         .spawn()
-        .map_err(|err| format!("启动新版本失败：{err}"))?;
+        .map_err(|err| tf("updater.launch_new_version_failed", &[("error", &err.to_string())]))?;
     std::process::exit(0);
 }
 
 fn cleanup_old_in(dir: &Path) {
-    for component in MANIFEST {
+    for component in MANIFEST.iter() {
         let _ = std::fs::remove_file(dir.join(format!("{}.old", component.file_name)));
     }
 }
@@ -553,19 +604,28 @@ fn repair_in(zip_path: &Path, dir: &Path) -> Result<Vec<String>, String> {
         let _ = std::fs::remove_file(&tmp);
         let placed = std::fs::copy(&item.path, &tmp)
             .map(|_| ())
-            .map_err(|err| format!("写入{}失败：{err}", item.component.label))
+            .map_err(|err| {
+                tf(
+                    "updater.write_component_failed",
+                    &[("label", item.component.label()), ("error", &err.to_string())],
+                )
+            })
             .and_then(|()| {
                 mark_executable(&tmp);
                 let _ = std::fs::remove_file(&target);
-                std::fs::rename(&tmp, &target)
-                    .map_err(|err| format!("放置{}失败：{err}", item.component.label))
+                std::fs::rename(&tmp, &target).map_err(|err| {
+                    tf(
+                        "updater.place_component_failed",
+                        &[("label", item.component.label()), ("error", &err.to_string())],
+                    )
+                })
             });
         if let Err(err) = placed {
             let _ = std::fs::remove_file(&tmp);
             let _ = std::fs::remove_dir_all(&stage);
             return Err(err);
         }
-        repaired.push(item.component.label.to_string());
+        repaired.push(item.component.label().to_string());
     }
     let _ = std::fs::remove_dir_all(&stage);
     Ok(repaired)
@@ -594,7 +654,7 @@ pub fn temp_zip_path() -> PathBuf {
 /// 请求 /rate_limit：免鉴权、不计入 API 限额、响应极小。
 pub fn ping_github() -> Result<u64, String> {
     let start = std::time::Instant::now();
-    let response = ureq::AgentBuilder::new()
+    let response = crate::infra::net::agent_builder()
         .timeout_connect(Duration::from_secs(5))
         .timeout(Duration::from_secs(5))
         .build()
@@ -773,7 +833,7 @@ mod tests {
         let (stage, staged) = extract_to_stage(&zip_path, "test", &comps).unwrap();
         assert_eq!(staged.len(), 2);
         for item in &staged {
-            assert_eq!(std::fs::metadata(&item.path).unwrap().len(), item.size as u64);
+            assert_eq!(std::fs::metadata(&item.path).unwrap().len(), item.size);
             assert!(item.size >= item.component.min_bytes);
         }
         assert_eq!(fill_byte(&staged[0].path), 9);

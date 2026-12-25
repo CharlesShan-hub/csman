@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::tf;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resource_row(
     app: &CsmanApp,
@@ -70,13 +72,12 @@ pub(super) fn resource_row(
     }
 
     if !menu.is_empty() {
-        let more_hint = format!(
-            "更多 · {}",
-            menu.iter()
-                .map(|action| action.label)
-                .collect::<Vec<_>>()
-                .join(" / ")
-        );
+        let actions = menu
+            .iter()
+            .map(|action| action.label)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let more_hint = tf("detail.row.more", &[("actions", &actions)]);
         row = row.child(
             div()
                 .id(("row-more", widgets::hash_id("row-more", &(kind, row_index, "more"))))

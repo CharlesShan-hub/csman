@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::context::{find_project, load};
 use super::output::{CliError, Response};
 use crate::actions;
+use crate::infra::i18n::{t, tf};
 use crate::model::{self, ConfigFile, Project};
 
 fn is_hidden(project: &Project, config: &ConfigFile) -> bool {
@@ -22,7 +23,36 @@ pub fn version() -> Response {
     let version = env!("CARGO_PKG_VERSION");
     Response::new(
         json!({ "name": "csman-cli", "version": version }),
-        format!("csman-cli {version}"),
+        tf("cli.read.version_banner", &[("version", version)]),
+    )
+}
+
+// ---------- language list ----------
+
+pub fn language_list() -> Response {
+    let current = crate::infra::i18n::current_locale();
+    let codes = crate::infra::i18n::available_locales();
+    let locales: Vec<Value> = codes
+        .iter()
+        .map(|code| {
+            json!({
+                "code": code,
+                "native_name": crate::infra::i18n::locale_native_name(code),
+                "current": *code == current,
+            })
+        })
+        .collect();
+    let mut lines = vec![tf("cli.read.language_list_header", &[("current", current)])];
+    for code in &codes {
+        let marker = if *code == current { "*" } else { " " };
+        lines.push(format!(
+            "{marker} {code}  {}",
+            crate::infra::i18n::locale_native_name(code)
+        ));
+    }
+    Response::new(
+        json!({ "current": current, "locales": locales }),
+        lines.join("\n"),
     )
 }
 
@@ -31,7 +61,7 @@ pub fn version() -> Response {
 /// 分组展示名：空分组显示「未分组」。
 fn group_label(project: &Project) -> &str {
     if project.group.trim().is_empty() {
-        "未分组"
+        t("common.ungrouped")
     } else {
         project.group.as_str()
     }
@@ -40,9 +70,9 @@ fn group_label(project: &Project) -> &str {
 /// 路径状态文案。
 fn path_label(project: &Project) -> &'static str {
     if project.path_exists {
-        "存在"
+        t("cli.read.path_exists")
     } else {
-        "不存在"
+        t("cli.read.path_missing")
     }
 }
 
@@ -50,10 +80,10 @@ fn path_label(project: &Project) -> &'static str {
 fn project_marks(project: &Project, config: &ConfigFile) -> Vec<&'static str> {
     let mut tags = Vec::new();
     if model::is_archive_group(&project.group) {
-        tags.push("归档");
+        tags.push(t("common.archive"));
     }
     if is_hidden(project, config) {
-        tags.push("隐藏");
+        tags.push(t("cli.read.mark_hidden"));
     }
     tags
 }
@@ -104,20 +134,32 @@ pub fn project_list(group: Option<&str>, search: Option<&str>) -> Result<Respons
             let tag_text = if tags.is_empty() {
                 String::new()
             } else {
-                format!(" [{}]", tags.join("、"))
+                let joined = tags.join(t("cli.read.tag_separator"));
+                tf("cli.read.tags_suffix", &[("tags", &joined)])
             };
             let mut lines = vec![format!("{}{}", project.name, tag_text)];
             lines.push(format!(
-                "  路径：{}（{}）",
-                project.path,
-                path_label(project)
+                "  {}",
+                tf(
+                    "cli.read.line_path",
+                    &[
+                        ("path", project.path.as_str()),
+                        ("state", path_label(project)),
+                    ],
+                )
             ));
-            let mut meta = vec![format!("分组：{}", group_label(project))];
+            let mut meta = vec![tf(
+                "cli.read.line_group",
+                &[("group", group_label(project))],
+            )];
             if let Some(script) = project.default_script.as_deref() {
-                meta.push(format!("默认脚本：{script}"));
+                meta.push(tf("cli.read.line_default_script", &[("script", script)]));
             }
             if !project.description.trim().is_empty() {
-                meta.push(format!("描述：{}", project.description));
+                meta.push(tf(
+                    "cli.read.line_description",
+                    &[("description", project.description.as_str())],
+                ));
             }
             lines.push(format!("  {}", meta.join("  ")));
             (project_row(project, &loaded.config), lines.join("\n"))
@@ -129,7 +171,7 @@ pub fn project_list(group: Option<&str>, search: Option<&str>) -> Result<Respons
         "projects": rows.iter().map(|(row, _)| row.clone()).collect::<Vec<_>>(),
     });
     let text = if rows.is_empty() {
-        "没有匹配的项目".to_string()
+        t("cli.read.no_projects").to_string()
     } else {
         rows.iter()
             .map(|(_, text)| text.as_str())
@@ -287,9 +329,13 @@ fn project_payload(project: &Project, config: &ConfigFile) -> Value {
 }
 
 fn push_items(lines: &mut Vec<String>, title: &str, items: Vec<String>) {
-    lines.push(format!("{title}（{}）：", items.len()));
+    let count = items.len().to_string();
+    lines.push(tf(
+        "cli.read.section_heading",
+        &[("title", title), ("count", &count)],
+    ));
     if items.is_empty() {
-        lines.push("  （无）".to_string());
+        lines.push(format!("  {}", t("cli.read.item_none")));
         return;
     }
     for item in items {
@@ -299,42 +345,72 @@ fn push_items(lines: &mut Vec<String>, title: &str, items: Vec<String>) {
 
 fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     let mut lines = Vec::new();
-    lines.push(format!("项目：{}", project.name));
-    lines.push(format!("路径：{}（{}）", project.path, path_label(project)));
+    lines.push(tf(
+        "cli.read.line_project",
+        &[("name", project.name.as_str())],
+    ));
+    lines.push(tf(
+        "cli.read.line_path",
+        &[
+            ("path", project.path.as_str()),
+            ("state", path_label(project)),
+        ],
+    ));
     let tags = project_marks(project, config);
     let tag_text = if tags.is_empty() {
         String::new()
     } else {
-        format!("（{}）", tags.join("、"))
+        let joined = tags.join(t("cli.read.tag_separator"));
+        tf("cli.read.tags_paren", &[("tags", &joined)])
     };
-    lines.push(format!("分组：{}{tag_text}", group_label(project)));
+    lines.push(format!(
+        "{}{tag_text}",
+        tf("cli.read.line_group", &[("group", group_label(project))])
+    ));
     if !project.description.trim().is_empty() {
-        lines.push(format!("描述：{}", project.description));
+        lines.push(tf(
+            "cli.read.line_description",
+            &[("description", project.description.as_str())],
+        ));
     }
     if let Some(script) = project.default_script.as_deref() {
-        lines.push(format!("默认脚本：{script}"));
+        lines.push(tf("cli.read.line_default_script", &[("script", script)]));
     }
 
-    lines.push(format!("脚本（{}）：", project.scripts.len()));
+    let script_count = project.scripts.len().to_string();
+    lines.push(tf(
+        "cli.read.section_heading",
+        &[
+            ("title", t("cli.read.section_scripts")),
+            ("count", &script_count),
+        ],
+    ));
     if project.scripts.is_empty() {
-        lines.push("  （无）".to_string());
+        lines.push(format!("  {}", t("cli.read.item_none")));
     }
     for script in &project.scripts {
         let mut marks = Vec::new();
         if script.hidden {
-            marks.push("隐藏");
+            marks.push(t("cli.read.mark_hidden"));
         }
         if !script.confirm {
-            marks.push("免确认");
+            marks.push(t("cli.read.mark_no_confirm"));
         }
         let mark_text = if marks.is_empty() {
             String::new()
         } else {
-            format!(" [{}]", marks.join("、"))
+            let joined = marks.join(t("cli.read.tag_separator"));
+            tf("cli.read.tags_suffix", &[("tags", &joined)])
         };
         lines.push(format!("  - {}{}", script.name, mark_text));
         if !script.description.is_empty() {
-            lines.push(format!("      备注：{}", script.description));
+            lines.push(format!(
+                "      {}",
+                tf(
+                    "cli.read.script_note",
+                    &[("note", script.description.as_str())],
+                )
+            ));
         }
         if !script.params.is_empty() {
             let params: Vec<String> = script
@@ -351,7 +427,11 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                     text
                 })
                 .collect();
-            lines.push(format!("      参数：{}", params.join(", ")));
+            let joined = params.join(", ");
+            lines.push(format!(
+                "      {}",
+                tf("cli.read.script_params", &[("params", &joined)])
+            ));
         }
         if let Some(saved) = project
             .script_args
@@ -362,35 +442,47 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                 .iter()
                 .map(|(key, value)| format!("{key}={value}"))
                 .collect();
-            lines.push(format!("      已存参数：{}", pairs.join(", ")));
+            let joined = pairs.join(", ");
+            lines.push(format!(
+                "      {}",
+                tf("cli.read.script_saved_args", &[("args", &joined)])
+            ));
         }
     }
 
     push_items(
         &mut lines,
-        "连接",
+        t("cli.read.section_connections"),
         project
             .connections
             .iter()
             .map(|connection| {
                 let password = if connection.has_password {
-                    "已存密码"
+                    t("cli.read.has_password")
                 } else {
-                    "未存密码"
+                    t("cli.read.no_password")
                 };
-                format!("{}  {}（{}）", connection.name, connection.address(), password)
+                let address = connection.address();
+                tf(
+                    "cli.read.connection_item",
+                    &[
+                        ("name", connection.name.as_str()),
+                        ("address", &address),
+                        ("password", password),
+                    ],
+                )
             })
             .collect(),
     );
     push_items(
         &mut lines,
-        "打开方式",
+        t("cli.read.section_opens"),
         project
             .opens
             .iter()
             .map(|open| {
                 let dir = if open.dir.is_empty() {
-                    "(项目根)".to_string()
+                    t("cli.read.open_root").to_string()
                 } else {
                     open.dir.clone()
                 };
@@ -399,7 +491,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                     text.push_str(&format!("  ·  {}", open.editor));
                 }
                 if !project.default_open.is_empty() && open.name == project.default_open {
-                    text.push_str("（默认）");
+                    text.push_str(t("cli.read.open_default"));
                 }
                 text
             })
@@ -407,7 +499,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     );
     push_items(
         &mut lines,
-        "链接",
+        t("cli.read.section_sites"),
         project
             .sites
             .iter()
@@ -422,7 +514,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     );
     push_items(
         &mut lines,
-        "隧道",
+        t("cli.read.section_tunnels"),
         project
             .tunnels
             .iter()
@@ -431,7 +523,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     );
     push_items(
         &mut lines,
-        "数据库",
+        t("cli.read.section_databases"),
         project
             .databases
             .iter()
@@ -442,7 +534,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                     text.push_str(&format!("  {info}"));
                 }
                 if database.has_password {
-                    text.push_str("（已存密码）");
+                    text.push_str(t("cli.read.db_has_password"));
                 }
                 text
             })
@@ -450,7 +542,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     );
     push_items(
         &mut lines,
-        "密钥",
+        t("cli.read.section_secrets"),
         project
             .secrets
             .iter()
@@ -459,7 +551,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     );
     push_items(
         &mut lines,
-        "备忘",
+        t("cli.read.section_notes"),
         project
             .notes
             .iter()
@@ -475,7 +567,7 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
     }
     push_items(
         &mut lines,
-        "just 变量",
+        t("cli.read.section_just_vars"),
         var_names
             .into_iter()
             .map(|name| {
@@ -484,11 +576,17 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                     .get(name)
                     .filter(|value| !value.trim().is_empty());
                 if let Some(value) = overridden {
-                    format!("{name} = {value}（覆盖）")
+                    tf(
+                        "cli.read.just_var_overridden",
+                        &[("name", name), ("value", value.as_str())],
+                    )
                 } else {
                     match project.just_vars.get(name).and_then(|value| value.as_deref()) {
-                        Some(default) => format!("{name}（默认：{default}）"),
-                        None => format!("{name}（动态）"),
+                        Some(default) => tf(
+                            "cli.read.just_var_default",
+                            &[("name", name), ("default", default)],
+                        ),
+                        None => tf("cli.read.just_var_dynamic", &[("name", name)]),
                     }
                 }
             })
@@ -527,15 +625,28 @@ pub fn note_list(project: &str) -> Result<Response, CliError> {
         "notes": notes,
     });
     let text = if found.notes.is_empty() {
-        format!("项目：{}（无备忘）", found.name)
+        tf(
+            "cli.read.notes_empty",
+            &[("project", found.name.as_str())],
+        )
     } else {
-        let mut lines = vec![format!("项目：{}（{} 条备忘）", found.name, found.notes.len())];
+        let count = found.notes.len().to_string();
+        let mut lines = vec![tf(
+            "cli.read.notes_count",
+            &[("project", found.name.as_str()), ("count", &count)],
+        )];
         for note in &found.notes {
             let summary = note.summary();
             if summary.is_empty() {
                 lines.push(format!("- {}", note.title));
             } else {
-                lines.push(format!("- {}：{summary}", note.title));
+                lines.push(tf(
+                    "cli.read.note_with_summary",
+                    &[
+                        ("title", note.title.as_str()),
+                        ("summary", summary.as_str()),
+                    ],
+                ));
             }
         }
         lines.join("\n")
@@ -554,7 +665,10 @@ pub fn note_show(project: &str, title: &str) -> Result<Response, CliError> {
         .ok_or_else(|| {
             CliError::failure(
                 "not_found",
-                format!("项目「{}」没有备忘：{key}", found.name),
+                tf(
+                    "cli.read.note_not_found",
+                    &[("project", found.name.as_str()), ("title", key)],
+                ),
             )
         })?;
     let data = json!({

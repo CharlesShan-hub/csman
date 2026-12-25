@@ -94,6 +94,8 @@ pub enum MenuKind {
     Script,
     /// 侧栏分组标题的右键菜单（组名在 MenuState.group）。
     Group,
+    /// 侧栏语言按钮的快捷切换菜单（菜单项 id 为语言标签）。
+    Language,
 }
 
 pub struct MenuState {

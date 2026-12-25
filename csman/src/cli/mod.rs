@@ -22,7 +22,7 @@ use clap::Parser;
 use clap::error::ErrorKind;
 
 use args::{
-    BackupCommand, Cli, Command, NoteCommand, ProjectCommand, SecretCommand,
+    BackupCommand, Cli, Command, LanguageCommand, NoteCommand, ProjectCommand, SecretCommand,
 };
 use output::{CliError, EXIT_OK, EXIT_USAGE, Response};
 
@@ -34,6 +34,8 @@ enum Outcome {
 
 /// 从进程参数运行 CLI，返回退出码（由 `src/bin/csman-cli.rs` 交给 `process::exit`）。
 pub fn run_from_env() -> i32 {
+    // 帮助 / 报错文案在参数解析阶段就要输出，先按配置切语言
+    crate::model::apply_language();
     let args: Vec<OsString> = std::env::args_os().collect();
     let want_json = args.iter().any(|arg| arg == "--json");
     let cli = match Cli::try_parse_from(&args) {
@@ -53,7 +55,7 @@ pub fn run_from_env() -> i32 {
             if !rendered.ends_with('\n') {
                 eprintln!();
             }
-            eprintln!("{}", output::USAGE_HINT);
+            eprintln!("{}", output::usage_hint());
             return EXIT_USAGE;
         }
     };
@@ -71,6 +73,10 @@ pub fn run_from_env() -> i32 {
 fn execute(command: Command, json_mode: bool) -> Result<Outcome, CliError> {
     match command {
         Command::Version => Ok(Outcome::Output(read::version())),
+        Command::Language { command } => match command {
+            LanguageCommand::List => Ok(Outcome::Output(read::language_list())),
+            LanguageCommand::Set { code } => write::language_set(&code).map(Outcome::Output),
+        },
         Command::Project { command } => match command {
             ProjectCommand::List { group, search } => Ok(Outcome::Output(read::project_list(
                 group.as_deref(),

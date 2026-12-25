@@ -6,6 +6,7 @@
 use serde_yaml::{Mapping, Value};
 
 use super::export::{insert_if, mapping, text};
+use crate::infra::i18n::{t, tf};
 use crate::model;
 
 fn import_alias(kind: &str) -> Option<&'static str> {
@@ -63,15 +64,13 @@ pub struct ImportPlan {
 /// 第一步：解析 YAML 与顶层 `type`。
 pub fn parse_import(raw: &str) -> Result<ParsedImport, String> {
     let parsed: Value =
-        serde_yaml::from_str(raw).map_err(|err| format!("YAML 解析失败：{err}"))?;
+        serde_yaml::from_str(raw).map_err(|err| tf("actions.import.yaml_parse_failed", &[("error", &err.to_string())]))?;
     let Value::Mapping(map) = parsed else {
-        return Err("无法识别 YAML：顶层应为映射".into());
+        return Err(t("actions.import.top_level_mapping_required").into());
     };
     let kind = str_field(&map, "type");
     let Some(kind) = import_alias(kind.trim()) else {
-        return Err(
-            "无法识别 type，应为 ssh-connection / database / secret / site / tunnel / open".into(),
-        );
+        return Err(t("actions.import.unknown_type").into());
     };
     let name = str_field(&map, "name").trim().to_string();
     Ok(ParsedImport { kind, name, map })
@@ -84,7 +83,7 @@ pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<Impor
     let target = match parsed.kind {
         "ssh-connection" => {
             if name.is_empty() {
-                return Err("连接名不能为空".into());
+                return Err(t("actions.import.connection_name_required").into());
             }
             let mut fields = Vec::new();
             insert_if(&mut fields, "host", &str_field(map, "host"));
@@ -100,14 +99,14 @@ pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<Impor
         }
         _ => {
             let Some(project) = project else {
-                return Err("请先选择一个项目".into());
+                return Err(t("actions.import.project_required").into());
             };
             let key = match parsed.kind {
                 "secret" => str_field(map, "key"),
                 _ => name.clone(),
             };
             if key.trim().is_empty() {
-                return Err("名称不能为空".into());
+                return Err(t("actions.import.name_required").into());
             }
             let value = match parsed.kind {
                 "site" => {
@@ -149,14 +148,14 @@ pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<Impor
                 "secret" => "secrets",
                 _ => "opens",
             };
-            let service = crate::secrets::service(project);
+            let service = crate::infra::secrets::service(project);
             let secret = match parsed.kind {
                 "database" => {
                     let password = str_field(map, "password");
                     (!password.is_empty()).then(|| {
                         (
                             service,
-                            crate::secrets::db_key(&key),
+                            crate::infra::secrets::db_key(&key),
                             password,
                         )
                     })
@@ -199,7 +198,7 @@ pub fn apply_import(plan: &ImportPlan) -> Result<(), String> {
             model::put_connection(&plan.name, fields.clone())?;
             if let Some(password) = password {
                 let _ =
-                    crate::secrets::set(&crate::secrets::global_service(), &plan.name, password);
+                    crate::infra::secrets::set(&crate::infra::secrets::global_service(), &plan.name, password);
             }
             if let Some(project) = attach_to {
                 let _ = model::attach_connection_ref(project, &plan.name);
@@ -215,7 +214,7 @@ pub fn apply_import(plan: &ImportPlan) -> Result<(), String> {
         } => {
             model::project_put_named(project, attr, key, value.clone())?;
             if let Some((service, account, value)) = secret {
-                let _ = crate::secrets::set(service, account, value);
+                let _ = crate::infra::secrets::set(service, account, value);
             }
             Ok(())
         }
@@ -231,5 +230,5 @@ pub fn import_message(plan: &ImportPlan) -> String {
     } else {
         plan.kind
     };
-    format!("已导入：{name}")
+    tf("actions.import.imported", &[("name", name)])
 }

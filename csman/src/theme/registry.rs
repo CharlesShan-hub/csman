@@ -11,6 +11,7 @@ use super::{
     ADD, ADD_SOFT, ACCENT, ACCENT_DEEP, ACCENT_HOVER, BG, BORDER, CARD, CARD_HOVER, DANGER,
     DANGER_HOVER, DANGER_SOFT, MUTED, ON_ACCENT, SELECTED, SIDEBAR, TEXT, WARN, ThemeColor,
 };
+use crate::infra::i18n::{t, tf};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BannerColors {
@@ -27,7 +28,10 @@ pub struct BannerColors {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePalette {
+    /// 主题的默认名 / 唯一标识：配置保存、查找与别名都以此为准，不随语言变化。
     pub name: &'static str,
+    /// 其他语言名称（规范化语言标签 → 名称），来自主题 JSON 的 `name_<语言>` 字段。
+    localized_names: &'static [(&'static str, &'static str)],
     pub mode: &'static str,
     pub custom: bool,
     pub bg: u32,
@@ -84,6 +88,9 @@ struct ThemeEntry {
     success_soft: String,
     warn: String,
     banner: BannerEntry,
+    /// 收集 `name_*` 等未声明字段，用来解析多语言主题名。
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -126,14 +133,21 @@ fn with_registry<T>(f: impl FnOnce(&Registry) -> T) -> T {
 
 /// 把主题条目解析成调色板；label 用于错误信息定位来源（内置文件名或用户文件名）。
 fn parse_entry(entry: ThemeEntry, custom: bool, label: &str) -> Result<ThemePalette, String> {
+    let localized_names = collect_localized_names(entry.extra);
     let name = entry.name.clone();
     let color = |field: &str, value: &str| -> Result<u32, String> {
-        parse_hex(value).ok_or_else(|| format!("{label}: {name}.{field} 不是有效的 #RRGGBB"))
+        parse_hex(value).ok_or_else(|| {
+            tf(
+                "theme.registry.invalid_color",
+                &[("label", label), ("name", &name), ("field", field)],
+            )
+        })
     };
     let accent = color("accent", &entry.accent)?;
     Ok(ThemePalette {
         custom,
         name: leak(entry.name),
+        localized_names,
         mode: leak(entry.mode),
         bg: color("bg", &entry.bg)?,
         sidebar: color("sidebar", &entry.sidebar)?,
@@ -173,29 +187,91 @@ fn parse_entry(entry: ThemeEntry, custom: bool, label: &str) -> Result<ThemePale
     })
 }
 
+impl ThemePalette {
+    /// 当前界面语言下的主题显示名：优先精确匹配语言标签（如 `name_zh-CN`），
+    /// 其次语言主标签（如 `name_zh`），都没有时回退默认 `name`。
+    pub fn display_name(&self) -> &'static str {
+        self.display_name_for(crate::infra::i18n::current_locale())
+    }
+
+    fn display_name_for(&self, locale: &str) -> &'static str {
+        let locale = normalize_locale_tag(locale);
+        let primary = locale.split('-').next().unwrap_or("");
+        for &(tag, name) in self.localized_names {
+            if tag == locale.as_str() {
+                return name;
+            }
+        }
+        for &(tag, name) in self.localized_names {
+            if tag == primary {
+                return name;
+            }
+        }
+        self.name
+    }
+}
+
+/// 把语言标签规范化为小写连字符形式（`zh_CN` / `zh-CN` → `zh-cn`）。
+fn normalize_locale_tag(tag: &str) -> String {
+    tag.trim().replace('_', "-").to_ascii_lowercase()
+}
+
+/// 从主题 JSON 的未知字段中收集 `name_<语言>` 本地化名称；空值与非法类型忽略。
+fn collect_localized_names(
+    extra: BTreeMap<String, serde_json::Value>,
+) -> &'static [(&'static str, &'static str)] {
+    let mut names: Vec<(&'static str, &'static str)> = Vec::new();
+    for (key, value) in extra {
+        let Some(suffix) = key.strip_prefix("name_") else {
+            continue;
+        };
+        let Some(value) = value.as_str() else {
+            continue;
+        };
+        let value = value.trim();
+        let tag = normalize_locale_tag(suffix);
+        if tag.is_empty() || value.is_empty() {
+            continue;
+        }
+        names.push((leak(tag), leak(value.to_string())));
+    }
+    Box::leak(names.into_boxed_slice())
+}
+
 /// 构建注册表：内置 `themes/*.json` + 用户 `assets/custom/themes/*.json`（同名覆盖内置）。
 /// 内置文件损坏返回 Err（属于嵌入包自身的错误，启动时应立刻暴露）；
 /// 用户文件损坏只记入 warnings，跳过不影响其他主题。
 fn build_registry() -> Result<Registry, String> {
     // 1. index.json：defaults + aliases
-    let index_data = crate::bundled::asset("themes/index.json")
-        .ok_or_else(|| "themes/index.json 未找到（嵌入包与磁盘都没有）".to_string())?;
+    let index_data = crate::infra::bundled::asset("themes/index.json")
+        .ok_or_else(|| t("theme.registry.index_missing").to_string())?;
     let index: ThemeIndex = serde_json::from_str(&String::from_utf8_lossy(&index_data))
-        .map_err(|err| format!("解析 themes/index.json 失败：{err}"))?;
+        .map_err(|err| {
+            tf(
+                "theme.registry.index_parse_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
 
     // 2. 内置主题：assets/themes/ 下除 index.json 外的每个 .json
-    let mut files: Vec<String> = crate::bundled::asset_list("themes")
+    let mut files: Vec<String> = crate::infra::bundled::asset_list("themes")
         .into_iter()
         .filter(|f| f.ends_with(".json") && f != "index.json")
         .collect();
     files.sort();
     let mut themes: Vec<ThemePalette> = Vec::with_capacity(files.len());
     for file in files {
-        let data = crate::bundled::asset(&format!("themes/{file}"))
-            .ok_or_else(|| format!("themes/{file} 未找到（嵌入包与磁盘都没有）"))?;
+        let data = crate::infra::bundled::asset(&format!("themes/{file}"))
+            .ok_or_else(|| tf("theme.registry.theme_missing", &[("file", &file)]))?;
         let entry: ThemeEntry = serde_json::from_str(&String::from_utf8_lossy(&data))
-            .map_err(|err| format!("解析 themes/{file} 失败：{err}"))?;
-        themes.push(parse_entry(entry, false, &format!("内置主题 {file}"))?);
+            .map_err(|err| {
+                tf(
+                    "theme.registry.theme_parse_failed",
+                    &[("file", &file), ("error", &err.to_string())],
+                )
+            })?;
+        let label = tf("theme.registry.builtin_label", &[("file", &file)]);
+        themes.push(parse_entry(entry, false, &label)?);
     }
 
     // 3. 用户自定义主题：exe 旁 assets/custom/themes/*.json，按文件名排序加载
@@ -213,10 +289,19 @@ fn build_registry() -> Result<Registry, String> {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             let result = std::fs::read_to_string(&path)
-                .map_err(|err| format!("读取失败：{err}"))
+                .map_err(|err| {
+                    tf(
+                        "theme.registry.read_failed",
+                        &[("error", &err.to_string())],
+                    )
+                })
                 .and_then(|text| {
-                    serde_json::from_str::<ThemeEntry>(&text)
-                        .map_err(|err| format!("解析失败：{err}"))
+                    serde_json::from_str::<ThemeEntry>(&text).map_err(|err| {
+                        tf(
+                            "theme.registry.parse_failed",
+                            &[("error", &err.to_string())],
+                        )
+                    })
                 })
                 .and_then(|entry| parse_entry(entry, true, &file));
             match result {
@@ -224,21 +309,30 @@ fn build_registry() -> Result<Registry, String> {
                     if let Some(pos) = themes.iter().position(|p| p.name == palette.name) {
                         let replaced = themes[pos].name;
                         warnings.push(if themes[pos].custom {
-                            format!("{file}：与主题「{replaced}」重名，后者覆盖前者")
+                            tf(
+                                "theme.registry.duplicate_custom_warning",
+                                &[("file", &file), ("replaced", replaced)],
+                            )
                         } else {
-                            format!("{file}：覆盖了内置主题「{replaced}」")
+                            tf(
+                                "theme.registry.override_builtin_warning",
+                                &[("file", &file), ("replaced", replaced)],
+                            )
                         });
                         themes[pos] = palette;
                     } else {
                         themes.push(palette);
                     }
                 }
-                Err(err) => warnings.push(format!("跳过 {file}：{err}")),
+                Err(err) => warnings.push(tf(
+                    "theme.registry.skip_file_warning",
+                    &[("file", &file), ("error", &err)],
+                )),
             }
         }
     }
     if themes.is_empty() {
-        return Err("没有任何可用主题（内置加载失败且用户目录也没有有效主题）".to_string());
+        return Err(t("theme.registry.no_themes").to_string());
     }
 
     Ok(Registry {
@@ -358,7 +452,7 @@ pub fn custom_themes_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     return crate::model::config_dir().join("custom").join("themes");
     #[cfg(not(target_os = "macos"))]
-    crate::bundled::asset_disk_root()
+    crate::infra::bundled::asset_disk_root()
         .join("custom")
         .join("themes")
 }
@@ -366,7 +460,12 @@ pub fn custom_themes_dir() -> PathBuf {
 /// 确保自定义主题目录存在；目录里没有任何 .json 时写入一份可改的模板。返回目录路径。
 pub fn ensure_custom_themes_dir() -> Result<PathBuf, String> {
     let dir = custom_themes_dir();
-    std::fs::create_dir_all(&dir).map_err(|err| format!("创建主题目录失败：{err}"))?;
+    std::fs::create_dir_all(&dir).map_err(|err| {
+        tf(
+            "theme.registry.create_dir_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     let has_files = std::fs::read_dir(&dir)
         .map(|entries| {
             entries
@@ -375,8 +474,12 @@ pub fn ensure_custom_themes_dir() -> Result<PathBuf, String> {
         })
         .unwrap_or(false);
     if !has_files {
-        std::fs::write(dir.join("模板.json"), THEME_TEMPLATE)
-            .map_err(|err| format!("写入主题模板失败：{err}"))?;
+        std::fs::write(dir.join("模板.json"), THEME_TEMPLATE).map_err(|err| {
+            tf(
+                "theme.registry.write_template_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
     }
     Ok(dir)
 }
@@ -384,8 +487,9 @@ pub fn ensure_custom_themes_dir() -> Result<PathBuf, String> {
 /// 首次打开主题文件夹时写入的模板：所有字段齐全，改名即可用；
 /// `_使用说明` 是写给用户的备注字段，加载时会被忽略。
 const THEME_TEMPLATE: &str = r##"{
-  "_使用说明": "复制本文件改成任意名字.json，改掉下面的 name 就是你的主题；颜色一律 #RRGGBB；accent_deep、on_accent、banner.border_alpha 可省略；保存后到 设置·界面 点「重新扫描」即可看到",
+  "_使用说明": "复制本文件改成任意名字.json，改掉下面的 name 就是你的主题；name 是默认名，还可加 name_zh、name_en 等本地化名（按界面语言优先显示，缺失回退 name）；颜色一律 #RRGGBB；accent_deep、on_accent、banner.border_alpha 可省略；保存后到 设置·界面 点「重新扫描」即可看到",
   "name": "我的主题",
+  "name_en": "My Theme",
   "mode": "dark",
   "bg": "#011314",
   "sidebar": "#06191a",
@@ -429,6 +533,8 @@ mod tests {
             serde_json::from_str(THEME_TEMPLATE).expect("模板应是合法的主题 JSON");
         let palette = parse_entry(entry, true, "模板.json").expect("模板应能解析成主题");
         assert_eq!(palette.name, "我的主题");
+        assert_eq!(palette.display_name_for("zh-CN"), "我的主题");
+        assert_eq!(palette.display_name_for("en-US"), "My Theme");
         assert!(palette.custom);
         assert_eq!(palette.accent, 0xb5ff58);
     }
@@ -452,9 +558,44 @@ mod tests {
         let entry: ThemeEntry = serde_json::from_str(text).expect("最小主题应能反序列化");
         let palette = parse_entry(entry, false, "test").expect("最小主题应能解析");
         assert!(!palette.custom);
+        assert_eq!(palette.display_name_for("en-US"), "最小"); // 老格式没有本地化名时回退 name
         assert_eq!(palette.accent_deep, 0xff0000); // 省略时取 accent
         assert_eq!(palette.on_accent, 0xffffff); // 省略时取白色
         assert!((palette.banner.border_alpha - 0.15).abs() < 1e-6); // 省略时取默认透明度
+    }
+
+    #[test]
+    fn localized_names_prefer_exact_locale_then_primary() {
+        let text = r##"{
+            "name": "青墨",
+            "name_zh": "青墨中文",
+            "name_en": "Ink",
+            "name_en_US": "Ink US",
+            "name_ja": "   ",
+            "name_fr": 42,
+            "mode": "light",
+            "bg": "#000000", "sidebar": "#000000", "card": "#000000",
+            "card_hover": "#000000", "border": "#000000", "text": "#ffffff",
+            "muted": "#888888", "accent": "#ff0000", "accent_hover": "#ff3333",
+            "selected": "#111111", "danger": "#ff0000", "danger_hover": "#ff3333",
+            "danger_soft": "#220000", "success": "#00ff00", "success_soft": "#002200",
+            "warn": "#ffff00",
+            "banner": {
+                "top": "#000000", "bottom": "#000000", "text": "#ffffff",
+                "sub": "#888888", "pill": "#000000", "pill_text": "#ffffff",
+                "chip": "#ffffff", "border": "#ffffff"
+            }
+        }"##;
+        let entry: ThemeEntry = serde_json::from_str(text).unwrap();
+        let palette = parse_entry(entry, true, "多语言.json").unwrap();
+        // 标识仍是默认 name，展示名才按界面语言选择
+        assert_eq!(palette.name, "青墨");
+        assert_eq!(palette.display_name_for("zh-CN"), "青墨中文");
+        assert_eq!(palette.display_name_for("en-US"), "Ink US"); // 精确标签优先于主标签
+        assert_eq!(palette.display_name_for("en-GB"), "Ink"); // 同语言其他地区回退主标签
+        assert_eq!(palette.display_name_for("ja-JP"), "青墨"); // 空值忽略
+        assert_eq!(palette.display_name_for("fr-FR"), "青墨"); // 非字符串忽略
+        assert_eq!(palette.display_name_for("de-DE"), "青墨"); // 无对应名称回退默认名
     }
 
     #[test]

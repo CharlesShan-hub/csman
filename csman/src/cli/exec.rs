@@ -12,20 +12,23 @@ use super::context::{ensure_project_dir, find_project, load};
 use super::output::{CliError, Response};
 use super::Outcome;
 use crate::actions;
+use crate::infra::i18n::{t, tf};
 use crate::model::{Connection, Project, Script};
 
 fn parse_overrides(raw: &[String]) -> Result<BTreeMap<String, String>, CliError> {
     let mut overrides = BTreeMap::new();
     for item in raw {
         let Some((name, value)) = item.split_once('=') else {
-            return Err(CliError::usage(format!(
-                "--arg 需要「名=值」形式：{item}"
+            return Err(CliError::usage(tf(
+                "cli.exec.arg_format",
+                &[("item", item.as_str())],
             )));
         };
         let name = name.trim();
         if name.is_empty() {
-            return Err(CliError::usage(format!(
-                "--arg 的参数名不能为空：{item}"
+            return Err(CliError::usage(tf(
+                "cli.exec.arg_name_empty",
+                &[("item", item.as_str())],
             )));
         }
         overrides.insert(name.to_string(), value.to_string());
@@ -35,14 +38,17 @@ fn parse_overrides(raw: &[String]) -> Result<BTreeMap<String, String>, CliError>
 
 fn script_candidates(project: &Project) -> String {
     if project.scripts.is_empty() {
-        return "项目没有可用脚本".to_string();
+        return t("cli.exec.no_scripts").to_string();
     }
     let names: Vec<&str> = project
         .scripts
         .iter()
         .map(|script| script.name.as_str())
         .collect();
-    format!("可用脚本：{}", names.join("、"))
+    tf(
+        "cli.exec.available_scripts",
+        &[("names", &names.join(t("cli.exec.list_separator")))],
+    )
 }
 
 fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&'a Script, CliError> {
@@ -60,10 +66,13 @@ fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&
             .ok_or_else(|| {
                 CliError::failure(
                     "not_found",
-                    format!(
-                        "项目「{}」没有脚本：{name}；{}",
-                        project.name,
-                        script_candidates(project)
+                    tf(
+                        "cli.exec.script_not_found",
+                        &[
+                            ("project", project.name.as_str()),
+                            ("name", name),
+                            ("candidates", &script_candidates(project)),
+                        ],
                     ),
                 )
             });
@@ -76,10 +85,12 @@ fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&
     else {
         return Err(CliError::failure(
             "default_script_missing",
-            format!(
-                "项目「{}」未设置默认脚本，请显式指定脚本；{}",
-                project.name,
-                script_candidates(project)
+            tf(
+                "cli.exec.default_script_missing",
+                &[
+                    ("project", project.name.as_str()),
+                    ("candidates", &script_candidates(project)),
+                ],
             ),
         ));
     };
@@ -96,10 +107,13 @@ fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&
         .ok_or_else(|| {
             CliError::failure(
                 "not_found",
-                format!(
-                    "项目「{}」的默认脚本不存在：{default}；{}",
-                    project.name,
-                    script_candidates(project)
+                tf(
+                    "cli.exec.default_script_not_found",
+                    &[
+                        ("project", project.name.as_str()),
+                        ("default", default),
+                        ("candidates", &script_candidates(project)),
+                    ],
                 ),
             )
         })
@@ -107,14 +121,17 @@ fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&
 
 fn connection_candidates(project: &Project) -> String {
     if project.connections.is_empty() {
-        return "项目未关联任何连接，请先在 GUI 中为项目添加连接".to_string();
+        return t("cli.exec.no_connections").to_string();
     }
     let names: Vec<&str> = project
         .connections
         .iter()
         .map(|connection| connection.name.as_str())
         .collect();
-    format!("项目连接：{}", names.join("、"))
+    tf(
+        "cli.exec.project_connections",
+        &[("names", &names.join(t("cli.exec.list_separator")))],
+    )
 }
 
 fn resolve_connection<'a>(
@@ -135,10 +152,13 @@ fn resolve_connection<'a>(
             .ok_or_else(|| {
                 CliError::failure(
                     "not_found",
-                    format!(
-                        "项目「{}」没有连接：{name}；{}",
-                        project.name,
-                        connection_candidates(project)
+                    tf(
+                        "cli.exec.connection_not_found",
+                        &[
+                            ("project", project.name.as_str()),
+                            ("name", name),
+                            ("candidates", &connection_candidates(project)),
+                        ],
                     ),
                 )
             });
@@ -147,18 +167,22 @@ fn resolve_connection<'a>(
         [only] => Ok(only),
         [] => Err(CliError::failure(
             "not_found",
-            format!(
-                "项目「{}」没有可用的连接；{}",
-                project.name,
-                connection_candidates(project)
+            tf(
+                "cli.exec.no_available_connection",
+                &[
+                    ("project", project.name.as_str()),
+                    ("candidates", &connection_candidates(project)),
+                ],
             ),
         )),
         _ => Err(CliError::failure(
             "ambiguous_connection",
-            format!(
-                "项目「{}」有多个连接，请显式指定连接名；{}",
-                project.name,
-                connection_candidates(project)
+            tf(
+                "cli.exec.ambiguous_connection",
+                &[
+                    ("project", project.name.as_str()),
+                    ("candidates", &connection_candidates(project)),
+                ],
             ),
         )),
     }
@@ -222,13 +246,15 @@ pub(super) fn run(
         return Ok(Outcome::Output(Response::new(data, command)));
     }
     if json_mode {
-        return Err(CliError::usage(
-            "执行脚本时不支持 --json（子进程继承 stdio 并透传退出码）；需要结构化结果请加 --print",
-        ));
+        return Err(CliError::usage(t("cli.exec.run_json_unsupported")));
     }
     let cwd = ensure_project_dir(project)?;
-    let status = run_shell_status(&command, &cwd)
-        .map_err(|err| CliError::failure("io_error", format!("启动脚本失败：{err}")))?;
+    let status = run_shell_status(&command, &cwd).map_err(|err| {
+        CliError::failure(
+            "io_error",
+            tf("cli.exec.run_start_failed", &[("error", &err.to_string())]),
+        )
+    })?;
     Ok(Outcome::Exit(exit_code(status)))
 }
 
@@ -255,9 +281,7 @@ pub(super) fn ssh(
         return Ok(Outcome::Output(Response::new(data, invocation.command)));
     }
     if json_mode {
-        return Err(CliError::usage(
-            "执行 ssh 时不支持 --json（继承 stdio 并透传退出码）；需要结构化结果请加 --print",
-        ));
+        return Err(CliError::usage(t("cli.exec.ssh_json_unsupported")));
     }
     let cwd = ensure_project_dir(project)?;
     let status = ProcessCommand::new(invocation.program)
@@ -270,6 +294,11 @@ pub(super) fn ssh(
         )
         .current_dir(&cwd)
         .status()
-        .map_err(|err| CliError::failure("io_error", format!("启动 ssh 失败：{err}")))?;
+        .map_err(|err| {
+            CliError::failure(
+                "io_error",
+                tf("cli.exec.ssh_start_failed", &[("error", &err.to_string())]),
+            )
+        })?;
     Ok(Outcome::Exit(exit_code(status)))
 }

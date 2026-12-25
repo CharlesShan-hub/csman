@@ -2,7 +2,8 @@
 
 use std::sync::OnceLock;
 
-use crate::icon_names::{ICON_NAMES, LUCIDE_VERSION};
+use crate::infra::i18n::{t, tf};
+use crate::infra::icon_names::{ICON_NAMES, LUCIDE_VERSION};
 
 /// 共享 HTTP 客户端：连接池复用 keep-alive 连接，批量下载免掉每次 TLS 握手。
 static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -10,7 +11,7 @@ static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 fn http_agent() -> ureq::Agent {
     AGENT
         .get_or_init(|| {
-            ureq::AgentBuilder::new()
+            crate::infra::net::agent_builder()
                 .timeout(std::time::Duration::from_secs(6))
                 .build()
         })
@@ -26,7 +27,7 @@ pub fn search_icons(query: &str, limit: usize) -> Vec<String> {
         if !query.is_empty() && !name.contains(&query) {
             continue;
         }
-        if crate::bundled::icon_available(name) {
+        if crate::infra::bundled::icon_available(name) {
             local.push(name.to_string());
         } else {
             remote.push(name.to_string());
@@ -40,16 +41,16 @@ const ICON_CDNS: [&str; 2] = ["https://fastly.jsdelivr.net", "https://cdn.jsdeli
 
 /// 下载一个图标 SVG 到 ~/.csman/icons/svg/（CDN 依次回退）；已存在直接返回成功。
 pub fn download_icon(name: &str) -> Result<(), String> {
-    if crate::bundled::icon_available(name) {
+    if crate::infra::bundled::icon_available(name) {
         return Ok(());
     }
     if !name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err("非法图标名".into());
+        return Err(t("actions.icons.invalid_name").into());
     }
-    let mut last_err = "下载失败，检查网络后重试".to_string();
+    let mut last_err = t("actions.icons.download_failed_hint").to_string();
     for base in ICON_CDNS {
         let url = format!("{base}/npm/lucide-static@{LUCIDE_VERSION}/icons/{name}.svg");
         let attempt = http_agent().get(&url).call();
@@ -62,15 +63,17 @@ pub fn download_icon(name: &str) -> Result<(), String> {
                     return match written {
                         Ok(()) => {
                             // 登记进内存缓存，下一帧渲染立即可见
-                            crate::bundled::register_user_icon(name);
+                            crate::infra::bundled::register_user_icon(name);
                             Ok(())
                         }
-                        Err(e) => Err(format!("保存图标失败：{e}")),
+                        Err(e) => Err(tf("actions.icons.save_failed", &[("error", &e.to_string())])),
                     };
                 }
-                Err(e) => last_err = format!("读取图标内容失败：{e}"),
+                Err(e) => {
+                    last_err = tf("actions.icons.read_body_failed", &[("error", &e.to_string())])
+                }
             },
-            Err(e) => last_err = format!("下载失败：{e}"),
+            Err(e) => last_err = tf("actions.icons.download_failed", &[("error", &e.to_string())]),
         }
     }
     Err(last_err)
@@ -89,6 +92,6 @@ mod tests {
         // 无关键词时本地图标排最前（精选顺序已被字母序覆盖，但本地一定在前）
         let all = search_icons("", 5);
         assert_eq!(all.len(), 5);
-        assert!(crate::bundled::icon_available(&all[0]));
+        assert!(crate::infra::bundled::icon_available(&all[0]));
     }
 }

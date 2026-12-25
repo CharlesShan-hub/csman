@@ -148,7 +148,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         .flex()
         .items_center()
         .justify_center()
-        .bg(alpha(0x0000_00u32, 0.62))
+        .bg(alpha(0x0000_0000_u32, 0.62))
         .on_click(cx.listener(|this, _, _, cx| {
             this.dismiss_overlay(cx);
             cx.notify();

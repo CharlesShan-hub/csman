@@ -10,28 +10,34 @@ use gpui::{
 
 use super::card;
 use crate::app::CsmanApp;
+use crate::infra::i18n::{t, tf};
 #[cfg(windows)]
-use crate::path_env;
+use crate::infra::path_env;
 #[cfg(windows)]
 use crate::theme::{BORDER, color};
 use crate::theme::{ACCENT, MUTED, SELECTED, TEXT};
 use crate::ui::widgets;
 
 #[cfg(target_os = "macos")]
-const TERMINALS: [(&str, &str); 1] = [("Terminal", "macOS 终端（Terminal.app）")];
+fn terminals() -> Vec<(&'static str, &'static str)> {
+    vec![("Terminal", t("settings.command.terminal_macos_label"))]
+}
 
 #[cfg(not(target_os = "macos"))]
-const TERMINALS: [(&str, &str); 5] = [
-    ("wt", "Windows Terminal"),
-    ("pwsh", "PowerShell 7"),
-    ("powershell", "Windows PowerShell"),
-    ("cmd", "命令提示符"),
-    ("wsl", "WSL"),
-];
+fn terminals() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("wt", "Windows Terminal"),
+        ("pwsh", "PowerShell 7"),
+        ("powershell", "Windows PowerShell"),
+        ("cmd", t("settings.command.terminal_cmd_label")),
+        ("wsl", "WSL"),
+    ]
+}
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let default_key = app.config.terminal_name();
-    let detected = TERMINALS
+    let terminals = terminals();
+    let detected = terminals
         .iter()
         .filter(|(key, _)| terminal_path(app, key).is_some())
         .count();
@@ -46,25 +52,31 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .text_size(px(15.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(widgets::text_color(TEXT))
-                    .child("终端"),
+                    .child(t("settings.command.title")),
             )
             .child(
                 div()
                     .text_size(px(11.))
                     .text_color(widgets::text_color(MUTED))
-                    .child(format!("检测到 {detected}/{}", TERMINALS.len())),
+                    .child(tf(
+                        "settings.command.detected_count",
+                        &[
+                            ("detected", &detected.to_string()),
+                            ("total", &terminals.len().to_string()),
+                        ],
+                    )),
             )
             .child(div().flex_1())
             .child(
                 div()
                     .text_size(px(11.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("勾选即默认；运行脚本 / SSH / 隧道都用它。找不到时点铅笔指定 exe"),
+                    .child(t("settings.command.hint")),
             ),
     );
 
     let mut list = div().flex().flex_col().mt(px(6.));
-    for (key, label) in TERMINALS {
+    for &(key, label) in &terminals {
         let selected = key == default_key;
         let custom = app
             .config
@@ -74,15 +86,18 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .filter(|s| !s.trim().is_empty());
         let path = terminal_path(app, key);
         let shown = match (&path, &custom) {
-            (Some(path), Some(_)) => format!("{path}  (自定义)"),
+            (Some(path), Some(_)) => tf(
+                "settings.command.terminal_custom_path",
+                &[("path", path.as_str())],
+            ),
             (Some(path), None) => path.clone(),
-            (None, _) => "未检测到，点铅笔指定路径".to_string(),
+            (None, _) => t("settings.command.not_detected").to_string(),
         };
 
         let mut right = div().flex().items_center().gap(px(2.));
         if selected {
             right = right.child(div().mr(px(4.)).child(widgets::pill(
-                "默认",
+                t("settings.default"),
                 ACCENT,
                 SELECTED,
             )));
@@ -96,7 +111,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         files: true,
                         directories: false,
                         multiple: false,
-                        prompt: Some("选择终端可执行文件".into()),
+                        prompt: Some(t("settings.command.pick_executable_prompt").into()),
                     });
                     cx.spawn(async move |weak, cx| {
                         let picked = match receiver.await {
@@ -191,13 +206,13 @@ fn path_section(mut page: Div, cx: &mut Context<CsmanApp>) -> Div {
             .text_size(px(13.))
             .font_weight(FontWeight::BOLD)
             .text_color(widgets::text_color(TEXT))
-            .child("直接使用 csman 命令"),
+            .child(t("settings.command.path_section_title")),
     );
     page = page.child(
         div()
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("把 exe 所在目录加入用户 PATH，之后任意终端都能敲 csman"),
+            .child(t("settings.command.path_section_desc")),
     );
 
     let exe = env::current_exe().ok();
@@ -209,18 +224,17 @@ fn path_section(mut page: Div, cx: &mut Context<CsmanApp>) -> Div {
         .unwrap_or(false);
     let toggle_dir = exe_dir.clone();
 
+    let exe_text = match &exe {
+        Some(path) => path.display().to_string(),
+        None => t("settings.command.exe_not_found").to_string(),
+    };
     page = page.child(
         div()
             .mt(px(8.))
             .truncate()
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child(format!(
-                "csman：{}",
-                exe.as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "找不到可执行文件".into())
-            )),
+            .child(tf("settings.command.exe_label", &[("path", &exe_text)])),
     );
 
     page = page.child(
@@ -235,9 +249,9 @@ fn path_section(mut page: Div, cx: &mut Context<CsmanApp>) -> Div {
                     .text_size(px(11.))
                     .text_color(widgets::text_color(MUTED))
                     .child(if in_path {
-                        "已在用户 PATH，新终端可直接运行 csman"
+                        t("settings.command.path_in_path")
                     } else {
-                        "未加入 PATH，加入后新终端可直接运行 csman"
+                        t("settings.command.path_not_in_path")
                     }),
             )
             .child(
@@ -254,12 +268,22 @@ fn path_section(mut page: Div, cx: &mut Context<CsmanApp>) -> Div {
                     .hover(|style| style.bg(color(crate::theme::CARD_HOVER)))
                     .text_size(px(12.))
                     .text_color(widgets::text_color(TEXT))
-                    .child(if in_path { "从 PATH 移除" } else { "加入 PATH" })
+                    .child(if in_path {
+                        t("settings.command.remove_from_path")
+                    } else {
+                        t("settings.command.add_to_path")
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(dir) = toggle_dir.as_ref() {
                             this.status = match path_env::toggle_user_path(dir, !in_path) {
-                                Ok(()) if in_path => format!("已从用户 PATH 移除：{}", dir.display()),
-                                Ok(()) => format!("已加入用户 PATH：{}（新终端生效）", dir.display()),
+                                Ok(()) if in_path => tf(
+                                    "settings.command.path_removed",
+                                    &[("path", &dir.display().to_string())],
+                                ),
+                                Ok(()) => tf(
+                                    "settings.command.path_added",
+                                    &[("path", &dir.display().to_string())],
+                                ),
                                 Err(err) => err,
                             };
                         }

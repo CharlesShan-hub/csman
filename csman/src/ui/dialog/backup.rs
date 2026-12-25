@@ -2,57 +2,59 @@
 
 use super::*;
 
+use crate::infra::i18n::t;
+
 pub(super) fn backup_export(
     app: &CsmanApp,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(field_value_only("保存到", &app.backup_target))
-        .child(input_field(app, "password", "备份密码（至少 8 位）"))
-        .child(input_field(app, "hint", "口令提示（可选）"));
+        .child(field_value_only(t("dialog.backup.target_label"), &app.backup_target))
+        .child(input_field(app, "password", t("dialog.shared.field_backup_password_min")))
+        .child(input_field(app, "hint", t("dialog.shared.field_hint_optional")));
     let footer = div()
         .flex()
         .items_center()
         .gap(px(8.))
         .child(cancel_button(cx))
         .child(save_button(Overlay::BackupExport, cx));
-    ("导出加密备份", 460., body, footer)
+    (t("dialog.backup.title_export"), 460., body, footer)
 }
 
 pub(super) fn backup_restore(
     app: &CsmanApp,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let mut body = div().child(field_value_only("备份文件", &app.backup_source));
+    let mut body = div().child(field_value_only(t("dialog.backup.file_label"), &app.backup_source));
     if let Some(info) = app.backup_info.as_ref() {
         body = body
             .child(field_value_only(
-                "备份时间",
+                t("dialog.backup.created_at_label"),
                 if info.created_at.is_empty() {
-                    "未知"
+                    t("dialog.backup.unknown")
                 } else {
                     &info.created_at
                 },
             ))
             .child(field_value_only(
-                "创建版本",
+                t("dialog.backup.version_label"),
                 if info.csman_version.is_empty() {
-                    "未知"
+                    t("dialog.backup.unknown")
                 } else {
                     &info.csman_version
                 },
             ));
         if !info.hint.is_empty() {
-            body = body.child(field_value_only("口令提示", &info.hint));
+            body = body.child(field_value_only(t("dialog.backup.hint_label"), &info.hint));
         }
     }
     let body = body
-        .child(input_field(app, "password", "备份密码"))
+        .child(input_field(app, "password", t("dialog.shared.field_backup_password")))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
-                .child("将覆盖当前配置并写回密码，继续？"),
+                .child(t("dialog.backup.restore_warning")),
         );
     let footer = div()
         .flex()
@@ -60,19 +62,19 @@ pub(super) fn backup_restore(
         .gap(px(8.))
         .child(cancel_button(cx))
         .child(save_button(Overlay::BackupRestore, cx));
-    ("从备份恢复", 480., body, footer)
+    (t("dialog.backup.title_restore"), 480., body, footer)
 }
 
 pub(super) fn import_yaml_form(
     app: &CsmanApp,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let body = div().child(input_field(app, "yaml", "粘贴 YAML 内容"));
+    let body = div().child(input_field(app, "yaml", t("dialog.shared.field_yaml_content")));
     let footer = div()
         .flex()
         .items_center()
         .gap(px(8.))
         .child(cancel_button(cx))
         .child(save_button(Overlay::ImportYaml, cx));
-    ("从 YAML 导入", 520., body, footer)
+    (t("dialog.backup.title_import"), 520., body, footer)
 }

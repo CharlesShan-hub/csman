@@ -2,6 +2,7 @@
 
 use super::terminal::spawn_terminal;
 use super::*;
+use crate::infra::i18n::{t, tf};
 
 pub fn run_script(config: &ConfigFile, project: &Project, script_name: &str, cmd: &str) -> Result<(), String> {
     let command = if cmd.trim().is_empty() {
@@ -46,15 +47,18 @@ fn with_just_sets(command: &str, project: &Project) -> String {
 /// 参数输入框的标签，说明类型：必填 / 默认值 / 可多值。
 pub fn param_label(param: &RecipeParam) -> String {
     if param.variadic {
-        format!("{}（可变参数，多个值用空格分隔）", param.name)
+        tf("actions.script_run.param_variadic", &[("name", &param.name)])
     } else if let Some(default) = &param.default {
         if default.is_empty() {
-            format!("{}（可选）", param.name)
+            tf("actions.script_run.param_optional", &[("name", &param.name)])
         } else {
-            format!("{}（默认 {}）", param.name, default)
+            tf(
+                "actions.script_run.param_default",
+                &[("name", &param.name), ("default", default)],
+            )
         }
     } else {
-        format!("{}（必填）", param.name)
+        tf("actions.script_run.param_required", &[("name", &param.name)])
     }
 }
 
@@ -101,7 +105,10 @@ pub fn build_script_cmd(
             }
         } else if value.is_empty() {
             if param.default.is_none() {
-                return Err(format!("参数 {} 必填，请先填写（右键脚本可设置默认参数）", param.name));
+                return Err(tf(
+                    "actions.script_run.param_required_hint",
+                    &[("name", &param.name)],
+                ));
             }
         } else {
             parts.push(quote_arg(&value));
@@ -126,11 +133,17 @@ pub fn build_run_command(
         if !script.params.iter().any(|param| &param.name == name) {
             let signature = param_signature(&script.params);
             let hint = if signature.trim().is_empty() {
-                "该脚本没有可传参数".to_string()
+                t("actions.script_run.no_params").to_string()
             } else {
-                format!("参数签名：{}", signature.trim())
+                tf(
+                    "actions.script_run.signature",
+                    &[("signature", signature.trim())],
+                )
             };
-            return Err(format!("脚本「{}」没有参数「{name}」；{hint}", script.name));
+            return Err(tf(
+                "actions.script_run.unknown_param",
+                &[("script", &script.name), ("name", name), ("hint", &hint)],
+            ));
         }
     }
     let mut saved = project.script_args.get(&script.name).cloned().unwrap_or_default();
@@ -142,7 +155,10 @@ pub fn build_run_command(
         if signature.trim().is_empty() {
             err
         } else {
-            format!("{err}；参数签名：{}", signature.trim())
+            tf(
+                "actions.script_run.error_with_signature",
+                &[("error", &err), ("signature", signature.trim())],
+            )
         }
     })?;
     Ok(with_just_sets(&command, project))

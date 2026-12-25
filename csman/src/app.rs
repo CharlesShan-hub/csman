@@ -22,12 +22,14 @@ use gpui::{
     AppContext, Context, Entity, IntoElement, PathPromptOptions, Pixels, Render, Window,
 };
 
+use crate::infra::i18n::{t, tf};
 use crate::model::{self, ConfigFile, Connection, Editor, Project};
-use crate::row_actions;
+use crate::ui::row_actions;
 use crate::theme;
 use crate::ui::input::{InputEvent, TextInput};
 
 /// 图标搜索的后台预取状态：搜索结果的未缓存图标悄悄下载进本地缓存。
+#[derive(Default)]
 pub struct IconPrefetch {
     /// 当前预取对应的搜索词，换词即重置名单
     pub query: String,
@@ -37,15 +39,6 @@ pub struct IconPrefetch {
     pub in_flight: usize,
 }
 
-impl Default for IconPrefetch {
-    fn default() -> Self {
-        Self {
-            query: String::new(),
-            tried: std::collections::HashSet::new(),
-            in_flight: 0,
-        }
-    }
-}
 
 pub struct CsmanApp {
     pub projects: Vec<Project>,
@@ -62,6 +55,8 @@ pub struct CsmanApp {
     pub search_subscription: Option<gpui::Subscription>,
     /// 窗口重新获得焦点时重载数据，避免旧内存覆盖其它进程（CLI）的写入。
     pub activation_subscription: Option<gpui::Subscription>,
+    /// 主窗口句柄（切换语言 / 重载配置后同步系统标题栏）。
+    pub window: Option<gpui::AnyWindowHandle>,
     pub status: String,
     pub hint: String,
     pub show_hidden: bool,
@@ -71,7 +66,7 @@ pub struct CsmanApp {
     pub menu: Option<MenuState>,
     pub backup_target: String,
     pub backup_source: String,
-    pub backup_info: Option<crate::backup::BackupInfo>,
+    pub backup_info: Option<crate::infra::backup::BackupInfo>,
     pub import_text: String,
     pub picker_search: Option<Entity<TextInput>>,
     /// 脚本迁移弹窗当前选中的源脚本名（行点击置位）。
@@ -99,12 +94,12 @@ pub struct CsmanApp {
     pub group_new_input: Option<Entity<TextInput>>,
     /// 图标搜索的后台预取状态。
     pub icon_prefetch: IconPrefetch,
-    pub update: crate::updater::Phase,
-    pub ping: crate::updater::PingPhase,
+    pub update: crate::infra::updater::Phase,
+    pub ping: crate::infra::updater::PingPhase,
     /// 随安装包同行的组件状态（介绍页组件检查卡片）。
-    pub components: Vec<crate::updater::ComponentState>,
+    pub components: Vec<crate::infra::updater::ComponentState>,
     /// 缺失组件的后台补齐状态（启动自愈 / 拉取按钮）。
-    pub component_repair: crate::updater::RepairPhase,
+    pub component_repair: crate::infra::updater::RepairPhase,
     pub install_mode: bool,
     pub install_dir_input: Option<Entity<TextInput>>,
     pub install_data_dir_input: Option<Entity<TextInput>>,
@@ -134,7 +129,8 @@ impl Default for CsmanApp {
             search_input: None,
             search_subscription: None,
             activation_subscription: None,
-            status: "就绪".into(),
+            window: None,
+            status: t("app.status.ready").into(),
             hint: String::new(),
             show_hidden: false,
             collapsed: BTreeSet::new(),
@@ -159,11 +155,11 @@ impl Default for CsmanApp {
             remove_group_target: None,
             group_new_input: None,
             icon_prefetch: IconPrefetch::default(),
-            update: crate::updater::Phase::Idle,
-            ping: crate::updater::PingPhase::Idle,
+            update: crate::infra::updater::Phase::Idle,
+            ping: crate::infra::updater::PingPhase::Idle,
             components: Vec::new(),
-            component_repair: crate::updater::RepairPhase::Idle,
-            install_mode: !crate::install::is_installed(),
+            component_repair: crate::infra::updater::RepairPhase::Idle,
+            install_mode: !crate::infra::install::is_installed(),
             install_dir_input: None,
             install_data_dir_input: None,
             install_use_default_data: true,
@@ -196,18 +192,20 @@ impl CsmanApp {
                 app.editors = editors;
                 app.config = config;
                 theme::apply(&app.config.theme_name());
-                app.status = format!(
-                    "共 {} 个项目 · {} 个分组",
-                    app.projects.len(),
-                    app.group_count()
+                app.status = tf(
+                    "app.status.loaded_summary",
+                    &[
+                        ("projects", &app.projects.len().to_string()),
+                        ("groups", &app.group_count().to_string()),
+                    ],
                 );
             }
             Err(message) => {
                 app.error = Some(message);
-                app.status = "配置加载失败".into();
+                app.status = t("app.status.config_load_failed").into();
             }
         }
-        app.components = crate::updater::inspect_components();
+        app.components = crate::infra::updater::inspect_components();
         app
     }
 
@@ -260,7 +258,7 @@ impl CsmanApp {
             return;
         }
         let initial = self.search.clone();
-        let input = cx.new(move |cx| TextInput::new("搜索项目…", initial, cx));
+        let input = cx.new(move |cx| TextInput::new(t("app.search_placeholder"), initial, cx));
         let subscription = cx.subscribe(&input, |this: &mut CsmanApp, _, _: &InputEvent, cx| {
             let text = this
                 .search_input
@@ -277,9 +275,9 @@ impl CsmanApp {
     }
 
     pub fn open_settings(&mut self) {
-        self.components = crate::updater::inspect_components();
+        self.components = crate::infra::updater::inspect_components();
         self.settings = Some(SettingsState {
-            active: 0,
+            active: 9, // 默认打开「介绍」页（SETTINGS_PAGES 下标）
             search: None,
         });
         self.menu = None;
@@ -306,9 +304,10 @@ impl CsmanApp {
             index.and_then(|i| project.and_then(|p| p.notes.get(i)).cloned());
         let title = note.as_ref().map(|n| n.title.clone()).unwrap_or_default();
         let content = note.as_ref().map(|n| n.content.clone()).unwrap_or_default();
-        let title_input = cx.new(|cx| TextInput::new("标题", title, cx));
+        let title_input = cx.new(|cx| TextInput::new(t("app.note_title_placeholder"), title, cx));
         let content_input = cx.new(|cx| {
-            let mut input = TextInput::new_multiline("正文（支持 Markdown）", content, cx);
+            let mut input =
+                TextInput::new_multiline(t("app.note_content_placeholder"), content, cx);
             input.set_fill_height(true);
             input
         });
@@ -378,7 +377,7 @@ impl CsmanApp {
     /// 先选保存位置，再打开导出备份的密码弹窗。
     pub fn prompt_backup_export(&mut self, cx: &mut Context<Self>) {
         let directory = crate::model::home_dir();
-        let name = crate::backup::default_name();
+        let name = crate::infra::backup::default_name();
         let receiver = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |weak, cx| {
             let picked = match receiver.await {
@@ -403,7 +402,7 @@ impl CsmanApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("选择 csman 备份".into()),
+            prompt: Some(t("app.pick_backup_prompt").into()),
         });
         cx.spawn(async move |weak, cx| {
             let picked = match receiver.await {
@@ -413,7 +412,7 @@ impl CsmanApp {
             let Some(path) = picked else {
                 return;
             };
-            let info = crate::backup::read_info(&path);
+            let info = crate::infra::backup::read_info(&path);
             weak.update(cx, |this, cx| {
                 match info {
                     Ok(info) => {

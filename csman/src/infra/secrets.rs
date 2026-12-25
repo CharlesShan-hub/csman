@@ -104,9 +104,10 @@ mod platform {
         };
         let ok = unsafe { CredWriteW(&credential, 0) };
         if ok == 0 {
-            Err(format!(
-                "写入凭据失败：{}",
-                std::io::Error::last_os_error()
+            let error = std::io::Error::last_os_error().to_string();
+            Err(crate::infra::i18n::tf(
+                "secrets.write_failed",
+                &[("error", &error)],
             ))
         } else {
             Ok(())
@@ -142,24 +143,32 @@ mod platform {
         }
         let mut child = command
             .spawn()
-            .map_err(|err| format!("启动 security 失败：{err}"))?;
+            .map_err(|err| {
+                crate::infra::i18n::tf(
+                    "secrets.security_start_failed",
+                    &[("error", &err.to_string())],
+                )
+            })?;
         if let Some(text) = stdin_text {
             use std::io::Write;
-            let mut stdin = child
-                .stdin
-                .take()
-                .ok_or_else(|| "无法写入 security 标准输入".to_string())?;
-            stdin
-                .write_all(text.as_bytes())
-                .map_err(|err| format!("写入凭据失败：{err}"))?;
+            let mut stdin = child.stdin.take().ok_or_else(|| {
+                crate::infra::i18n::t("secrets.security_stdin_failed").to_string()
+            })?;
+            stdin.write_all(text.as_bytes()).map_err(|err| {
+                crate::infra::i18n::tf("secrets.write_failed", &[("error", &err.to_string())])
+            })?;
         }
-        let output = child
-            .wait_with_output()
-            .map_err(|err| format!("执行 security 失败：{err}"))?;
+        let output = child.wait_with_output().map_err(|err| {
+            crate::infra::i18n::tf(
+                "secrets.security_exec_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
         if !output.status.success() {
-            return Err(format!(
-                "security {}",
-                String::from_utf8_lossy(&output.stderr).trim()
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(crate::infra::i18n::tf(
+                "secrets.security_command_failed",
+                &[("detail", detail.trim())],
             ));
         }
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
@@ -217,7 +226,7 @@ mod platform {
         false
     }
     pub fn set(_service: &str, _key: &str, _value: &str) -> Result<(), String> {
-        Err("当前平台暂不支持凭据存储".into())
+        Err(crate::infra::i18n::t("secrets.unsupported_platform").into())
     }
     pub fn delete(_service: &str, _key: &str) -> bool {
         false

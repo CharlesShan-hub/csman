@@ -14,6 +14,7 @@ use crate::actions::{
     ImportPlan, ImportTarget, apply_import, canonical_kind, export_named_yaml, import_message,
     names_for_kind, parse_import, plan_import,
 };
+use crate::infra::i18n::{t, tf};
 use crate::model::Project;
 
 fn import_failure(err: String) -> CliError {
@@ -34,13 +35,13 @@ fn preview_kind(kind: &str) -> &'static str {
 
 fn kind_label(kind: &str) -> &'static str {
     match kind {
-        "connection" | "ssh-connection" => "全局连接",
-        "database" => "数据库",
-        "site" => "站点",
-        "tunnel" => "隧道",
-        "secret" => "密钥",
-        "open" => "打开方式",
-        _ => "资源",
+        "connection" | "ssh-connection" => t("cli.transfer.kind_connection"),
+        "database" => t("cli.transfer.kind_database"),
+        "site" => t("cli.transfer.kind_site"),
+        "tunnel" => t("cli.transfer.kind_tunnel"),
+        "secret" => t("cli.transfer.kind_secret"),
+        "open" => t("cli.transfer.kind_open"),
+        _ => t("cli.transfer.kind_resource"),
     }
 }
 
@@ -76,26 +77,46 @@ fn plan_preview(loaded: &Loaded, plan: &ImportPlan) -> (Value, String) {
                 "writes_password": writes_password,
                 "attach_to": attach_to,
             });
-            let mut text = format!("导入计划：{} · {}\n", kind_label(kind), plan.name);
-            text.push_str(&format!("  目标：全局连接 {}\n", plan.name));
-            if let Some(project) = attach_to {
-                text.push_str(&format!("  关联项目：{project}\n"));
-            }
+            let mut text = format!(
+                "{}\n",
+                tf(
+                    "cli.transfer.plan_header",
+                    &[
+                        ("kind", kind_label(kind)),
+                        ("name", plan.name.as_str()),
+                    ],
+                )
+            );
             text.push_str(&format!(
-                "  写入方式：{}\n",
-                if overwrite {
-                    "覆盖已有条目"
-                } else {
-                    "新增条目"
-                }
+                "{}\n",
+                tf(
+                    "cli.transfer.plan_target_connection",
+                    &[("name", plan.name.as_str())],
+                )
             ));
+            if let Some(project) = attach_to {
+                text.push_str(&format!(
+                    "{}\n",
+                    tf("cli.transfer.plan_attach_project", &[("project", project.as_str())]),
+                ));
+            }
+            let mode = if overwrite {
+                t("cli.transfer.write_mode_overwrite")
+            } else {
+                t("cli.transfer.write_mode_add")
+            };
             text.push_str(&format!(
-                "  凭据：{}",
-                if writes_password {
-                    "会写入连接密码"
-                } else {
-                    "不含密码，不写入凭据"
-                }
+                "{}\n",
+                tf("cli.transfer.plan_write_mode", &[("mode", mode)]),
+            ));
+            let credentials = if writes_password {
+                t("cli.transfer.credentials_connection_password")
+            } else {
+                t("cli.transfer.credentials_none")
+            };
+            text.push_str(&tf(
+                "cli.transfer.plan_credentials",
+                &[("detail", credentials)],
             ));
             (data, text)
         }
@@ -124,23 +145,27 @@ fn plan_preview(loaded: &Loaded, plan: &ImportPlan) -> (Value, String) {
                 "writes_password": writes_password,
                 "attach_to": Value::Null,
             });
-            let text = format!(
-                "导入计划：{} · {}\n  目标：项目「{}」/ {} / {}\n  写入方式：{}\n  凭据：{}",
-                kind_label(kind),
-                key,
-                project,
-                attr,
-                key,
-                if overwrite {
-                    "覆盖已有条目"
-                } else {
-                    "新增条目"
-                },
-                if writes_password {
-                    "会写入凭据"
-                } else {
-                    "不含密码，不写入凭据"
-                }
+            let mode = if overwrite {
+                t("cli.transfer.write_mode_overwrite")
+            } else {
+                t("cli.transfer.write_mode_add")
+            };
+            let credentials = if writes_password {
+                t("cli.transfer.credentials_written")
+            } else {
+                t("cli.transfer.credentials_none")
+            };
+            let text = tf(
+                "cli.transfer.plan_project",
+                &[
+                    ("kind", kind_label(kind)),
+                    ("name", key.as_str()),
+                    ("project", project.as_str()),
+                    ("attr", *attr),
+                    ("key", key.as_str()),
+                    ("mode", mode),
+                    ("credentials", credentials),
+                ],
             );
             (data, text)
         }
@@ -155,15 +180,15 @@ pub fn export(
     with_password: bool,
 ) -> Result<Response, CliError> {
     let Some(canonical) = canonical_kind(kind) else {
-        return Err(CliError::usage(format!(
-            "无法识别类型：{}（可用：connection / database / site / tunnel / secret / open）",
-            kind.trim()
+        return Err(CliError::usage(tf(
+            "cli.transfer.unknown_kind",
+            &[("kind", kind.trim())],
         )));
     };
-    let project_key = required_arg(project, "项目名")?;
+    let project_key = required_arg(project, t("cli.transfer.arg_project"))?;
     let name = name.trim();
     if name.is_empty() {
-        return Err(CliError::usage("资源名不能为空"));
+        return Err(CliError::usage(t("cli.transfer.resource_name_empty")));
     }
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
@@ -177,17 +202,24 @@ pub fn export(
         let available = names_for_kind(Some(found), &loaded.connections, canonical)
             .unwrap_or_default();
         let list = if available.is_empty() {
-            "（无）".to_string()
+            t("cli.transfer.none_placeholder").to_string()
         } else {
-            available.join("、")
+            available.join(t("cli.transfer.list_separator"))
         };
         let message = if canonical == "connection" {
-            format!("未找到全局连接：{name}；可用连接：{list}")
+            tf(
+                "cli.transfer.connection_not_found",
+                &[("name", name), ("list", &list)],
+            )
         } else {
-            format!(
-                "项目「{}」没有{}：{name}；可用：{list}",
-                found.name,
-                kind_label(canonical)
+            tf(
+                "cli.transfer.resource_not_found",
+                &[
+                    ("project", found.name.as_str()),
+                    ("kind", kind_label(canonical)),
+                    ("name", name),
+                    ("list", &list),
+                ],
             )
         };
         return Err(CliError::failure("not_found", message));
@@ -205,10 +237,10 @@ pub fn export(
 
 /// `import <项目> --file <路径|-> [--yes]`：先输出导入计划预览，带 `--yes` 才落盘。
 pub fn import(project: &str, file: &str, yes: bool) -> Result<Response, CliError> {
-    let project_key = required_arg(project, "项目名")?;
+    let project_key = required_arg(project, t("cli.transfer.arg_project"))?;
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
-    let raw = read_source(file, "导入 YAML")?;
+    let raw = read_source(file, t("cli.transfer.what_import_yaml"))?;
     let parsed = parse_import(&raw).map_err(import_failure)?;
     let plan = plan_import(&parsed, Some(&found.name)).map_err(import_failure)?;
     let (preview, preview_text) = plan_preview(&loaded, &plan);
@@ -225,7 +257,7 @@ pub fn import(project: &str, file: &str, yes: bool) -> Result<Response, CliError
     let message = if applied {
         import_message(&plan)
     } else {
-        "未写入（仅为计划预览）；确认后加 --yes 执行导入".to_string()
+        t("cli.transfer.plan_preview_only").to_string()
     };
     let text = format!("{preview_text}\n{message}");
     Ok(Response::new(data, text))

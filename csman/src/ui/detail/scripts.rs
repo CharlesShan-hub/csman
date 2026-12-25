@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
     let project = &app.projects[index];
     let visible: Vec<(usize, &crate::model::Script)> = project
@@ -18,12 +20,16 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(widgets::section_title("terminal", "脚本", project.scripts.len()))
+        .child(widgets::section_title(
+            "terminal",
+            t("detail.section.scripts"),
+            project.scripts.len(),
+        ))
         .child(div().flex_1());
 
     if hidden_count > 0 {
         head = head.child(div().child(widgets::pill(
-            format!("隐藏 {hidden_count}"),
+            tf("detail.scripts.hidden", &[("count", &hidden_count.to_string())]),
             MUTED,
             CARD_HOVER,
         )));
@@ -31,7 +37,7 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
     // 豁免名单可见性：计数一眼看总量，行内闪电图标标出具体是哪些
     if exempt_count > 0 {
         head = head.child(div().child(widgets::pill(
-            format!("免确认 {exempt_count}"),
+            tf("detail.scripts.exempt", &[("count", &exempt_count.to_string())]),
             MUTED,
             CARD_HOVER,
         )));
@@ -85,7 +91,10 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
                 .pb(px(4.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child(format!("{hidden_count} 个脚本已隐藏 · 点右上角眼睛按钮显示")),
+                .child(tf(
+                    "detail.scripts.all_hidden",
+                    &[("count", &hidden_count.to_string())],
+                )),
         );
     } else {
         let mut grid = div().flex().flex_col().w_full().gap(px(6.));
@@ -124,9 +133,18 @@ fn script_button(
 ) -> impl IntoElement {
     let name = script.name.clone();
     let hidden = script.hidden;
-    let status_hide = if hidden { "取消隐藏" } else { "隐藏" }.to_string();
+    let status_hide = if hidden {
+        t("detail.scripts.unhide")
+    } else {
+        t("detail.scripts.hide")
+    }
+    .to_string();
     // 已免确认的脚本行首用淡色闪电（点一下直接跑），与需要确认的播放键区分
-    let confirm_tag = if script.confirm { "" } else { " · 已免确认" };
+    let confirm_tag = if script.confirm {
+        ""
+    } else {
+        t("detail.scripts.confirmed_tag")
+    };
     let hover_text = {
         let note = script.description.trim();
         let info = if note.is_empty() {
@@ -190,7 +208,7 @@ fn script_button(
                         .map(|script| (project.clone(), script.clone()))
                 });
             let Some((project, script)) = found else {
-                this.status = "脚本不存在".into();
+                this.status = t("detail.scripts.not_found").into();
                 cx.notify();
                 return;
             };
@@ -216,7 +234,7 @@ fn script_button(
                 let result = match crate::actions::build_script_cmd(&script, saved) {
                     Ok(cmd) => {
                         crate::actions::run_script(&this.config, &project, &script.name, &cmd)
-                            .map(|_| format!("已在新窗口运行脚本：{}", script.name))
+                            .map(|_| tf("detail.scripts.started", &[("name", &script.name)]))
                             .unwrap_or_else(|err| err)
                     }
                     Err(err) => err,

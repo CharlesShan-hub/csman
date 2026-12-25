@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::t;
+
 fn section_shell(
     icon_name: &'static str,
     title: &str,
@@ -76,7 +78,7 @@ pub(super) fn connections_section(app: &CsmanApp, index: usize, cx: &mut Context
     }
     section_shell(
         "terminal",
-        "连接",
+        t("detail.section.connections"),
         project.connections.len(),
         Some("add-connection"),
         cx,
@@ -105,7 +107,7 @@ pub(super) fn databases_section(app: &CsmanApp, index: usize, cx: &mut Context<C
     }
     section_shell(
         "database",
-        "数据库",
+        t("detail.section.databases"),
         project.databases.len(),
         Some("add-database"),
         cx,
@@ -134,7 +136,7 @@ pub(super) fn tunnels_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
     }
     section_shell(
         "route",
-        "隧道",
+        t("detail.section.tunnels"),
         project.tunnels.len(),
         Some("add-tunnel"),
         cx,
@@ -163,7 +165,7 @@ pub(super) fn sites_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
     }
     section_shell(
         "globe",
-        "链接",
+        t("detail.section.sites"),
         project.sites.len(),
         Some("add-site"),
         cx,
@@ -192,7 +194,7 @@ pub(super) fn secrets_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
     }
     section_shell(
         "key",
-        "密钥",
+        t("detail.section.secrets"),
         project.secrets.len(),
         Some("add-secret"),
         cx,
@@ -222,7 +224,7 @@ pub(super) fn opens_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
                 cx.notify();
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                set_hint(this, *hovered, "勾选一项作为项目默认打开方式");
+                set_hint(this, *hovered, t("detail.sections.default_open_hint"));
                 cx.notify();
             }));
         body = body.child(resource_row(
@@ -240,7 +242,7 @@ pub(super) fn opens_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
     }
     section_shell(
         "folder-open",
-        "打开方式",
+        t("detail.section.opens"),
         project.opens.len(),
         Some("add-open"),
         cx,
@@ -257,9 +259,9 @@ pub(super) fn notes_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
     for (row_index, note) in project.notes.iter().enumerate() {
         let summary = note.summary();
         let note_index = row_index;
-        let open_hint = "打开备忘录阅读";
-        let edit_hint = "编辑备忘录";
-        let remove_hint = "移出备忘录（确认后删除）";
+        let open_hint = t("detail.sections.note_open_hint");
+        let edit_hint = t("detail.sections.note_edit_hint");
+        let remove_hint = t("detail.sections.note_remove_hint");
         let row = div()
             .id(("note-row", row_index))
             .h(px(32.))
@@ -348,7 +350,11 @@ pub(super) fn notes_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(widgets::section_title("file-text", "备忘录", project.notes.len()))
+                .child(widgets::section_title(
+                    "file-text",
+                    t("detail.section.notes"),
+                    project.notes.len(),
+                ))
                 .child(div().flex_1())
                 .child(
                     div()

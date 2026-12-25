@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::t;
+
 // ---------- 界面数据 ----------
 
 #[derive(Clone)]
@@ -124,7 +126,7 @@ pub struct OpenTarget {
 impl OpenTarget {
     pub fn info(&self) -> String {
         let mut text = if self.dir.is_empty() {
-            "(项目根)".to_string()
+            t("model.entities.project_root").to_string()
         } else {
             self.dir.clone()
         };
@@ -145,7 +147,11 @@ pub struct SecretEntry {
 
 impl SecretEntry {
     pub fn info(&self) -> String {
-        let status = if self.has_value { "已设置" } else { "未设置" };
+        let status = if self.has_value {
+            t("common.set")
+        } else {
+            t("common.unset")
+        };
         if self.description.is_empty() {
             status.to_string()
         } else {
@@ -225,12 +231,12 @@ impl Project {
             Path::new(&entry.path)
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or("未命名")
+                .unwrap_or(t("model.entities.unnamed"))
                 .to_string()
         } else {
             entry.name.clone()
         };
-        let cred_service = crate::secrets::service(&name);
+        let cred_service = crate::infra::secrets::service(&name);
         let hidden: BTreeSet<String> = entry.hidden_scripts.iter().cloned().collect();
         let no_confirm: BTreeSet<String> = entry.no_confirm_scripts.iter().cloned().collect();
         let notes = entry.script_notes.clone();
@@ -356,9 +362,9 @@ impl Project {
                 let Value::Mapping(map) = value else {
                     return None;
                 };
-                let has_password = crate::secrets::exists(
+                let has_password = crate::infra::secrets::exists(
                     &cred_service,
-                    &crate::secrets::db_key(&db_name),
+                    &crate::infra::secrets::db_key(&db_name),
                 );
                 Some(Database {
                     name: db_name,
@@ -382,7 +388,7 @@ impl Project {
                     Value::Mapping(map) => map_get_str(&map, "description"),
                     _ => String::new(),
                 };
-                let has_value = crate::secrets::exists(&cred_service, &key);
+                let has_value = crate::infra::secrets::exists(&cred_service, &key);
                 SecretEntry {
                     key,
                     description,

@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
 use gpui::{Context, Div, FontWeight};
 
 pub(super) fn confirm(
@@ -48,7 +49,7 @@ pub(super) fn confirm(
                 .mt(px(8.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("这个操作只影响 csman 里的记录，不会删除项目文件。"),
+                .child(t("dialog.confirm.record_only_hint")),
         );
     }
 
@@ -73,15 +74,15 @@ pub(super) fn confirm(
                     .hover(|style| style.bg(color(DANGER_HOVER)))
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(widgets::text_color(0xffff_ffu32))
-                    .child("放弃")
+                    .text_color(widgets::text_color(0x00ff_ffff_u32))
+                    .child(t("dialog.confirm.discard_button"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let back = this.dismiss_back.take();
                         match back {
                             Some(back) => this.open_overlay(back),
                             None => this.close_overlay(),
                         }
-                        this.status = "已放弃修改".into();
+                        this.status = t("dialog.confirm.discard_status").into();
                         cx.notify();
                     })),
             ),
@@ -104,8 +105,8 @@ pub(super) fn confirm(
                     .hover(|style| style.bg(color(DANGER_HOVER)))
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(widgets::text_color(0xffff_ffu32))
-                    .child("确认")
+                    .text_color(widgets::text_color(0x00ff_ffff_u32))
+                    .child(t("common.confirm"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.apply_confirm(kind);
                         this.close_overlay();
@@ -116,9 +117,9 @@ pub(super) fn confirm(
 
     (
         if matches!(kind, ConfirmKind::DiscardForm) {
-            "放弃修改"
+            t("dialog.confirm.title_discard")
         } else {
-            "确认操作"
+            t("dialog.confirm.title_confirm")
         },
         420.,
         body,
@@ -129,87 +130,95 @@ pub(super) fn confirm(
 fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
     let project = current_project(app);
     match kind {
-        ConfirmKind::RemoveProject => format!(
-            "确定把「{}」移出 csman 吗？",
-            project.map(|p| p.name.as_str()).unwrap_or("这个项目")
-        ),
-        ConfirmKind::RemoveConnection(index) => format!(
-            "确定移出连接「{}」吗？",
-            app.connections
+        ConfirmKind::RemoveProject => {
+            let name = project
+                .map(|p| p.name.as_str())
+                .unwrap_or_else(|| t("dialog.confirm.this_project"));
+            tf("dialog.confirm.remove_project", &[("name", name)])
+        }
+        ConfirmKind::RemoveConnection(index) => {
+            let name = app
+                .connections
                 .get(index)
                 .map(|c| c.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::DeleteConnection(index) => format!(
-            "确定删除全局连接「{}」吗？所有项目都会失去这条连接。",
-            app.connections
+                .unwrap_or("");
+            tf("dialog.confirm.remove_connection", &[("name", name)])
+        }
+        ConfirmKind::DeleteConnection(index) => {
+            let name = app
+                .connections
                 .get(index)
                 .map(|c| c.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveEditor(index) => format!(
-            "确定移出编辑器「{}」吗？",
-            app.editors.get(index).map(|e| e.name.as_str()).unwrap_or("")
-        ),
-        ConfirmKind::RemoveSite(index) => format!(
-            "确定移出链接「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.delete_connection", &[("name", name)])
+        }
+        ConfirmKind::RemoveEditor(index) => {
+            let name = app.editors.get(index).map(|e| e.name.as_str()).unwrap_or("");
+            tf("dialog.confirm.remove_editor", &[("name", name)])
+        }
+        ConfirmKind::RemoveSite(index) => {
+            let name = project
                 .and_then(|p| p.sites.get(index))
                 .map(|s| s.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveTunnel(index) => format!(
-            "确定移出隧道「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.remove_site", &[("name", name)])
+        }
+        ConfirmKind::RemoveTunnel(index) => {
+            let name = project
                 .and_then(|p| p.tunnels.get(index))
                 .map(|t| t.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveSecret(index) => format!(
-            "确定移出密钥「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.remove_tunnel", &[("name", name)])
+        }
+        ConfirmKind::RemoveSecret(index) => {
+            let name = project
                 .and_then(|p| p.secrets.get(index))
                 .map(|s| s.key.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveDatabase(index) => format!(
-            "确定移出数据库「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.remove_secret", &[("name", name)])
+        }
+        ConfirmKind::RemoveDatabase(index) => {
+            let name = project
                 .and_then(|p| p.databases.get(index))
                 .map(|d| d.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveOpen(index) => format!(
-            "确定移出打开方式「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.remove_database", &[("name", name)])
+        }
+        ConfirmKind::RemoveOpen(index) => {
+            let name = project
                 .and_then(|p| p.opens.get(index))
                 .map(|o| o.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::ResetRowActions => "恢复默认的行内操作与顺序？".into(),
-        ConfirmKind::RunScript { script } => format!(
-            "确定要运行脚本「{}」吗？脚本运行前需要确认，右键脚本可取消确认。",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.remove_open", &[("name", name)])
+        }
+        ConfirmKind::ResetRowActions => t("dialog.confirm.reset_row_actions").into(),
+        ConfirmKind::RunScript { script } => {
+            let name = project
                 .and_then(|p| p.scripts.get(script))
                 .map(|s| s.name.as_str())
-                .unwrap_or("")
-        ),
-        ConfirmKind::RemoveNote { note } => format!(
-            "确定移出备忘录「{}」吗？",
-            project
+                .unwrap_or("");
+            tf("dialog.confirm.run_script", &[("script", name)])
+        }
+        ConfirmKind::RemoveNote { note } => {
+            let name = project
                 .and_then(|p| p.notes.get(note))
                 .map(|n| n.title.as_str())
-                .unwrap_or("")
-        ),
+                .unwrap_or("");
+            tf("dialog.confirm.remove_note", &[("name", name)])
+        }
         ConfirmKind::RemoveGroup => {
             let target = app.remove_group_target.as_deref().unwrap_or("");
             let count = app
                 .projects
                 .iter()
                 .filter(|project| project.group.trim() == target)
-                .count();
-            format!("确定删除分组「{target}」吗？组内 {count} 个项目将移入未分组。")
+                .count()
+                .to_string();
+            tf(
+                "dialog.confirm.remove_group",
+                &[("group", target), ("count", &count)],
+            )
         }
-        ConfirmKind::DiscardForm => "输入还没有保存，确定放弃吗？".into(),
+        ConfirmKind::DiscardForm => t("dialog.confirm.discard_form").into(),
     }
 }

@@ -201,6 +201,54 @@ CLI 与 GUI 共用同一份数据目录（`CSMAN_HOME` → 安装数据目录 �
 - 新增 `src/cli/skill.rs` 与 `skill` 子命令：默认把 SKILL.md 输出到 stdout（`--json` 放 `data.content`）；`--dir <目录>` 写入 `<目录>/csman/SKILL.md`；`--install` 自动选用用户已有的 `~/.trae-cn/skills` / `~/.trae/skills` / `~/.claude/skills`（都没有时按 `~/.trae-cn/skills` 创建）。
 - `tests/cli_readonly.rs` 新增 `skill_outputs_and_installs_doc`（文本输出、JSON 信封、`--dir` 落盘内容与输出一致）；用法错误（参数解析失败与运行期 `usage`）和 `--help` 都会提示运行 `csman-cli skill`；`cargo check --all-targets` 零警告，`cargo test` 全过（库单测 34，CLI 集成 `cli_readonly` 6 + `cli_exec` 5 + `cli_write` 7 + `cli_transfer` 4）。
 
+### 追加：国际化 i18n（0.14.0）— 待发布
+
+- 基础设施：新增 `csman/src/i18n.rs`（`t(key)` / `tf(key, &[("name", value)])` 占位符替换 / `set_locale` / `current_locale` / `available_locales`，缺失键回退 `zh-CN` 再回退键名）；每种语言一份扁平 JSON 放在 `assets/locales/<语言标签>.json`（当前 `zh-CN.json` + `en-US.json`，随 `assets/` 一起嵌入发布包）；新增语言只需放一份同格式 JSON，`available_locales` 自动发现。
+- 文案集中：约 900 处界面 / 弹窗 / 状态 / 错误 / CLI 人类可读输出抽取为 989 个键（`common.*`、`app.*`、`settings.*`、`dialog.*`、`detail.*`、`sidebar.*`、`menu.*`、`scripts.*`、`actions.*`、`model.*`、`backup.*`、`secrets.*`、`cli.*`、`locale.native_name` 等），`zh-CN` 与原中文逐字一致，`en-US` 同步提供自然英文翻译。数据标识保持原样不翻：YAML 键、图标名、主题名 / Logo 名、终端 id、CLI 子命令 / flag / `error.code` / JSON 信封字段、`ARCHIVE_GROUP="归档"` / `"未分组"` 等哨兵与逻辑比较值；`SKILL.md` 仍为中文，但补充了语言恢复流程。
+- 语言切换：`config.yaml` 新增 `language` 字段（缺省 `zh-CN`）；GUI 启动与 CLI 入口（`cli::run_from_env` 解析参数前）读取配置调用 `set_locale`；设置 · 界面页「界面语言」选项自动来自语言包（默认语言放最前），保存后立即 `cx.notify` 重绘并刷新已创建的输入框占位提示；`updater` 组件显示名改为按当前语言实时取。
+- 快捷切换与 CLI 自救：侧栏顶部工具区新增 `languages` 图标按钮（悬停提示「切换界面语言」），点击打开 `MenuKind::Language` 下拉列表（按语言本名列出、当前项打勾），选中立即切换写回配置；CLI 新增 `language list` 与 `language set <代码>`（接受标签 / 主标签 / 本名，非法返回 `invalid_language`，写配置保留其它字段，切换后本进程输出即用新语言）；`config::save_language` 为 GUI / CLI 共用写入实现。
+- 逻辑解耦：`cli/backup.rs` 的 `backup_failure()` 不再按中文字面前缀归类，改为与 `backup.*` 的当前语言文案比较；`row_actions` 的 `label` / `hint` / 分组标题由静态常量改为运行时取文案；`updater::Component::label` 改为方法（`label_key` 按当前语言取）。
+- 主题名称本地化：`ThemePalette` 新增 `localized_names` 与 `display_name()`（按 `i18n::current_locale()` 精确标签 > 语言主标签 > 默认 `name`；`name_zh` / `name_en` / `name_en_US` 等任意 `name_<语言>` 字段由 `ThemeEntry` 的 flatten 额外字段收集并规范化标签，空值与非字符串忽略）；默认 `name` 仍是配置保存、查找、覆盖与别名解析的唯一标识，老主题格式无附加字段自动回退；内置四套主题补 `name_en`（Midnight Blue / Moss Green / Warm Ivory / Bamboo Blue），自定义主题模板补 `name_en` 与说明；设置页主题卡片与主题切换 / 外观切换状态提示改用显示名，切换语言即时生效；单测覆盖精确 / 主标签优先级、空值与非字符串忽略、任意语言回退与旧格式兼容。
+- 测试与验证：`i18n::tests::locale_catalogs_stay_in_sync` 校验 zh-CN / en-US 键集合一致、值非空、占位符一致，`default_locale_is_loaded` 校验核心键与本名；`cargo check --all-targets` 零警告；`cargo test` 全过（含 CLI `language list / set` 保留配置、主标签 / 本名解析、非法语言 `invalid_language` 集成测试）；`csman-cli --help` / `project list` / 报错信息在 `language: en-US` 下输出英文、默认输出中文，`error.code` 与退出码不变。
+- 后续：README / CHANGELOG 在发布时补 0.14.0 说明；新语言只需贡献 `assets/locales/<code>.json`（键集合与 `zh-CN.json` 保持一致即可）。
+
+### 追加：网络代理支持（0.14.0）— 待发布
+
+- 新增 `csman/src/net.rs`：`agent_builder()` 统一构造带代理的 ureq 客户端（显式关闭 ureq 内置 env 探测），优先级 `config.yaml` 的 `proxy` > 环境变量（`HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` / `all_proxy` / `HTTP_PROXY` / `http_proxy`）> Windows 系统代理（`HKCU\...\Internet Settings` 的 `ProxyEnable` + `ProxyServer`，解析 `http=;https=;socks=` 与单地址两种格式，优先 https 再 http 再 socks）> 直连。
+- 配置：`ConfigFile` 新增 `proxy: Option<String>`（`config.yaml` 保存保留未知字段）；值可写代理 URL（规范化 scheme 小写、无 scheme 补 `http://`、`https://` 映射 `http://`、`socks5h://` / `socks://` 映射 `socks5://`）或模式 `none` / `off` / `direct` 强制直连、`env` 只看环境变量、`system` 只看系统代理、`auto` 自动；非法值回退自动；未新增设置页 UI 与语言包文案。
+- 接入：`updater::agent()`（检查更新 / 下载 / 组件补齐）、`updater::ping_github()`、`actions/icons.rs::http_agent()`（图标拉取）全部改用 `net::agent_builder()`；`updater` 顶部代理注释同步。
+- 跨平台：`#[cfg(windows)]` 才读注册表，非 Windows 系统代理返回 None，由 config / 环境变量决定；`Cargo.toml` 启用 `ureq` 的 `socks-proxy` feature（拉取 `socks` / `heapless` 等依赖，`Cargo.lock` 已更新）。
+- 验证：`net` 单测覆盖 URL 规范化、Windows `ProxyServer` 两种格式、配置 / env / 系统代理优先级与强制直连、env 顺序与非法值跳过、UTF-16 注册表字符串解码；`cargo check --all-targets` 零警告；`cargo clippy --all-targets` 零警告；`cargo test` 全过（库单测 42，CLI 集成 5+6+4+8）。本机注册表实际为 `ProxyEnable=1` / `ProxyServer=127.0.0.1:7897`，将自动走系统代理。
+
+### 追加：窗口标题合并介绍（0.14.0）— 已完成
+
+- 系统窗口标题由 `csman` 改为 `csman · <sidebar.tagline>`（中文 `csman · 项目环境管理器`，英文 `csman · Project environment manager`）；侧栏删除标题下方独立的介绍行，标题行补 `pb(10)` 保持与搜索框间距。
+- `CsmanApp` 新增 `window: Option<AnyWindowHandle>` 保存主窗口句柄（刷新按钮重建应用状态时保留）；`lib.rs` 新增 `window_title()` / `apply_window_title()`，切换语言与刷新配置后同步更新系统标题栏。
+- 验证：`cargo clippy --all-targets` 零警告；`cargo test` 全过（库 42 + CLI 集成 5+6+4+8）。
+
+### 追加：单项目刷新（0.14.0）— 已完成
+
+- 项目右键菜单（`ui/menu.rs`）在「修改项目信息」后新增「刷新项目」（`refresh_project`，`refresh-cw` 图标）；点击走 `CsmanApp::refresh_project(index)`，成功后状态栏提示「已刷新项目：{name}」。
+- 数据层：`model/files.rs` 抽出 `load_global_map()` 复用连接表构建，新增 `load_project(name)` / `load_project_in(dir, name)`——只读该目录 `projects.yaml` 里的对应条目、重扫其 justfile、按最新 `connections.yaml` 解析连接；找不到或 `from_entry` 过滤掉时返回 `None`，GUI 提示「未找到项目：{name}」并保留原项目；其它项目、配置、选中项不动。
+- i18n：`zh-CN.json` / `en-US.json` 同步新增 `menu.refresh_project`、`menu.status_project_refreshed`、`menu.status_project_not_found` 三条。
+- 测试：`model::files::tests::load_project_rescans_only_that_project` 用临时目录验证单项目重读、justfile 新增 recipe 生效、缺失项目返回 None。
+- 验证：`cargo clippy --all-targets` 零警告；`cargo test` 全过（库 43 + CLI 集成 5+6+4+8）。
+
+### 追加：源码目录整理（0.14.0）— 已完成
+
+- `src/` 根目录原散落的 10 个共享模块移入 `src/infra/`：`backup`、`bundled`、`i18n`、`icon_names`、`install`、`net`、`path_env`、`secrets`、`updater`、`window_icon`；新增 `src/infra/mod.rs` 统一声明并写明分组（资源与文案 / 平台集成 / 运行维护）。`row_actions.rs` 移入 `src/ui/row_actions.rs`。根目录现在仅剩 `lib.rs`、`main.rs`、`app.rs` 与功能目录（`actions/`、`app/`、`bin/`、`cli/`、`infra/`、`model/`、`theme/`、`ui/`）。
+- 全量替换 `crate::<模块>` 为新路径（含 `cli/backup.rs` 分组 use），`lib.rs` 移除根模块声明并更新模块文档，`pub use infra::i18n` 保留 `csman::i18n` 公共路径；`gen_icon_names.ps1` 输出目标同步改为 `csman\src\infra\icon_names.rs`；`CHANGELOG` 内相应路径引用更新。
+- 验证：`cargo check --all-targets` 通过；`cargo clippy --all-targets` 零警告；`cargo test` 全过（库 43 + CLI 集成 5+6+4+8）。
+
+### 追加：Windows WSL UNC 路径支持（0.14.0）— 已完成
+
+- 新增 `actions/wsl.rs`：解析 `\\wsl.localhost\<发行版>\...`、`\\wsl$\<发行版>\...` 与 `\\?\UNC\...`（兼容 `/` 分隔），提取发行版名与 Linux 路径；`unc_for_explorer()` 去掉 `\\?\` 前缀供资源管理器使用。
+- 打开目录（`actions/mod.rs::open_folder`）：Windows 下 UNC 路径不再走 GPUI 后台线程的 `ShellExecuteW`（该路径失败静默），改为直接 `explorer.exe <路径>`，启动失败返回新增文案 `actions.open_folder_failed`。
+- 编辑器（`actions/editor.rs`）：VS Code / Cursor / VSCodium 系识别到 WSL UNC 路径时改用 `--remote wsl+<发行版> <Linux 路径>`。
+- 终端与脚本（`actions/terminal.rs`）：`to_wsl_path()` 支持 WSL UNC；`wt` 对 WSL 项目改为 `wt wsl.exe -d <发行版> --cd <Linux 路径> bash -lic ...`，`wsl` 终端带上发行版；`cmd` 用 `pushd`、PowerShell / pwsh 用 `Set-Location` 切入 UNC 目录；子进程不再以 WSL UNC 作为 `current_dir`，并修正 `wt` 回退时的新控制台标记。
+- 测试：新增 `actions::wsl` 解析 / 资源管理器前缀测试，`terminal.rs` 路径转换与各终端 argv 测试，`editor.rs` VS Code 系识别测试。
+- 验证：`cargo clippy --all-targets` 零警告；`cargo test` 全过（库 51 + CLI 集成 5+6+4+8）。
+
 ### 后续（本轮不做）
 
 - 按实际使用再补命令；资源 CRUD 若需要再评估是否走 `import` / `export`。
@@ -226,10 +274,6 @@ CLI 与 GUI 共用同一份数据目录（`CSMAN_HOME` → 安装数据目录 �
 ### 中期
 
 - 为 csman 应用设计自动更新兼容性验证方案：维护最老支持版本与当前版本的配置快照，编写集成测试用新版代码加载各版本 YAML/凭据格式，断言字段完整、启动不崩溃；发布前手动走一遍从旧版本到新版的更新链路，含下载失败回滚验证，确保数据不丢、旧配置向后兼容。
-
-### 远期
-
-- 国际化支持：目前只有中文，以后需要支持英文，每一个语言一个 json 或类似文件，其他开发者可以很简单的添加新的语言；前提是先把界面文案从渲染代码里抽出来集中管理。
 
 ## 待确认的决策
 

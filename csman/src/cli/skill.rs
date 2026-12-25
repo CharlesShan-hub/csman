@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use crate::cli::output::{CliError, Response};
+use crate::infra::i18n::{t, tf};
 
 /// 技能名，同时用作技能目录名。
 const SKILL_NAME: &str = "csman";
@@ -29,23 +30,32 @@ pub fn install(dir: Option<&Path>) -> Result<Response, CliError> {
     };
     let target_dir = root.join(SKILL_NAME);
     let target = target_dir.join("SKILL.md");
-    std::fs::create_dir_all(&target_dir)
-        .map_err(|err| CliError::failure("io_error", format!("创建技能目录失败：{err}")))?;
-    std::fs::write(&target, SKILL_MD)
-        .map_err(|err| CliError::failure("io_error", format!("写入技能文件失败：{err}")))?;
+    std::fs::create_dir_all(&target_dir).map_err(|err| {
+        let error = err.to_string();
+        CliError::failure(
+            "io_error",
+            tf("cli.skill.create_dir_failed", &[("error", &error)]),
+        )
+    })?;
+    std::fs::write(&target, SKILL_MD).map_err(|err| {
+        let error = err.to_string();
+        CliError::failure(
+            "io_error",
+            tf("cli.skill.write_file_failed", &[("error", &error)]),
+        )
+    })?;
     let display = target.display().to_string();
     Ok(Response::new(
         json!({ "name": SKILL_NAME, "path": display, "installed": true }),
-        format!("已安装 csman Skill 到：{display}"),
+        tf("cli.skill.installed", &[("path", &display)]),
     ))
 }
 
 /// 自动挑选技能根目录：优先已存在的 Trae / Claude 用户技能目录，
 /// 都没有时按 Trae 新版目录创建。
 fn default_skills_dir() -> Result<PathBuf, CliError> {
-    let home = crate::model::home_dir_opt().ok_or_else(|| {
-        CliError::failure("io_error", "无法确定用户目录，请用 --dir 指定技能目录")
-    })?;
+    let home = crate::model::home_dir_opt()
+        .ok_or_else(|| CliError::failure("io_error", t("cli.skill.home_dir_unknown")))?;
     let candidates: [PathBuf; 3] = [
         PathBuf::from(".trae-cn").join("skills"),
         PathBuf::from(".trae").join("skills"),

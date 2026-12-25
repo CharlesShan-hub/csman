@@ -4,7 +4,8 @@ use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px}
 
 use super::{card, section_label};
 use crate::app::{ConfirmKind, CsmanApp, Overlay};
-use crate::row_actions::{self, GROUPS};
+use crate::infra::i18n::t;
+use crate::ui::row_actions::{self, GROUPS};
 use crate::theme::{ACCENT, ADD, ADD_SOFT, DANGER, MUTED, SELECTED, TEXT, alpha, color};
 use crate::ui::widgets;
 
@@ -20,7 +21,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .text_size(px(15.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(widgets::text_color(TEXT))
-                    .child("行内操作"),
+                    .child(t("settings.row_actions.title")),
             )
             .child(div().flex_1())
             .child(
@@ -37,7 +38,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .hover(|style| style.bg(color(crate::theme::CARD_HOVER)))
                     .text_size(px(11.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("恢复默认")
+                    .child(t("settings.row_actions.reset_default"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_overlay(Overlay::Confirm(ConfirmKind::ResetRowActions));
                         cx.notify();
@@ -49,7 +50,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .mb(px(10.))
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("勾选 = 直接显示在行尾；不勾 = 收进「…」菜单。拖动行可调整先后顺序，改动立即生效"),
+            .child(t("settings.row_actions.desc")),
     );
 
     for (kind, title) in GROUPS {
@@ -100,7 +101,11 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .bg(color(if on { ADD_SOFT } else { crate::theme::CARD_HOVER }))
                         .text_size(px(10.))
                         .text_color(widgets::text_color(if on { ADD } else { MUTED }))
-                        .child(if on { "行尾" } else { "菜单" }),
+                        .child(if on {
+                            t("settings.row_actions.position_inline")
+                        } else {
+                            t("settings.row_actions.position_menu")
+                        }),
                 )
                 .child(widgets::drag_handle())
                 .on_drag(

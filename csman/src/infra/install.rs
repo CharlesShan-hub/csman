@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::infra::i18n::tf;
+
 /// exe 旁的安装标记。
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 pub struct InstallMarker {
@@ -43,11 +45,12 @@ pub fn read_marker() -> Option<InstallMarker> {
 
 /// 写安装标记到指定目录（安装流程写到目标目录；「先直接用」写到当前 exe 旁）。
 pub fn write_marker(dir: &Path, marker: &InstallMarker) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| tf("install.err_create_dir", &[("error", &e.to_string())]))?;
     let text = serde_json::to_string_pretty(marker)
-        .map_err(|e| format!("生成安装标记失败：{e}"))?;
+        .map_err(|e| tf("install.err_encode_marker", &[("error", &e.to_string())]))?;
     std::fs::write(dir.join("install.json"), text)
-        .map_err(|e| format!("写入安装标记失败：{e}"))
+        .map_err(|e| tf("install.err_write_marker", &[("error", &e.to_string())]))
 }
 
 /// 自定义数据目录（install.json 的 data_dir）；目录不存在时忽略并回退默认，
@@ -85,7 +88,7 @@ pub fn open_in_file_manager(dir: &Path) -> Result<(), String> {
         .arg(dir)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("打开目录失败：{e}"))
+        .map_err(|e| tf("install.err_open_dir", &[("error", &e.to_string())]))
 }
 
 /// 建议的安装位置：%LOCALAPPDATA%\Programs\csman
@@ -109,18 +112,19 @@ pub fn install_into(
     add_path: bool,
 ) -> Result<PathBuf, String> {
     let current = std::env::current_exe()
-        .map_err(|e| format!("定位当前程序失败：{e}"))?;
+        .map_err(|e| tf("install.err_locate_exe", &[("error", &e.to_string())]))?;
     ensure_empty_target(install_dir, current.parent())?;
-    std::fs::create_dir_all(install_dir).map_err(|e| format!("创建安装目录失败：{e}"))?;
+    std::fs::create_dir_all(install_dir)
+        .map_err(|e| tf("install.err_create_install_dir", &[("error", &e.to_string())]))?;
 
     let target_exe = install_dir.join("csman.exe");
     if target_exe != current {
         std::fs::copy(&current, &target_exe)
-            .map_err(|e| format!("复制程序失败：{e}"))?;
+            .map_err(|e| tf("install.err_copy_exe", &[("error", &e.to_string())]))?;
     }
     copy_sibling_cli(current.parent(), install_dir)?;
     std::fs::create_dir_all(install_dir.join("assets").join("custom").join("themes"))
-        .map_err(|e| format!("创建资源目录失败：{e}"))?;
+        .map_err(|e| tf("install.err_create_assets_dir", &[("error", &e.to_string())]))?;
 
     write_marker(
         install_dir,
@@ -132,7 +136,7 @@ pub fn install_into(
     )?;
 
     if add_path {
-        crate::path_env::toggle_user_path(install_dir, true)?;
+        crate::infra::path_env::toggle_user_path(install_dir, true)?;
     }
     Ok(target_exe)
 }
@@ -157,14 +161,15 @@ fn copy_sibling_cli(current_dir: Option<&Path>, install_dir: &Path) -> Result<()
     }
     std::fs::copy(&source, &target)
         .map(|_| ())
-        .map_err(|e| format!("复制命令行程序失败：{e}"))
+        .map_err(|e| tf("install.err_copy_cli", &[("error", &e.to_string())]))
 }
 
 /// 把旧数据目录的 yaml 搬到自定义数据目录（老用户选择自定义位置时）。
 /// 返回复制的文件数；目标里已有的文件不覆盖。
 pub fn copy_data_files(from: &Path, to: &Path) -> Result<usize, String> {
     let names = ["projects.yaml", "connections.yaml", "editors.yaml", "config.yaml"];
-    std::fs::create_dir_all(to).map_err(|e| format!("创建数据目录失败：{e}"))?;
+    std::fs::create_dir_all(to)
+        .map_err(|e| tf("install.err_create_data_dir", &[("error", &e.to_string())]))?;
     let mut copied = 0;
     for name in names {
         let source = from.join(name);
@@ -176,7 +181,7 @@ pub fn copy_data_files(from: &Path, to: &Path) -> Result<usize, String> {
             continue;
         }
         std::fs::copy(&source, &target)
-            .map_err(|e| format!("复制 {name} 失败：{e}"))?;
+            .map_err(|e| tf("install.err_copy_named_file", &[("name", name), ("error", &e.to_string())]))?;
         copied += 1;
     }
     Ok(copied)
@@ -187,7 +192,7 @@ pub fn launch_and_exit(exe: &Path) -> Result<(), String> {
     std::process::Command::new(exe)
         .current_dir(exe.parent().unwrap_or(exe))
         .spawn()
-        .map_err(|e| format!("启动安装后的程序失败：{e}"))?;
+        .map_err(|e| tf("install.err_launch_installed", &[("error", &e.to_string())]))?;
     std::process::exit(0);
 }
 
@@ -219,11 +224,12 @@ pub fn remove_dir_delayed(dir: &Path) -> Result<(), String> {
             .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("安排清理旧目录失败：{e}"))
+            .map_err(|e| tf("install.err_schedule_cleanup", &[("error", &e.to_string())]))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        std::fs::remove_dir_all(dir).map_err(|e| format!("清理旧目录失败：{e}"))
+        std::fs::remove_dir_all(dir)
+            .map_err(|e| tf("install.err_cleanup_old_dir", &[("error", &e.to_string())]))
     }
 }
 
@@ -233,7 +239,7 @@ pub fn move_and_replace(old_dir: &Path, exe: &Path) -> Result<(), String> {
     std::process::Command::new(exe)
         .current_dir(exe.parent().unwrap_or(exe))
         .spawn()
-        .map_err(|e| format!("启动新位置程序失败：{e}"))?;
+        .map_err(|e| tf("install.err_launch_new", &[("error", &e.to_string())]))?;
     remove_dir_delayed(old_dir)?;
     std::process::exit(0);
 }
@@ -246,9 +252,9 @@ fn ensure_empty_target(target: &Path, current_dir: Option<&Path>) -> Result<(), 
     match std::fs::read_dir(target) {
         Ok(mut entries) => {
             if entries.next().is_some() {
-                return Err(format!(
-                    "目标目录不是空的：请选一个空文件夹（{}）",
-                    target.display()
+                return Err(tf(
+                    "install.err_target_not_empty",
+                    &[("path", &target.display().to_string())],
                 ));
             }
             Ok(())
@@ -262,11 +268,11 @@ fn ensure_empty_target(target: &Path, current_dir: Option<&Path>) -> Result<(), 
 /// 返回新 exe 路径。目标必须为空文件夹。
 pub fn move_install_to(old_dir: &Path, target: &Path) -> Result<PathBuf, String> {
     let current = std::env::current_exe()
-        .map_err(|e| format!("定位当前程序失败：{e}"))?;
+        .map_err(|e| tf("install.err_locate_exe", &[("error", &e.to_string())]))?;
     ensure_empty_target(target, current.parent())?;
     let mut copied = 0;
     copy_tree(old_dir, target, &mut copied)
-        .map_err(|e| format!("复制文件夹失败：{e}"))?;
+        .map_err(|e| tf("install.err_copy_folder", &[("error", &e)]))?;
 
     // 数据目录如果就在旧文件夹里，随文件夹一起搬：改写新标记指向新位置，
     // 这样删掉旧目录时数据不会丢。
@@ -275,28 +281,36 @@ pub fn move_install_to(old_dir: &Path, target: &Path) -> Result<PathBuf, String>
         .ok()
         .and_then(|text| serde_json::from_str::<InstallMarker>(&text).ok())
         .unwrap_or_default();
-    if let Some(data_dir) = &marker.data_dir {
-        if let Ok(rest) = Path::new(data_dir).strip_prefix(old_dir) {
+    if let Some(data_dir) = &marker.data_dir
+        && let Ok(rest) = Path::new(data_dir).strip_prefix(old_dir) {
             marker.data_dir = Some(target.join(rest).display().to_string());
             write_marker(target, &marker)?;
         }
-    }
     Ok(target.join("csman.exe"))
 }
 
 fn copy_tree(dir: &Path, to: &Path, count: &mut usize) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("创建目录失败：{e}"))?;
-    let entries =
-        std::fs::read_dir(dir).map_err(|e| format!("读取 {} 失败：{e}", dir.display()))?;
+    std::fs::create_dir_all(to)
+        .map_err(|e| tf("install.err_create_dir", &[("error", &e.to_string())]))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| {
+        tf(
+            "install.err_read_dir",
+            &[("path", &dir.display().to_string()), ("error", &e.to_string())],
+        )
+    })?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("读取目录项失败：{e}"))?;
+        let entry = entry.map_err(|e| tf("install.err_read_entry", &[("error", &e.to_string())]))?;
         let path = entry.path();
         let target = to.join(entry.file_name());
         if path.is_dir() {
             copy_tree(&path, &target, count)?;
         } else {
-            std::fs::copy(&path, &target)
-                .map_err(|e| format!("复制 {} 失败：{e}", path.display()))?;
+            std::fs::copy(&path, &target).map_err(|e| {
+                tf(
+                    "install.err_copy_path",
+                    &[("path", &path.display().to_string()), ("error", &e.to_string())],
+                )
+            })?;
             *count += 1;
         }
     }

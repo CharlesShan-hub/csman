@@ -14,6 +14,7 @@ use gpui::{
 };
 
 use crate::app::{CsmanApp, SETTINGS_GROUPS, SETTINGS_PAGES};
+use crate::infra::i18n::t;
 use crate::theme;
 use crate::theme::{ACCENT, BG, BORDER, CARD_HOVER, MUTED, SELECTED, SIDEBAR, TEXT, alpha, color};
 use crate::ui::widgets;
@@ -29,6 +30,27 @@ const PAGE_ICONS: [&str; 10] = [
     "package",
     "database",
     "info",
+];
+
+/// 侧栏页面标题键，按 `SETTINGS_PAGES` 下标排列（与各页标题复用同键）。
+const PAGE_TITLE_KEYS: [&str; 10] = [
+    "settings.connections.title",
+    "settings.editors.title",
+    "settings.row_actions.title",
+    "settings.groups.title",
+    "settings.appearance.title",
+    "settings.nav.page_icon",
+    "settings.nav.page_command",
+    "settings.backup.title",
+    "settings.storage.title",
+    "settings.nav.page_about",
+];
+
+/// 侧栏分组标题键，按 `SETTINGS_GROUPS` 顺序排列。
+const GROUP_TITLE_KEYS: [&str; 3] = [
+    "settings.nav.group_project",
+    "settings.nav.group_appearance",
+    "settings.nav.group_app",
 ];
 
 /// 组内子项的行高 / 行距 / 顶部留白：展开高度按此估算，收展动画按它平滑过渡。
@@ -88,7 +110,10 @@ fn nav(app: &mut CsmanApp, active: usize, cx: &mut Context<CsmanApp>) -> Div {
     // 高度为 0 的裁剪块里，配合高度动画做出平滑收拢的观感
     for (group_index, (name, pages)) in SETTINGS_GROUPS.iter().enumerate() {
         let collapsed = app.settings_nav_collapsed.contains(*name);
-        let group_name = (*name).to_string();
+        let group_name = GROUP_TITLE_KEYS
+            .get(group_index)
+            .map(|key| t(key))
+            .unwrap_or(*name);
         let items_height = nav_items_height(pages.len());
         // 组间间距明显大于组内行距；第一个组贴着标题区
         list = list.child(
@@ -158,7 +183,7 @@ fn nav(app: &mut CsmanApp, active: usize, cx: &mut Context<CsmanApp>) -> Div {
                         .text_size(px(14.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(widgets::text_color(TEXT))
-                        .child("设置"),
+                        .child(t("settings.title")),
                 ),
         )
         // 子项很多时侧栏内部滚动，不撑开弹窗外框
@@ -191,7 +216,7 @@ fn nav(app: &mut CsmanApp, active: usize, cx: &mut Context<CsmanApp>) -> Div {
                         .hover(|style| style.bg(color(CARD_HOVER)))
                         .text_size(px(12.))
                         .text_color(widgets::text_color(TEXT))
-                        .child("关闭")
+                        .child(t("common.close"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_settings();
                             cx.notify();
@@ -269,7 +294,12 @@ fn nav_row(page: usize, active: usize, cx: &mut Context<CsmanApp>) -> Stateful<D
                     FontWeight::NORMAL
                 })
                 .text_color(widgets::text_color(if selected { TEXT } else { MUTED }))
-                .child(SETTINGS_PAGES[page]),
+                .child(
+                    PAGE_TITLE_KEYS
+                        .get(page)
+                        .map(|key| t(key))
+                        .unwrap_or(SETTINGS_PAGES[page]),
+                ),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(state) = this.settings.as_mut() {

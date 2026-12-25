@@ -13,18 +13,76 @@ use serde_json::json;
 
 use super::context::{find_project, load};
 use super::output::{CliError, Response};
+use crate::infra::i18n::{t, tf};
 use crate::model::{self, ProjectDraft};
-use crate::secrets;
+use crate::infra::secrets;
 
 pub(super) fn write_failure(err: String) -> CliError {
     CliError::failure("write_error", err)
 }
 
+/// 语言输入归一化：接受语言标签（大小写不敏感）、本名，或唯一匹配的语言主标签（如 `en` / `zh`）。
+fn resolve_language(input: &str, available: &[&'static str]) -> Option<&'static str> {
+    if input.is_empty() {
+        return None;
+    }
+    if let Some(code) = available
+        .iter()
+        .find(|code| code.eq_ignore_ascii_case(input))
+        .copied()
+    {
+        return Some(code);
+    }
+    if let Some(code) = available
+        .iter()
+        .find(|code| crate::infra::i18n::locale_native_name(code).eq_ignore_ascii_case(input))
+        .copied()
+    {
+        return Some(code);
+    }
+    let mut prefix = available.iter().filter(|code| {
+        code.split('-')
+            .next()
+            .map(|part| part.eq_ignore_ascii_case(input))
+            .unwrap_or(false)
+    });
+    let first = prefix.next().copied()?;
+    if prefix.next().is_none() { Some(first) } else { None }
+}
+
+/// `language set <代码>`：校验语言存在后写入 config.yaml，并立即切换本进程输出语言。
+pub fn language_set(input: &str) -> Result<Response, CliError> {
+    let trimmed = input.trim();
+    let available = crate::infra::i18n::available_locales();
+    let Some(code) = resolve_language(trimmed, &available) else {
+        return Err(CliError::failure(
+            "invalid_language",
+            tf(
+                "cli.read.language_unknown",
+                &[("code", input), ("available", &available.join(", "))],
+            ),
+        ));
+    };
+    model::save_language(code).map_err(write_failure)?;
+    crate::infra::i18n::set_locale(code);
+    let name = crate::infra::i18n::locale_native_name(code);
+    Ok(Response::new(
+        json!({ "code": code, "native_name": name, "saved": true }),
+        tf("cli.read.language_set_done", &[("code", code), ("name", &name)]),
+    ))
+}
+
 pub(super) fn read_stdin(what: &str) -> Result<String, CliError> {
     let mut text = String::new();
-    std::io::stdin()
-        .read_to_string(&mut text)
-        .map_err(|err| CliError::failure("io_error", format!("读取标准输入（{what}）失败：{err}")))?;
+    std::io::stdin().read_to_string(&mut text).map_err(|err| {
+        CliError::failure(
+            "io_error",
+            tf(
+                "cli.write.err_read_stdin",
+                &[("what", what), ("error", &err.to_string())],
+            ),
+        )
+    })?;
     Ok(text)
 }
 
@@ -32,15 +90,23 @@ pub(super) fn read_source(path: &str, what: &str) -> Result<String, CliError> {
     if path == "-" {
         return read_stdin(what);
     }
-    fs::read_to_string(path)
-        .map_err(|err| CliError::failure("io_error", format!("读取文件失败：{path}（{err}）")))
+    fs::read_to_string(path).map_err(|err| {
+        CliError::failure(
+            "io_error",
+            tf(
+                "cli.write.err_read_file",
+                &[("path", path), ("error", &err.to_string())],
+            ),
+        )
+    })
 }
 
 /// 破坏性操作的确认门槛：真实执行需要 `--yes`，dry-run 预览不需要。
 fn confirm(operation: &str, yes: bool, dry_run: bool) -> Result<(), CliError> {
     if !dry_run && !yes {
-        return Err(CliError::confirmation(format!(
-            "{operation} 需要 --yes 确认（可先加 --dry-run 预览）"
+        return Err(CliError::confirmation(tf(
+            "cli.write.err_need_yes",
+            &[("operation", operation)],
         )));
     }
     Ok(())
@@ -53,7 +119,7 @@ pub(super) fn read_stdin_value(what: &str) -> Result<String, CliError> {
     if value.is_empty() {
         return Err(CliError::failure(
             "invalid_value",
-            format!("标准输入中的{what}不能为空"),
+            tf("cli.write.err_stdin_empty", &[("what", what)]),
         ));
     }
     Ok(value)
@@ -63,7 +129,10 @@ pub(super) fn read_stdin_value(what: &str) -> Result<String, CliError> {
 pub(super) fn required_arg(value: &str, what: &str) -> Result<String, CliError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(CliError::usage(format!("{what}不能为空")));
+        return Err(CliError::usage(tf(
+            "cli.write.err_arg_empty",
+            &[("what", what)],
+        )));
     }
     Ok(trimmed.to_string())
 }
@@ -75,8 +144,8 @@ pub fn note_set(
     file: &str,
     dry_run: bool,
 ) -> Result<Response, CliError> {
-    let project_key = required_arg(project, "项目名")?;
-    let title = required_arg(title, "备忘标题")?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
+    let title = required_arg(title, t("cli.write.what_note_title"))?;
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
     let original = found
@@ -90,24 +159,32 @@ pub fn note_set(
         if file != "-" && !Path::new(file).is_file() {
             return Err(CliError::failure(
                 "io_error",
-                format!("读取文件失败：{file}（不是已存在的文件）"),
+                tf("cli.write.err_file_missing", &[("file", file)]),
             ));
         }
-        let action = if overwritten { "更新" } else { "新增" };
+        let action = if overwritten {
+            t("cli.write.action_update")
+        } else {
+            t("cli.write.action_create")
+        };
         let data = json!({
             "project": found.name,
             "title": title,
             "overwritten": overwritten,
             "dry_run": true,
         });
-        let text = format!(
-            "将{action}项目「{}」的备忘「{title}」（dry-run，未写入）",
-            found.name
+        let text = tf(
+            "cli.write.dry_run_note_set",
+            &[
+                ("action", action),
+                ("project", found.name.as_str()),
+                ("title", title.as_str()),
+            ],
         );
         return Ok(Response::new(data, text));
     }
 
-    let content = read_source(file, "备忘正文")?;
+    let content = read_source(file, t("cli.write.what_note_body"))?;
     model::set_note(&found.name, original.as_deref(), &title, &content).map_err(write_failure)?;
     let data = json!({
         "project": found.name,
@@ -116,7 +193,13 @@ pub fn note_set(
         "bytes": content.len(),
         "dry_run": false,
     });
-    let text = format!("已保存项目「{}」的备忘「{title}」", found.name);
+    let text = tf(
+        "cli.write.note_saved",
+        &[
+            ("project", found.name.as_str()),
+            ("title", title.as_str()),
+        ],
+    );
     Ok(Response::new(data, text))
 }
 
@@ -127,9 +210,9 @@ pub fn note_remove(
     yes: bool,
     dry_run: bool,
 ) -> Result<Response, CliError> {
-    confirm("删除备忘", yes, dry_run)?;
-    let project_key = required_arg(project, "项目名")?;
-    let title = required_arg(title, "备忘标题")?;
+    confirm(t("cli.write.op_remove_note"), yes, dry_run)?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
+    let title = required_arg(title, t("cli.write.what_note_title"))?;
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
     let existing = found
@@ -139,23 +222,35 @@ pub fn note_remove(
         .ok_or_else(|| {
             CliError::failure(
                 "not_found",
-                format!("项目「{}」没有备忘：{title}", found.name),
+                tf(
+                    "cli.write.note_not_found",
+                    &[("project", found.name.as_str()), ("title", title.as_str())],
+                ),
             )
         })?;
     let title = existing.title.clone();
 
     if dry_run {
         let data = json!({ "project": found.name, "title": title, "dry_run": true });
-        let text = format!(
-            "将移除项目「{}」的备忘「{title}」（dry-run，未写入）",
-            found.name
+        let text = tf(
+            "cli.write.dry_run_note_remove",
+            &[
+                ("project", found.name.as_str()),
+                ("title", title.as_str()),
+            ],
         );
         return Ok(Response::new(data, text));
     }
 
     model::remove_note(&found.name, &title).map_err(write_failure)?;
     let data = json!({ "project": found.name, "title": title, "dry_run": false });
-    let text = format!("已移除项目「{}」的备忘「{title}」", found.name);
+    let text = tf(
+        "cli.write.note_removed",
+        &[
+            ("project", found.name.as_str()),
+            ("title", title.as_str()),
+        ],
+    );
     Ok(Response::new(data, text))
 }
 
@@ -169,17 +264,20 @@ pub fn project_add(
 ) -> Result<Response, CliError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(CliError::usage("项目名不能为空"));
+        return Err(CliError::usage(tf(
+            "cli.write.err_arg_empty",
+            &[("what", t("cli.write.what_project_name"))],
+        )));
     }
     let path = path.trim();
     if path.is_empty() {
-        return Err(CliError::usage("项目路径不能为空"));
+        return Err(CliError::usage(t("cli.write.err_project_path_empty")));
     }
     let group = group.map(str::trim).unwrap_or("");
     if !group.is_empty() && model::is_archive_group(group) {
         return Err(CliError::failure(
             "invalid_group",
-            format!("「{group}」是保留归档分组名，不能用 --group 指定"),
+            tf("cli.write.err_reserved_group", &[("group", group)]),
         ));
     }
     let description = description.map(str::trim).unwrap_or("");
@@ -213,9 +311,15 @@ pub fn project_add(
             "group_registered": registered,
             "dry_run": false,
         });
-        let mut text = format!("已添加项目「{resolved_name}」");
+        let mut text = tf(
+            "cli.write.project_added",
+            &[("project", resolved_name.as_str())],
+        );
         if registered {
-            text.push_str(&format!(" · 登记分组「{group}」"));
+            text.push_str(&tf(
+                "cli.write.group_registered_suffix",
+                &[("group", group)],
+            ));
         }
         return Ok(Response::new(data, text));
     };
@@ -230,11 +334,15 @@ pub fn project_add(
         "group_registered": group_registered,
         "dry_run": true,
     });
-    let mut text = format!(
-        "将添加项目「{resolved_name}」（路径：{resolved_path}；dry-run，未写入）"
+    let mut text = tf(
+        "cli.write.dry_run_project_add",
+        &[("project", resolved_name.as_str()), ("path", &resolved_path)],
     );
     if group_registered {
-        text.push_str(&format!(" · 将登记分组「{group}」"));
+        text.push_str(&tf(
+            "cli.write.group_will_register_suffix",
+            &[("group", group)],
+        ));
     }
     Ok(Response::new(data, text))
 }
@@ -255,11 +363,9 @@ pub fn project_edit(
         && description.is_none()
         && default_script.is_none()
     {
-        return Err(CliError::usage(
-            "请至少指定一个修改项（--name / --path / --group / --description / --default-script）",
-        ));
+        return Err(CliError::usage(t("cli.write.err_edit_no_fields")));
     }
-    let project_key = required_arg(project, "项目名")?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
     let loaded = load()?;
     let old = find_project(&loaded.projects, &project_key)?;
 
@@ -267,7 +373,10 @@ pub fn project_edit(
         Some(value) => {
             let trimmed = value.trim();
             if trimmed.is_empty() {
-                return Err(CliError::usage("项目名不能为空"));
+                return Err(CliError::usage(tf(
+                    "cli.write.err_arg_empty",
+                    &[("what", t("cli.write.what_project_name"))],
+                )));
             }
             trimmed.to_string()
         }
@@ -277,7 +386,7 @@ pub fn project_edit(
         Some(value) => {
             let trimmed = value.trim();
             if trimmed.is_empty() {
-                return Err(CliError::usage("项目路径不能为空"));
+                return Err(CliError::usage(t("cli.write.err_project_path_empty")));
             }
             trimmed.to_string()
         }
@@ -290,7 +399,10 @@ pub fn project_edit(
     if group.is_some() && !new_group.is_empty() && model::is_archive_group(&new_group) {
         return Err(CliError::failure(
             "invalid_group",
-            format!("「{new_group}」是保留归档分组名，不能用 --group 指定"),
+            tf(
+                "cli.write.err_reserved_group",
+                &[("group", new_group.as_str())],
+            ),
         ));
     }
     let new_description = match description {
@@ -321,15 +433,25 @@ pub fn project_edit(
                         if available.is_empty() {
                             CliError::failure(
                                 "not_found",
-                                format!("项目「{}」没有可用脚本：{trimmed}", old.name),
+                                tf(
+                                    "cli.write.err_no_scripts",
+                                    &[
+                                        ("project", old.name.as_str()),
+                                        ("script", trimmed),
+                                    ],
+                                ),
                             )
                         } else {
+                            let available_text = available.join(", ");
                             CliError::failure(
                                 "not_found",
-                                format!(
-                                    "项目「{}」没有脚本「{trimmed}」；可用脚本：{}",
-                                    old.name,
-                                    available.join(", ")
+                                tf(
+                                    "cli.write.err_script_not_found",
+                                    &[
+                                        ("project", old.name.as_str()),
+                                        ("script", trimmed),
+                                        ("available", &available_text),
+                                    ],
                                 ),
                             )
                         }
@@ -393,50 +515,74 @@ pub fn project_edit(
     });
     let mut text = if dry_run {
         if renamed {
-            format!(
-                "将更新项目「{}」→「{resolved_name}」（dry-run，未写入）",
-                old.name
+            tf(
+                "cli.write.dry_run_project_update_renamed",
+                &[
+                    ("old", old.name.as_str()),
+                    ("new", resolved_name.as_str()),
+                ],
             )
         } else {
-            format!("将更新项目「{resolved_name}」（dry-run，未写入）")
+            tf(
+                "cli.write.dry_run_project_update",
+                &[("project", resolved_name.as_str())],
+            )
         }
     } else if renamed {
-        format!("已更新项目「{}」→「{resolved_name}」", old.name)
+        tf(
+            "cli.write.project_updated_renamed",
+            &[
+                ("old", old.name.as_str()),
+                ("new", resolved_name.as_str()),
+            ],
+        )
     } else {
-        format!("已更新项目「{resolved_name}」")
+        tf(
+            "cli.write.project_updated",
+            &[("project", resolved_name.as_str())],
+        )
     };
     if group_registered {
         if dry_run {
-            text.push_str(&format!(" · 将登记分组「{new_group}」"));
+            text.push_str(&tf(
+                "cli.write.group_will_register_suffix",
+                &[("group", new_group.as_str())],
+            ));
         } else {
-            text.push_str(&format!(" · 登记分组「{new_group}」"));
+            text.push_str(&tf(
+                "cli.write.group_registered_suffix",
+                &[("group", new_group.as_str())],
+            ));
         }
     }
     if moved > 0 {
-        text.push_str(&format!(" · 迁移 {moved} 条凭据"));
+        text.push_str(&tf(
+            "cli.write.migrated_credentials_suffix",
+            &[("count", &moved.to_string())],
+        ));
     }
     Ok(Response::new(data, text))
 }
 
 /// `project remove <项目> --yes`：只从 projects.yaml 移出项目。
 pub fn project_remove(project: &str, yes: bool, dry_run: bool) -> Result<Response, CliError> {
-    confirm("移除项目", yes, dry_run)?;
-    let project_key = required_arg(project, "项目名")?;
+    confirm(t("cli.write.op_remove_project"), yes, dry_run)?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
     if dry_run {
         let data = json!({ "project": found.name, "dry_run": true });
-        let text = format!(
-            "将移除项目「{}」（仅从 projects.yaml 移出，不删除目录与凭据；dry-run，未写入）",
-            found.name
+        let text = tf(
+            "cli.write.dry_run_project_remove",
+            &[("project", found.name.as_str())],
         );
         return Ok(Response::new(data, text));
     }
     model::remove_project_entry(&found.name).map_err(write_failure)?;
     let data = json!({ "project": found.name, "dry_run": false });
-    let text = format!(
-        "已移除项目「{}」（仅从 projects.yaml 移出，不删除目录与凭据）",
-        found.name
+    let text = tf(
+        "cli.write.project_removed",
+        &[("project", found.name.as_str())],
     );
     Ok(Response::new(data, text))
 }
@@ -450,25 +596,24 @@ pub fn secret_set(
     dry_run: bool,
 ) -> Result<Response, CliError> {
     if !value_stdin {
-        return Err(CliError::usage(
-            "secret set 必须用 --value-stdin 从标准输入提供密钥值（不接受命令行明文）",
-        ));
+        return Err(CliError::usage(t("cli.write.err_require_value_stdin")));
     }
-    let project_key = required_arg(project, "项目名")?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
     let key = key.trim();
     if key.is_empty() {
-        return Err(CliError::usage("密钥键不能为空"));
+        return Err(CliError::usage(t("cli.write.err_secret_key_empty")));
     }
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
 
     if let Some(db_name) = key.strip_prefix("db:") {
         if db_name.is_empty() {
-            return Err(CliError::usage("数据库密码键格式应为 db:<备忘名>"));
+            return Err(CliError::usage(t("cli.write.err_db_key_format")));
         }
         if description.is_some() {
-            return Err(CliError::usage(format!(
-                "db:{db_name} 对应数据库密码，不支持 --description"
+            return Err(CliError::usage(tf(
+                "cli.write.err_db_no_description",
+                &[("database", db_name)],
             )));
         }
         let database = found
@@ -478,7 +623,10 @@ pub fn secret_set(
             .ok_or_else(|| {
                 CliError::failure(
                     "not_found",
-                    format!("项目「{}」没有数据库：{db_name}", found.name),
+                    tf(
+                        "cli.write.err_database_not_found",
+                        &[("project", found.name.as_str()), ("database", db_name)],
+                    ),
                 )
             })?;
         let db_name = database.name.clone();
@@ -490,17 +638,20 @@ pub fn secret_set(
                 "database": db_name,
                 "dry_run": true,
             });
-            let text = format!(
-                "将设置项目「{}」的数据库密码：{key}（dry-run，未写入）",
-                found.name
+            let text = tf(
+                "cli.write.dry_run_set_db_password",
+                &[("project", found.name.as_str()), ("key", key)],
             );
             return Ok(Response::new(data, text));
         }
-        let value = read_stdin_value("密钥值")?;
+        let value = read_stdin_value(t("cli.write.what_secret_value"))?;
         let service = secrets::service(&found.name);
         let secret_key = secrets::db_key(&db_name);
         secrets::set(&service, &secret_key, &value).map_err(|err| {
-            CliError::failure("secret_error", format!("保存数据库密码失败：{err}"))
+            CliError::failure(
+                "secret_error",
+                tf("cli.write.err_save_db_password", &[("error", &err.to_string())]),
+            )
         })?;
         let data = json!({
             "project": found.name,
@@ -509,9 +660,9 @@ pub fn secret_set(
             "database": db_name,
             "dry_run": false,
         });
-        let text = format!(
-            "已设置项目「{}」的数据库密码：{key}",
-            found.name
+        let text = tf(
+            "cli.write.db_password_set",
+            &[("project", found.name.as_str()), ("key", key)],
         );
         return Ok(Response::new(data, text));
     }
@@ -529,13 +680,13 @@ pub fn secret_set(
             "description": description_value,
             "dry_run": true,
         });
-        let text = format!(
-            "将设置项目「{}」的密钥：{key}（dry-run，未写入）",
-            found.name
+        let text = tf(
+            "cli.write.dry_run_set_secret",
+            &[("project", found.name.as_str()), ("key", key)],
         );
         return Ok(Response::new(data, text));
     }
-    let value = read_stdin_value("密钥值")?;
+    let value = read_stdin_value(t("cli.write.what_secret_value"))?;
     model::project_put_named(
         &found.name,
         "secrets",
@@ -544,8 +695,12 @@ pub fn secret_set(
     )
     .map_err(write_failure)?;
     let service = secrets::service(&found.name);
-    secrets::set(&service, key, &value)
-        .map_err(|err| CliError::failure("secret_error", format!("保存密钥失败：{err}")))?;
+    secrets::set(&service, key, &value).map_err(|err| {
+        CliError::failure(
+            "secret_error",
+            tf("cli.write.err_save_secret", &[("error", &err.to_string())]),
+        )
+    })?;
     let data = json!({
         "project": found.name,
         "key": key,
@@ -553,7 +708,10 @@ pub fn secret_set(
         "description": description_value,
         "dry_run": false,
     });
-    let text = format!("已设置项目「{}」的密钥：{key}", found.name);
+    let text = tf(
+        "cli.write.secret_set",
+        &[("project", found.name.as_str()), ("key", key)],
+    );
     Ok(Response::new(data, text))
 }
 
@@ -564,11 +722,11 @@ pub fn secret_remove(
     yes: bool,
     dry_run: bool,
 ) -> Result<Response, CliError> {
-    confirm("删除密钥", yes, dry_run)?;
-    let project_key = required_arg(project, "项目名")?;
+    confirm(t("cli.write.op_remove_secret"), yes, dry_run)?;
+    let project_key = required_arg(project, t("cli.write.what_project_name"))?;
     let key = key.trim();
     if key.is_empty() {
-        return Err(CliError::usage("密钥键不能为空"));
+        return Err(CliError::usage(t("cli.write.err_secret_key_empty")));
     }
     let loaded = load()?;
     let found = find_project(&loaded.projects, &project_key)?;
@@ -576,7 +734,7 @@ pub fn secret_remove(
 
     if let Some(db_name) = key.strip_prefix("db:") {
         if db_name.is_empty() {
-            return Err(CliError::usage("数据库密码键格式应为 db:<备忘名>"));
+            return Err(CliError::usage(t("cli.write.err_db_key_format")));
         }
         if !found
             .databases
@@ -585,14 +743,20 @@ pub fn secret_remove(
         {
             return Err(CliError::failure(
                 "not_found",
-                format!("项目「{}」没有数据库：{db_name}", found.name),
+                tf(
+                    "cli.write.err_database_not_found",
+                    &[("project", found.name.as_str()), ("database", db_name)],
+                ),
             ));
         }
         let secret_key = secrets::db_key(db_name);
         if !secrets::exists(&service, &secret_key) {
             return Err(CliError::failure(
                 "not_found",
-                format!("数据库「{db_name}」没有已保存的密码"),
+                tf(
+                    "cli.write.err_db_password_not_found",
+                    &[("database", db_name)],
+                ),
             ));
         }
         if dry_run {
@@ -603,9 +767,9 @@ pub fn secret_remove(
                 "database": db_name,
                 "dry_run": true,
             });
-            let text = format!(
-                "将删除项目「{}」的数据库密码：{key}（dry-run，未写入）",
-                found.name
+            let text = tf(
+                "cli.write.dry_run_delete_db_password",
+                &[("project", found.name.as_str()), ("key", key)],
             );
             return Ok(Response::new(data, text));
         }
@@ -617,9 +781,9 @@ pub fn secret_remove(
             "database": db_name,
             "dry_run": false,
         });
-        let text = format!(
-            "已删除项目「{}」的数据库密码：{key}",
-            found.name
+        let text = tf(
+            "cli.write.db_password_deleted",
+            &[("project", found.name.as_str()), ("key", key)],
         );
         return Ok(Response::new(data, text));
     }
@@ -629,7 +793,10 @@ pub fn secret_remove(
     if !entry_exists && !credential_exists {
         return Err(CliError::failure(
             "not_found",
-            format!("项目「{}」没有密钥：{key}", found.name),
+            tf(
+                "cli.write.err_secret_not_found",
+                &[("project", found.name.as_str()), ("key", key)],
+            ),
         ));
     }
     if dry_run {
@@ -639,9 +806,9 @@ pub fn secret_remove(
             "kind": "secret",
             "dry_run": true,
         });
-        let text = format!(
-            "将删除项目「{}」的密钥：{key}（dry-run，未写入）",
-            found.name
+        let text = tf(
+            "cli.write.dry_run_delete_secret",
+            &[("project", found.name.as_str()), ("key", key)],
         );
         return Ok(Response::new(data, text));
     }
@@ -657,6 +824,9 @@ pub fn secret_remove(
         "kind": "secret",
         "dry_run": false,
     });
-    let text = format!("已删除项目「{}」的密钥：{key}", found.name);
+    let text = tf(
+        "cli.write.secret_deleted",
+        &[("project", found.name.as_str()), ("key", key)],
+    );
     Ok(Response::new(data, text))
 }

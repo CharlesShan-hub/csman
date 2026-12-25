@@ -20,5 +20,5 @@ $out = @(
     'pub const ICON_NAMES: &[&str] = &['
 ) + $lines + @('];', '')
 
-Set-Content -Path 'd:\project\csman\csman\src\icon_names.rs' -Value ($out -join "`r`n") -Encoding UTF8
+Set-Content -Path 'd:\project\csman\csman\src\infra\icon_names.rs' -Value ($out -join "`r`n") -Encoding UTF8
 "generated $($all.Count) names"

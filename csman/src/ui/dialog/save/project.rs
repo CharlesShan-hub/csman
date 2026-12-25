@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
+
 pub(super) fn save(
     app: &mut CsmanApp,
     index: Option<usize>,
@@ -20,7 +22,7 @@ pub(super) fn save(
         color: form_value(app, "color", cx),
     };
     if draft.path.trim().is_empty() {
-        return Err("项目目录不能为空".into());
+        return Err(t("dialog.save_project.path_required").into());
     }
     let (name, _path) = model::upsert_project(original.as_deref(), &draft)?;
     let mut moved = 0;
@@ -42,12 +44,16 @@ pub(super) fn save(
         app.selected = Some(position);
     }
     let base = if original.is_some() {
-        format!("已更新项目：{name}")
+        tf("dialog.save_project.updated", &[("name", name.as_str())])
     } else {
-        format!("已添加项目：{name}")
+        tf("dialog.save_project.added", &[("name", name.as_str())])
     };
     Ok(if moved > 0 {
-        format!("{base} · 迁移 {moved} 条密码")
+        let moved = moved.to_string();
+        tf(
+            "dialog.save_project.migrated_suffix",
+            &[("base", base.as_str()), ("count", moved.as_str())],
+        )
     } else {
         base
     })

@@ -957,3 +957,66 @@ fn concurrent_note_writes_are_serialized() {
     assert_eq!(notes["已有"], "旧正文");
     assert!(home.root.join(".lock").exists());
 }
+
+#[test]
+fn language_list_and_set_recover_and_preserve_config() {
+    let home = TempHome::with_fixture("language");
+
+    let listed = assert_ok(
+        &run(&home.root, &["language", "list", "--json"]),
+        "language list",
+    );
+    assert_eq!(listed["ok"], true);
+    assert_eq!(listed["data"]["current"], "zh-CN");
+    let locales = listed["data"]["locales"].as_array().unwrap();
+    assert_eq!(locales.len(), 2);
+    assert_eq!(locales[0]["code"], "en-US");
+    assert_eq!(locales[0]["native_name"], "English");
+    assert_eq!(locales[0]["current"], false);
+    assert_eq!(locales[1]["code"], "zh-CN");
+    assert_eq!(locales[1]["native_name"], "简体中文");
+    assert_eq!(locales[1]["current"], true);
+
+    // 支持大小写 / 主标签；写回 language 且保留 config 其它字段
+    let switched = assert_ok(
+        &run(&home.root, &["language", "set", "en", "--json"]),
+        "set en",
+    );
+    assert_eq!(switched["data"]["code"], "en-US");
+    assert_eq!(switched["data"]["native_name"], "English");
+    assert_eq!(switched["data"]["saved"], true);
+    assert_eq!(home.config_yaml()["language"], "en-US");
+    assert_eq!(config_strings(&home.config_yaml(), "groups"), vec!["后端"]);
+    assert!(config_strings(&home.config_yaml(), "hidden_projects").contains(&home.alpha));
+
+    // 下次启动 CLI 输出跟随配置切换为英文
+    let listed_en = assert_ok(
+        &run(&home.root, &["language", "list", "--json"]),
+        "language list en",
+    );
+    assert_eq!(listed_en["data"]["current"], "en-US");
+    let text = run(&home.root, &["language", "list"]);
+    assert!(text.status.success());
+    let text_out = stdout_text(&text);
+    assert!(
+        text_out.contains("Current interface language: en-US"),
+        "{text_out}"
+    );
+    assert!(text_out.contains("简体中文"), "{text_out}");
+
+    // 也接受本名；切回中文
+    let back = assert_ok(
+        &run(&home.root, &["language", "set", "简体中文", "--json"]),
+        "set zh",
+    );
+    assert_eq!(back["data"]["code"], "zh-CN");
+    assert_eq!(home.config_yaml()["language"], "zh-CN");
+
+    // 不支持的语言：业务失败 + invalid_language，不覆盖原配置
+    let bad = run(&home.root, &["language", "set", "xx-YY", "--json"]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = stdout_json(&bad);
+    assert_eq!(err["ok"], false);
+    assert_eq!(err["error"]["code"], "invalid_language");
+    assert_eq!(home.config_yaml()["language"], "zh-CN");
+}

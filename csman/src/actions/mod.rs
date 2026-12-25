@@ -14,6 +14,7 @@ mod row;
 mod script_run;
 mod ssh;
 mod terminal;
+mod wsl;
 
 pub use editor::*;
 pub use export::*;
@@ -32,6 +33,7 @@ use std::process::Command;
 use gpui::{ClipboardItem, Context};
 
 use crate::app::{CsmanApp, Overlay};
+use crate::infra::i18n::{t, tf};
 use crate::model::{
     self, ConfigFile, Connection, Editor, OpenTarget, Project, RecipeParam, Script, Tunnel,
 };
@@ -53,7 +55,17 @@ pub fn copy_text(cx: &mut Context<CsmanApp>, text: &str) {
 pub fn open_folder(cx: &mut Context<CsmanApp>, path: &str) -> Result<(), String> {
     let dir = Path::new(path);
     if !dir.is_dir() {
-        return Err(format!("目录不存在：{path}"));
+        return Err(tf("actions.dir_not_found", &[("path", path)]));
+    }
+    #[cfg(windows)]
+    if let Some(target) = wsl::unc_for_explorer(path) {
+        // UNC（含 WSL）路径在 GPUI 后台线程的 ShellExecuteW 下可能静默失败，
+        // 直接启动资源管理器并保留错误反馈。
+        return Command::new("explorer.exe")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| tf("actions.open_folder_failed", &[("error", &e.to_string())]));
     }
     cx.open_with_system(dir);
     Ok(())
@@ -61,7 +73,7 @@ pub fn open_folder(cx: &mut Context<CsmanApp>, path: &str) -> Result<(), String>
 
 pub fn open_url(cx: &mut Context<CsmanApp>, url: &str) -> Result<(), String> {
     if url.trim().is_empty() {
-        return Err("网址为空".into());
+        return Err(t("actions.empty_url").into());
     }
     let url = if url.contains("://") {
         url.to_string()

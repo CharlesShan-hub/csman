@@ -7,17 +7,21 @@ use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 
 use super::{card, page};
 use crate::app::CsmanApp;
+use crate::infra::i18n::{t, tf};
 use crate::theme::{CARD_HOVER, DANGER, DANGER_SOFT, MUTED, TEXT, color};
 use crate::ui::widgets;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
-    let install_dir = crate::install::exe_dir();
-    let data_dir = crate::install::current_data_dir();
+    let install_dir = crate::infra::install::exe_dir();
+    let data_dir = crate::infra::install::current_data_dir();
     let data_source = data_source_label();
 
     // 安装位置卡片（mac 是 .app 结构，移动安装的「整目录搬移」语义不成立，只留打开）
     let mut install_card = card()
-        .child(section("安装位置", &install_dir.display().to_string()))
+        .child(section(
+            t("settings.storage.install_dir_title"),
+            &install_dir.display().to_string(),
+        ))
         .child({
             let mut row = div().mt(px(2.)).flex().items_center().gap(px(8.));
             #[cfg(not(target_os = "macos"))]
@@ -25,7 +29,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 row = row.child(action_button(
                     cx,
                     "storage-move",
-                    "移动安装到其他目录…",
+                    t("settings.storage.move_install"),
                     |app, cx| {
                         app.move_install(cx);
                     },
@@ -34,7 +38,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             row = row.child(action_button(
                 cx,
                 "storage-open",
-                "打开安装目录",
+                t("settings.storage.open_install_dir"),
                 |app, cx| {
                     app.open_install_dir(cx);
                 },
@@ -43,7 +47,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             {
                 row = row.child(check_row(
                     cx,
-                    "移动后删除原来的目录",
+                    t("settings.storage.remove_old_dir"),
                     app.storage_remove_old,
                     |app, on, cx| app.toggle_storage_remove_old(on, cx),
                 ));
@@ -55,17 +59,25 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         if let Some(target) = app.confirm_move_install.clone() {
             install_card = install_card.child(confirm_row(
                 cx,
-                &format!("确认把安装整个移动到 {}？", target.display()),
+                &tf(
+                    "settings.storage.confirm_move_install",
+                    &[("path", &target.display().to_string())],
+                ),
                 if app.storage_remove_old {
-                    "移动后旧目录会被删除"
+                    t("settings.storage.remove_old_note")
                 } else {
-                    "旧目录会保留"
+                    t("settings.storage.keep_old_note")
                 },
-                "storage-move-confirm",
-                "确认移动",
-                |app, cx| app.confirm_move(cx),
-                "storage-move-cancel",
-                |app, cx| app.cancel_move(cx),
+                RowButton {
+                    id: "storage-move-confirm",
+                    label: t("settings.storage.confirm_move"),
+                    on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| app.confirm_move(cx),
+                },
+                RowButton {
+                    id: "storage-move-cancel",
+                    label: t("common.cancel"),
+                    on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| app.cancel_move(cx),
+                },
             ));
         }
         install_card = install_card.child(
@@ -73,18 +85,24 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .mt(px(2.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("移动 = 整个文件夹搬到新位置（自定义资源、数据标记都随行），从新位置启动后自动清掉旧目录"),
+                .child(t("settings.storage.move_hint")),
         );
     }
 
     // 数据目录卡片
     let mut data_card = card()
-        .child(section("数据目录", &data_dir.display().to_string()))
+        .child(section(
+            t("settings.storage.data_dir_title"),
+            &data_dir.display().to_string(),
+        ))
         .child(
             div()
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child(format!("来源：{data_source}")),
+                .child(tf(
+                    "settings.storage.source_label",
+                    &[("source", data_source)],
+                )),
         )
         .child(
             div()
@@ -95,7 +113,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .child(action_button(
                     cx,
                     "storage-data",
-                    "更改数据目录…",
+                    t("settings.storage.change_data_dir"),
                     |app, cx| {
                         app.change_data_dir(cx);
                     },
@@ -103,14 +121,14 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .child(action_button(
                     cx,
                     "storage-open-data",
-                    "打开数据目录",
+                    t("settings.storage.open_data_dir"),
                     |app, cx| {
                         app.open_data_dir(cx);
                     },
                 ))
                 .child(check_row(
                     cx,
-                    "把现有数据复制到新目录",
+                    t("settings.storage.copy_existing_data"),
                     app.storage_copy_data,
                     |app, on, cx| app.toggle_storage_copy_data(on, cx),
                 )),
@@ -118,17 +136,29 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     if let Some(target) = app.confirm_data_dir.clone() {
         data_card = data_card.child(confirm_row(
             cx,
-            &format!("确认把数据目录改到 {}？", target.display()),
+            &tf(
+                "settings.storage.confirm_change_data_dir",
+                &[("path", &target.display().to_string())],
+            ),
             if app.storage_copy_data {
-                "会先把现有数据复制过去，重启 csman 生效"
+                t("settings.storage.copy_note")
             } else {
-                "不复制现有数据，重启 csman 生效"
+                t("settings.storage.no_copy_note")
             },
-            "storage-data-confirm",
-            "确认修改",
-            |app, cx| app.confirm_data_dir(cx),
-            "storage-data-cancel",
-            |app, cx| app.cancel_data_dir(cx),
+            RowButton {
+                id: "storage-data-confirm",
+                label: t("settings.storage.confirm_change"),
+                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| {
+                    app.confirm_data_dir(cx)
+                },
+            },
+            RowButton {
+                id: "storage-data-cancel",
+                label: t("common.cancel"),
+                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| {
+                    app.cancel_data_dir(cx)
+                },
+            },
         ));
     }
     data_card = data_card.child(
@@ -136,15 +166,15 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .mt(px(2.))
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("修改后写进 install.json，重启 csman 生效；当设置过环境变量 CSMAN_HOME 时，以它为准"),
+            .child(t("settings.storage.data_hint")),
     );
 
     div()
         .flex()
         .flex_col()
         .child(page(
-            "存储",
-            "安装位置跟随 csman.exe；数据目录写进安装目录的 install.json",
+            t("settings.storage.title"),
+            t("settings.storage.desc"),
         ))
         .child(install_card)
         .child(data_card)
@@ -153,17 +183,17 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .mt(px(6.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("数据目录里放着 projects.yaml / connections.yaml / editors.yaml / config.yaml 与 assets/custom 自定义资源"),
+                .child(t("settings.storage.data_dir_detail")),
         )
 }
 
 fn data_source_label() -> &'static str {
     if std::env::var_os("CSMAN_HOME").is_some() {
-        "环境变量 CSMAN_HOME"
-    } else if crate::install::data_dir_override().is_some() {
-        "install.json（安装目录里）"
+        t("settings.storage.source_env")
+    } else if crate::infra::install::data_dir_override().is_some() {
+        t("settings.storage.source_install_json")
     } else {
-        "默认用户目录（~/.csman）"
+        t("settings.storage.source_default")
     }
 }
 
@@ -237,17 +267,24 @@ fn check_row(
         }))
 }
 
+struct RowButton<'a, F> {
+    id: &'static str,
+    label: &'a str,
+    on_click: F,
+}
+
 /// 危险动作的行内确认条：红底提示 + 确认/取消。
-fn confirm_row(
+fn confirm_row<F, G>(
     cx: &mut Context<CsmanApp>,
     text: &str,
     note: &str,
-    confirm_id: &'static str,
-    confirm_label: &str,
-    on_confirm: impl Fn(&mut CsmanApp, &mut Context<CsmanApp>) + 'static,
-    cancel_id: &'static str,
-    on_cancel: impl Fn(&mut CsmanApp, &mut Context<CsmanApp>) + 'static,
-) -> Div {
+    confirm: RowButton<'_, F>,
+    cancel: RowButton<'_, G>,
+) -> Div
+where
+    F: Fn(&mut CsmanApp, &mut Context<CsmanApp>) + 'static,
+    G: Fn(&mut CsmanApp, &mut Context<CsmanApp>) + 'static,
+{
     div()
         .mt(px(6.))
         .flex()
@@ -279,8 +316,8 @@ fn confirm_row(
                         .child(note.to_string()),
                 ),
         )
-        .child(confirm_button(cx, confirm_id, confirm_label, on_confirm))
-        .child(action_button(cx, cancel_id, "取消", on_cancel))
+        .child(confirm_button(cx, confirm.id, confirm.label, confirm.on_click))
+        .child(action_button(cx, cancel.id, cancel.label, cancel.on_click))
 }
 
 fn confirm_button(

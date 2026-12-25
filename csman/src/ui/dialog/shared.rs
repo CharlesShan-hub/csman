@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::infra::i18n::t;
 use gpui::{Context, Div, PathPromptOptions};
 
 pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl IntoElement {
@@ -16,7 +17,7 @@ pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl 
         .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(widgets::text_color(ON_ACCENT))
-        .child("保存")
+        .child(t("common.save"))
         .on_click(cx.listener(move |this, _, _, cx| {
             match save_form(this, overlay, cx) {
                 Ok(message) => {
@@ -45,7 +46,7 @@ pub(super) fn cancel_button(cx: &mut Context<CsmanApp>) -> impl IntoElement {
         .hover(|style| style.bg(color(CARD_HOVER)))
         .text_size(px(12.))
         .text_color(widgets::text_color(TEXT))
-        .child("取消")
+        .child(t("common.cancel"))
         .on_click(cx.listener(|this, _, _, cx| {
             this.dismiss_overlay(cx);
             cx.notify();
@@ -116,7 +117,7 @@ pub(super) fn browse_field(
                 files: !directories,
                 directories,
                 multiple: false,
-                prompt: Some("选择路径".into()),
+                prompt: Some(t("dialog.shared.choose_path").into()),
             });
             cx.spawn(async move |_weak, cx| {
                 let picked = match receiver.await {

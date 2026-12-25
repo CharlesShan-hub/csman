@@ -7,6 +7,8 @@
 
 use super::*;
 
+use crate::infra::i18n::tf;
+
 mod connection;
 mod editor;
 mod project;
@@ -30,16 +32,40 @@ impl Drop for WriteLock {
 /// 避免 GUI 与 CLI 并发写入时互相覆盖。
 pub(crate) fn lock_writes() -> Result<WriteLock, String> {
     let dir = config_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| {
+        tf(
+            "model.write.create_dir_failed",
+            &[
+                ("path", &dir.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })?;
     let path = dir.join(".lock");
     let file = fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&path)
-        .map_err(|e| format!("打开锁文件 {} 失败：{e}", path.display()))?;
-    file.lock()
-        .map_err(|e| format!("锁定 {} 失败：{e}", path.display()))?;
+        .map_err(|e| {
+            tf(
+                "model.write.open_lock_failed",
+                &[
+                    ("path", &path.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })?;
+    file.lock().map_err(|e| {
+        tf(
+            "model.write.lock_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })?;
     Ok(WriteLock { file })
 }
 
@@ -62,10 +88,16 @@ where
             unreachable!();
         };
         let Some(index) = find_entry_index(entries, project) else {
-            return Err(format!("未注册项目：{project}"));
+            return Err(tf(
+                "model.write.project_not_registered",
+                &[("project", project)],
+            ));
         };
         let Value::Mapping(entry) = &mut entries[index] else {
-            return Err(format!("项目条目格式不正确：{project}"));
+            return Err(tf(
+                "model.write.project_entry_invalid",
+                &[("project", project)],
+            ));
         };
         mutate(entry);
     }
@@ -156,8 +188,29 @@ fn same_path(a: &str, b: &Path) -> bool {
 
 pub(super) fn write_value(path: &Path, value: &Value) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+        fs::create_dir_all(dir).map_err(|e| {
+            tf(
+                "model.write.create_dir_failed",
+                &[
+                    ("path", &dir.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })?;
     }
-    let text = serde_yaml::to_string(value).map_err(|e| format!("序列化失败：{e}"))?;
-    fs::write(path, text).map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+    let text = serde_yaml::to_string(value).map_err(|e| {
+        tf(
+            "model.write.serialize_failed",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    fs::write(path, text).map_err(|e| {
+        tf(
+            "model.write.write_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })
 }

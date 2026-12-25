@@ -16,7 +16,7 @@ pub fn apply(_window: &gpui::Window, _name: &str) {}
 fn apply_inner(window: &gpui::Window, name: &str) -> Option<()> {
     use raw_window_handle::RawWindowHandle;
 
-    let bytes = crate::bundled::asset(&format!("logos/png/{name}.png"))?;
+    let bytes = crate::infra::bundled::asset(&format!("logos/png/{name}.png"))?;
     let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
     let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(win32) = handle.as_raw() else {
@@ -81,7 +81,7 @@ fn create_icon(
         }
 
         // AND 掩码全 0：颜色位图可见处直接使用颜色值。
-        let stride = ((width as usize + 31) / 32) * 4;
+        let stride = (width as usize).div_ceil(32) * 4;
         let mask_bits = vec![0u8; stride * height as usize];
         let mask = CreateBitmap(
             width,

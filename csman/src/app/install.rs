@@ -5,20 +5,25 @@ use std::path::PathBuf;
 use gpui::{App, AppContext, Context, PathPromptOptions};
 
 use super::*;
+use crate::infra::i18n::{t, tf};
 use crate::ui::input::TextInput;
 
 impl CsmanApp {
     /// 安装页的两个路径输入框，首次渲染时创建。
     pub fn ensure_install_inputs(&mut self, cx: &mut Context<Self>) {
         if self.install_dir_input.is_none() {
-            let suggested = crate::install::suggested_install_dir();
+            let suggested = crate::infra::install::suggested_install_dir();
             self.install_dir_input = Some(cx.new(|cx| {
-                TextInput::new("安装位置（如 D:\\tools\\csman）", &suggested.display().to_string(), cx)
+                TextInput::new(
+                    t("app.install.install_dir_placeholder"),
+                    suggested.display().to_string(),
+                    cx,
+                )
             }));
         }
         if self.install_data_dir_input.is_none() {
             self.install_data_dir_input = Some(cx.new(|cx| {
-                TextInput::new("自定义数据目录（留空则不生效）", "", cx)
+                TextInput::new(t("app.install.data_dir_placeholder"), "", cx)
             }));
         }
     }
@@ -27,7 +32,7 @@ impl CsmanApp {
         self.install_dir_input
             .as_ref()
             .map(|input| PathBuf::from(input.read(cx).content().trim().to_string()))
-            .unwrap_or_else(crate::install::suggested_install_dir)
+            .unwrap_or_else(crate::infra::install::suggested_install_dir)
     }
 
     fn install_data_dir(&self, cx: &App) -> Option<PathBuf> {
@@ -42,9 +47,9 @@ impl CsmanApp {
 
     /// 「直接开始用」：在当前位置就地使用，写一个最小安装标记（下次不再引导）。
     pub fn start_here(&mut self, cx: &mut Context<Self>) {
-        let _ = crate::install::write_marker(
-            &crate::install::exe_dir(),
-            &crate::install::InstallMarker {
+        let _ = crate::infra::install::write_marker(
+            &crate::infra::install::exe_dir(),
+            &crate::infra::install::InstallMarker {
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 ..Default::default()
             },
@@ -94,7 +99,7 @@ impl CsmanApp {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("选择目录".into()),
+            prompt: Some(t("app.install.pick_dir_prompt").into()),
         });
         cx.spawn(async move |weak, cx| {
             let picked = match receiver.await {
@@ -123,33 +128,32 @@ impl CsmanApp {
         let copy_data = self.install_copy_data;
 
         if install_dir.as_os_str().is_empty() {
-            self.install_error = Some("请填写安装位置".to_string());
+            self.install_error = Some(t("app.install.install_dir_required").to_string());
             cx.notify();
             return;
         }
 
         // 安装前的实际数据目录（当前进程还没有自定义标记，通常是 ~/.csman）
-        let legacy_dir = crate::install::current_data_dir();
+        let legacy_dir = crate::infra::install::current_data_dir();
         let legacy_has_data = legacy_dir.join("projects.yaml").is_file();
 
         match (|| -> Result<(), String> {
-            crate::install::install_into(
+            crate::infra::install::install_into(
                 &install_dir,
                 data_dir.as_deref().map(|p| p.display().to_string()).as_deref(),
                 add_path,
             )?;
-            if let Some(target) = &data_dir {
-                if copy_data && legacy_has_data {
-                    crate::install::copy_data_files(&legacy_dir, target)?;
+            if let Some(target) = &data_dir
+                && copy_data && legacy_has_data {
+                    crate::infra::install::copy_data_files(&legacy_dir, target)?;
                 }
-            }
             Ok(())
         })() {
             Ok(()) => {
                 let exe = install_dir.join("csman.exe");
-                let _ = crate::install::launch_and_exit(&exe);
+                let _ = crate::infra::install::launch_and_exit(&exe);
                 // spawn 失败才走到这里
-                self.install_error = Some("安装完成，但自动启动失败；请手动运行安装目录里的 csman.exe".to_string());
+                self.install_error = Some(t("app.install.launch_failed").to_string());
                 cx.notify();
             }
             Err(err) => {
@@ -167,10 +171,10 @@ impl CsmanApp {
 
     /// 设置 · 存储：选择新的数据目录，暂存待二次确认。
     pub fn change_data_dir(&mut self, cx: &mut Context<Self>) {
-        let old = crate::install::current_data_dir();
+        let old = crate::infra::install::current_data_dir();
         self.pick_directory(cx, move |app, target, cx| {
             if target == old {
-                app.status = "数据目录没有变化".into();
+                app.status = t("app.install.data_dir_unchanged").into();
             } else {
                 app.confirm_data_dir = Some(target);
             }
@@ -193,29 +197,36 @@ impl CsmanApp {
     }
 
     fn apply_data_dir(&mut self, target: PathBuf, cx: &mut Context<Self>) {
-        let old = crate::install::current_data_dir();
+        let old = crate::infra::install::current_data_dir();
         if target == old {
-            self.status = "数据目录没有变化".into();
+            self.status = t("app.install.data_dir_unchanged").into();
             cx.notify();
             return;
         }
         let outcome = (|| -> Result<usize, String> {
-            std::fs::create_dir_all(&target).map_err(|e| format!("创建目录失败：{e}"))?;
+            std::fs::create_dir_all(&target).map_err(|e| {
+                tf("app.install.create_dir_failed", &[("error", &e.to_string())])
+            })?;
             let mut copied = 0;
             if self.storage_copy_data && old.join("projects.yaml").is_file() {
-                copied = crate::install::copy_data_files(&old, &target)?;
+                copied = crate::infra::install::copy_data_files(&old, &target)?;
             }
-            let mut marker = crate::install::read_marker().unwrap_or_default();
+            let mut marker = crate::infra::install::read_marker().unwrap_or_default();
             marker.data_dir = Some(target.display().to_string());
-            crate::install::write_marker(&crate::install::exe_dir(), &marker)?;
+            crate::infra::install::write_marker(&crate::infra::install::exe_dir(), &marker)?;
             Ok(copied)
         })();
         self.status = match outcome {
-            Ok(0) => format!("数据目录已改为 {}，重启后生效", target.display()),
-            Ok(copied) => format!(
-                "数据目录已改为 {}（复制 {} 个文件），重启后生效",
-                target.display(),
-                copied
+            Ok(0) => tf(
+                "app.install.data_dir_changed",
+                &[("path", &target.display().to_string())],
+            ),
+            Ok(copied) => tf(
+                "app.install.data_dir_changed_with_copy",
+                &[
+                    ("path", &target.display().to_string()),
+                    ("count", &copied.to_string()),
+                ],
             ),
             Err(err) => err,
         };
@@ -226,10 +237,10 @@ impl CsmanApp {
     // 仅存储页（非 macOS 平台的区块）调用
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn move_install(&mut self, cx: &mut Context<Self>) {
-        let current = crate::install::exe_dir();
+        let current = crate::infra::install::exe_dir();
         self.pick_directory(cx, move |app, target, cx| {
             if target == current {
-                app.status = "当前就安装在这个目录".into();
+                app.status = t("app.install.already_installed_here").into();
             } else {
                 app.confirm_move_install = Some(target);
             }
@@ -242,27 +253,33 @@ impl CsmanApp {
         let Some(target) = self.confirm_move_install.take() else {
             return;
         };
-        let old = crate::install::exe_dir();
+        let old = crate::infra::install::exe_dir();
         // PATH 先清旧条目，搬完再加新条目
-        let _ = crate::path_env::toggle_user_path(&old, false);
-        match crate::install::move_install_to(&old, &target) {
+        let _ = crate::infra::path_env::toggle_user_path(&old, false);
+        match crate::infra::install::move_install_to(&old, &target) {
             Ok(_) => {
-                let _ = crate::path_env::toggle_user_path(&target, true);
+                let _ = crate::infra::path_env::toggle_user_path(&target, true);
                 if self.storage_remove_old {
                     // 启动新位置 → 安排删除旧目录 → 退出；成功不会返回到这里
-                    match crate::install::move_and_replace(&old, &target.join("csman.exe")) {
+                    match crate::infra::install::move_and_replace(&old, &target.join("csman.exe")) {
                         Ok(()) => {}
                         Err(err) => {
                             self.status =
-                                format!("已搬到 {}，但移动收尾失败：{err}", target.display());
+                                tf(
+                                    "app.install.moved_but_cleanup_failed",
+                                    &[
+                                        ("path", &target.display().to_string()),
+                                        ("error", &err),
+                                    ],
+                                );
                             cx.notify();
                         }
                     }
                     return;
                 }
-                self.status = format!(
-                    "已把整个文件夹复制到 {}；请从新位置启动 csman.exe，旧目录可手动删除",
-                    target.display()
+                self.status = tf(
+                    "app.install.moved_manual_start",
+                    &[("path", &target.display().to_string())],
                 );
                 cx.notify();
             }
@@ -281,9 +298,12 @@ impl CsmanApp {
 
     /// 设置 · 存储：在文件管理器中打开当前安装目录。
     pub fn open_install_dir(&mut self, cx: &mut Context<Self>) {
-        let dir = crate::install::exe_dir();
-        self.status = match crate::install::open_in_file_manager(&dir) {
-            Ok(()) => format!("已打开安装目录：{}", dir.display()),
+        let dir = crate::infra::install::exe_dir();
+        self.status = match crate::infra::install::open_in_file_manager(&dir) {
+            Ok(()) => tf(
+                "app.install.install_dir_opened",
+                &[("path", &dir.display().to_string())],
+            ),
             Err(err) => err,
         };
         cx.notify();
@@ -291,9 +311,12 @@ impl CsmanApp {
 
     /// 设置 · 存储：在文件管理器中打开当前数据目录。
     pub fn open_data_dir(&mut self, cx: &mut Context<Self>) {
-        let dir = crate::install::current_data_dir();
-        self.status = match crate::install::open_in_file_manager(&dir) {
-            Ok(()) => format!("已打开数据目录：{}", dir.display()),
+        let dir = crate::infra::install::current_data_dir();
+        self.status = match crate::infra::install::open_in_file_manager(&dir) {
+            Ok(()) => tf(
+                "app.install.data_dir_opened",
+                &[("path", &dir.display().to_string())],
+            ),
             Err(err) => err,
         };
         cx.notify();

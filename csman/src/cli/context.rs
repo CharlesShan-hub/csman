@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::output::CliError;
+use crate::infra::i18n::tf;
 use crate::model::{self, ConfigFile, Connection, Editor, Project};
 
 pub struct Loaded {
@@ -33,7 +34,12 @@ pub fn find_project<'a>(projects: &'a [Project], name: &str) -> Result<&'a Proje
                 .iter()
                 .find(|project| project.name.eq_ignore_ascii_case(key))
         })
-        .ok_or_else(|| CliError::failure("not_found", format!("未找到项目：{key}")))
+        .ok_or_else(|| {
+            CliError::failure(
+                "not_found",
+                tf("cli.context.project_not_found", &[("name", key)]),
+            )
+        })
 }
 
 /// 执行类命令需要真实存在的项目目录作为工作目录。
@@ -42,7 +48,10 @@ pub fn ensure_project_dir(project: &Project) -> Result<PathBuf, CliError> {
     if !path.is_dir() {
         return Err(CliError::failure(
             "path_not_found",
-            format!("项目「{}」的目录不存在：{}", project.name, project.path),
+            tf(
+                "cli.context.project_dir_missing",
+                &[("name", &project.name), ("path", &project.path)],
+            ),
         ));
     }
     Ok(path.to_path_buf())

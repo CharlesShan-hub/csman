@@ -3,7 +3,7 @@
 //! 约定：
 //! - 备份密码只从标准输入读取（`--password-stdin`），不接受命令行明文；
 //! - `restore` 会覆盖当前配置，必须带 `--yes`（缺失退出码 3）；
-//! - 加解密、留底与凭据恢复一律复用 `crate::backup`，与 GUI 共用同一格式。
+//! - 加解密、留底与凭据恢复一律复用 `crate::infra::backup`，与 GUI 共用同一格式。
 
 use std::path::{Path, PathBuf};
 
@@ -11,22 +11,28 @@ use serde_json::json;
 
 use super::output::{CliError, Response};
 use super::write::read_stdin_value;
-use crate::{backup, model};
+use crate::infra::i18n::{t, tf};
+use crate::{infra::backup, model};
+
+/// 带占位符文案里固定不变的前缀（用于按当前语言文案归类带动态部分的错误）。
+fn text_prefix(key: &'static str) -> &'static str {
+    t(key).split('{').next().unwrap_or("")
+}
 
 /// 按 `backup::*` 的错误文案归类错误码，保证损坏文件 / 错密码 / 不存在可区分。
 fn backup_failure(err: String) -> CliError {
-    let code = if err.starts_with("备份文件不存在") {
+    let code = if err.starts_with(text_prefix("backup.file_not_found")) {
         "not_found"
-    } else if err.starts_with("备份密码至少")
-        || err == "备份密码处理失败"
-        || err == "备份密码错误或文件已损坏"
+    } else if err.starts_with(text_prefix("backup.password_too_short"))
+        || err == t("backup.password_process_failed")
+        || err == t("backup.bad_password")
     {
         "invalid_password"
-    } else if err.starts_with("不是 csman 备份文件")
-        || err.starts_with("不是有效的 csman 备份文件")
-        || err.starts_with("备份由更高版本的 csman 创建")
-        || err.starts_with("备份文件缺少内容")
-        || err.starts_with("备份里没有 csman 配置文件")
+    } else if err == t("backup.not_backup_file")
+        || err == t("backup.invalid_file")
+        || err == t("backup.version_too_new")
+        || err == t("backup.missing_payload")
+        || err == t("backup.no_files_in_backup")
     {
         "invalid_backup"
     } else {
@@ -37,8 +43,9 @@ fn backup_failure(err: String) -> CliError {
 
 fn ensure_password_stdin(flag: bool, command: &str) -> Result<(), CliError> {
     if !flag {
-        return Err(CliError::usage(format!(
-            "{command} 需要 --password-stdin 从标准输入读取备份密码"
+        return Err(CliError::usage(tf(
+            "cli.backup.password_stdin_required",
+            &[("command", command)],
         )));
     }
     Ok(())
@@ -55,21 +62,26 @@ pub fn create(
         Some(path) => {
             let trimmed = path.trim();
             if trimmed.is_empty() {
-                return Err(CliError::usage("备份输出路径不能为空"));
+                return Err(CliError::usage(t("cli.backup.output_path_empty")));
             }
             PathBuf::from(trimmed)
         }
         None => model::home_dir().join(backup::default_name()),
     };
-    let password = read_stdin_value("备份密码")?;
+    let password = read_stdin_value(t("cli.backup.what_password"))?;
     let result = backup::create_backup(&dest, &password, hint.unwrap_or(""))
         .map_err(backup_failure)?;
-    let text = format!(
-        "已创建加密备份：{} · {} 个文件 · {} 个项目密码 · {} 个连接密码",
-        result.path.display(),
-        result.files.len(),
-        result.project_passwords,
-        result.connection_passwords,
+    let text = tf(
+        "cli.backup.create_summary",
+        &[
+            ("path", &result.path.display().to_string()),
+            ("files", &result.files.len().to_string()),
+            ("project_passwords", &result.project_passwords.to_string()),
+            (
+                "connection_passwords",
+                &result.connection_passwords.to_string(),
+            ),
+        ],
     );
     let data = json!({
         "path": result.path.display().to_string(),
@@ -85,15 +97,18 @@ pub fn info(file: &str) -> Result<Response, CliError> {
     let path = Path::new(file.trim());
     let info = backup::read_info(path).map_err(backup_failure)?;
     let hint = if info.hint.is_empty() {
-        "（无）"
+        t("cli.backup.none_placeholder")
     } else {
         info.hint.as_str()
     };
-    let text = format!(
-        "备份文件：{}\n创建时间：{}\ncsman 版本：{}\n密码提示：{hint}",
-        file.trim(),
-        info.created_at,
-        info.csman_version,
+    let text = tf(
+        "cli.backup.info_text",
+        &[
+            ("file", file.trim()),
+            ("created_at", info.created_at.as_str()),
+            ("csman_version", info.csman_version.as_str()),
+            ("hint", hint),
+        ],
     );
     let data = json!({
         "path": file.trim(),
@@ -108,20 +123,23 @@ pub fn info(file: &str) -> Result<Response, CliError> {
 pub fn restore(file: &str, password_stdin: bool, yes: bool) -> Result<Response, CliError> {
     ensure_password_stdin(password_stdin, "backup restore")?;
     if !yes {
-        return Err(CliError::confirmation(
-            "backup restore 会覆盖当前配置（覆盖前自动留底），需要 --yes 确认",
-        ));
+        return Err(CliError::confirmation(t("cli.backup.restore_confirm")));
     }
-    let password = read_stdin_value("备份密码")?;
+    let password = read_stdin_value(t("cli.backup.what_password"))?;
     let path = Path::new(file.trim());
     let result = backup::restore_backup(path, &password).map_err(backup_failure)?;
-    let mut text = format!(
-        "恢复完成：{} 个文件 · {} 条凭据",
-        result.files.len(),
-        result.passwords
+    let mut text = tf(
+        "cli.backup.restore_summary",
+        &[
+            ("files", &result.files.len().to_string()),
+            ("credentials", &result.passwords.to_string()),
+        ],
     );
     if !result.backup_dir.is_empty() {
-        text.push_str(&format!(" · 原配置已留底到 {}", result.backup_dir));
+        text.push_str(&tf(
+            "cli.backup.restore_backup_dir",
+            &[("dir", result.backup_dir.as_str())],
+        ));
     }
     let data = json!({
         "path": file.trim(),

@@ -4,6 +4,8 @@ use std::io::Write;
 
 use serde_json::{Value, json};
 
+use crate::infra::i18n::{t, tf};
+
 /// 退出码：0 成功；1 业务失败；2 用法错误；3 破坏性操作缺少 `--yes`。
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILURE: i32 = 1;
@@ -11,8 +13,9 @@ pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_CONFIRM: i32 = 3;
 
 /// 用法错误时提示如何查看完整用法（给人类与 AI 的同一句提示）。
-pub const USAGE_HINT: &str =
-    "提示：运行 csman-cli skill 了解 csman 的完整用法（AI 可直接阅读该 Skill 文档）";
+pub fn usage_hint() -> &'static str {
+    t("cli.output.usage_hint")
+}
 
 /// 一次成功命令的输出：同一份数据的 JSON 形态与人类可读文本。
 pub struct Response {
@@ -66,8 +69,13 @@ impl CliError {
 pub fn print_response(response: Response, json_mode: bool) -> Result<(), CliError> {
     if json_mode {
         let envelope = json!({ "ok": true, "data": response.data });
-        let text = serde_json::to_string(&envelope)
-            .map_err(|err| CliError::failure("serialize_error", format!("序列化输出失败：{err}")))?;
+        let text = serde_json::to_string(&envelope).map_err(|err| {
+            let error = err.to_string();
+            CliError::failure(
+                "serialize_error",
+                tf("cli.output.serialize_failed", &[("error", &error)]),
+            )
+        })?;
         write_stdout(&text)
     } else {
         write_stdout(&response.text)
@@ -78,7 +86,7 @@ pub fn print_response(response: Response, json_mode: bool) -> Result<(), CliErro
 pub fn report_error(error: &CliError, json_mode: bool) -> i32 {
     if json_mode {
         let message = if error.code == "usage" {
-            format!("{}\n{USAGE_HINT}", error.message)
+            format!("{}\n{}", error.message, usage_hint())
         } else {
             error.message.clone()
         };
@@ -90,9 +98,9 @@ pub fn report_error(error: &CliError, json_mode: bool) -> i32 {
             let _ = write_stdout(&text);
         }
     }
-    eprintln!("错误：{}", error.message);
+    eprintln!("{}{}", t("cli.output.error_prefix"), error.message);
     if error.code == "usage" {
-        eprintln!("{USAGE_HINT}");
+        eprintln!("{}", usage_hint());
     }
     error.exit
 }
@@ -110,5 +118,11 @@ pub fn write_stdout(text: &str) -> Result<(), CliError> {
             }
         })
         .and_then(|_| stdout.flush())
-        .map_err(|err| CliError::failure("io_error", format!("写入 stdout 失败：{err}")))
+        .map_err(|err| {
+            let error = err.to_string();
+            CliError::failure(
+                "io_error",
+                tf("cli.output.write_stdout_failed", &[("error", &error)]),
+            )
+        })
 }

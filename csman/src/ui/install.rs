@@ -8,6 +8,7 @@
 use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px};
 
 use crate::app::CsmanApp;
+use crate::infra::i18n::t;
 use crate::theme::{
     APP_VERSION, BORDER, CARD, DANGER, MUTED, SIDEBAR, TEXT, color,
 };
@@ -15,7 +16,7 @@ use crate::ui::{input::TextInput, widgets};
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     app.ensure_install_inputs(cx);
-    let default_data_dir = crate::install::current_data_dir();
+    let default_data_dir = crate::infra::install::current_data_dir();
     let legacy_has_data = default_data_dir.join("projects.yaml").is_file();
     let customizing = !app.install_use_default_data;
     let show_copy_row = customizing && legacy_has_data;
@@ -46,14 +47,14 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .text_size(px(17.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(widgets::text_color(TEXT))
-                .child("安装 csman"),
+                .child(t("ui_install.title")),
         )
         .child(
             div()
                 .mt(px(4.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child("把程序装到一个固定的位置，也可以直接开始用（就地使用，什么都不改）。"),
+                .child(t("ui_install.subtitle")),
         );
 
     // ---- 表单卡片 ----
@@ -71,7 +72,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
 
     // 安装位置
     card = card
-        .child(widgets::field_label("安装位置"))
+        .child(widgets::field_label(t("ui_install.install_dir")))
         .child(dir_row(
             "install-browse-dir",
             app.install_dir_input.clone(),
@@ -79,18 +80,18 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         ));
 
     // 数据位置
-    card = card.child(widgets::field_label("数据位置"));
+    card = card.child(widgets::field_label(t("ui_install.data_dir")));
     card = card.child(choice_row(
         "install-data-default",
-        "默认位置",
+        t("ui_install.data_default"),
         &default_data_dir.display().to_string(),
         app.install_use_default_data,
         cx.listener(|app, _, _, cx| app.toggle_install_data_choice(true, cx)),
     ));
     card = card.child(choice_row(
         "install-data-custom",
-        "自定义目录",
-        "项目 yaml、配置都存这里，方便备份和挪动",
+        t("ui_install.data_custom"),
+        t("ui_install.data_custom_hint"),
         !app.install_use_default_data,
         cx.listener(|app, _, _, cx| app.toggle_install_data_choice(false, cx)),
     ));
@@ -103,7 +104,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         if show_copy_row {
             card = card.child(check_row(
                 "install-copy-data",
-                "把现有数据复制到新位置（不覆盖已有的文件）",
+                t("ui_install.copy_existing"),
                 app.install_copy_data,
                 cx.listener(|app, _, _, cx| app.toggle_install_copy_data(!app.install_copy_data, cx)),
             ));
@@ -113,7 +114,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     // 加入 PATH
     card = card.child(check_row(
         "install-add-path",
-        "加入 PATH（新终端里可以直接运行 csman）",
+        t("ui_install.add_path"),
         app.install_add_path,
         cx.listener(|app, _, _, cx| app.toggle_install_add_path(!app.install_add_path, cx)),
     ));
@@ -132,11 +133,11 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     } else {
         actions = actions
             .child(
-                widgets::pill_button("install-run", "安装到本机", true)
+                widgets::pill_button("install-run", t("ui_install.install_button"), true)
                     .on_click(cx.listener(|app, _, _, cx| app.run_install(cx))),
             )
             .child(
-                widgets::pill_button("install-skip", "直接开始用", false)
+                widgets::pill_button("install-skip", t("ui_install.start_here"), false)
                     .on_click(cx.listener(|app, _, _, cx| app.start_here(cx))),
             );
     }
@@ -158,7 +159,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .mt(px(14.))
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("「直接开始用」= 就地安装：会在 exe 旁写一个 install.json 标记，下次启动不再弹安装页。"),
+            .child(t("ui_install.start_here_note")),
     );
 
     page
@@ -190,7 +191,7 @@ fn dir_row(
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
                 .hover(|style| style.bg(color(CARD)))
-                .child("浏览…")
+                .child(t("ui_install.browse"))
                 .on_click(on_browse),
         )
 }

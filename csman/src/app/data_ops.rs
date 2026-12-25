@@ -3,23 +3,23 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::infra::i18n::{t, tf};
 
 impl CsmanApp {
     pub fn toggle_script(&mut self, index: usize) {
         let mut change = None;
-        if let Some(project) = self.selected.and_then(|i| self.projects.get_mut(i)) {
-            if let Some(script) = project.scripts.get_mut(index) {
+        if let Some(project) = self.selected.and_then(|i| self.projects.get_mut(i))
+            && let Some(script) = project.scripts.get_mut(index) {
                 script.hidden = !script.hidden;
                 change = Some((project.name.clone(), script.name.clone(), script.hidden));
             }
-        }
         if let Some((project, script, hidden)) = change {
             match model::set_script_hidden(&project, &script, hidden) {
                 Ok(()) => {
                     self.status = if hidden {
-                        format!("已隐藏脚本：{script}")
+                        tf("app.status.script_hidden", &[("script", &script)])
                     } else {
-                        format!("已显示脚本：{script}")
+                        tf("app.status.script_shown", &[("script", &script)])
                     };
                 }
                 Err(err) => self.status = err,
@@ -45,7 +45,7 @@ impl CsmanApp {
                 {
                     script.description = note.trim().to_string();
                 }
-                self.status = format!("已更新脚本备注：{script_name}");
+                self.status = tf("app.status.script_note_updated", &[("script", &script_name)]);
             }
             Err(err) => self.status = err,
         }
@@ -89,7 +89,7 @@ impl CsmanApp {
                         project.script_args.remove(&script_name);
                     }
                 }
-                self.status = format!("已保存脚本参数：{script_name}");
+                self.status = tf("app.status.script_args_saved", &[("script", &script_name)]);
             }
             Err(err) => self.status = err,
         }
@@ -106,16 +106,17 @@ impl CsmanApp {
         hidden: bool,
     ) -> Result<(), String> {
         let Some(project) = self.projects.get(project_index) else {
-            return Err("请先选择一个项目".into());
+            return Err(t("app.data_ops.select_project_first").into());
         };
         let Some(to) = project.scripts.get(script_index).map(|s| s.name.clone()) else {
-            return Err("脚本不存在".into());
+            return Err(t("app.data_ops.script_not_found").into());
         };
         let project_name = project.name.clone();
         match model::migrate_script(&project_name, from, &to, notes, args, hidden) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已迁移脚本数据：{from} → {to}");
+                self.status =
+                    tf("app.status.script_data_migrated", &[("from", from), ("to", &to)]);
                 Ok(())
             }
             Err(err) => {
@@ -142,9 +143,12 @@ impl CsmanApp {
                     }
                 }
                 self.status = if value.is_empty() {
-                    format!("已恢复变量默认：{name}")
+                    tf("app.status.var_default_restored", &[("name", name)])
                 } else {
-                    format!("已设置变量：{name} = {value}")
+                    tf(
+                        "app.status.var_value_set",
+                        &[("name", name), ("value", &value)],
+                    )
                 };
             }
             Err(err) => self.status = err,
@@ -166,7 +170,7 @@ impl CsmanApp {
                         project.just_var_scopes.insert(name.to_string(), values);
                     }
                 }
-                self.status = format!("已更新变量可选值：{name}");
+                self.status = tf("app.status.var_scope_updated", &[("name", name)]);
             }
             Err(err) => self.status = err,
         }
@@ -186,9 +190,9 @@ impl CsmanApp {
             Ok(()) => {
                 project.default_open = next.clone();
                 self.status = if next.is_empty() {
-                    "已清除默认打开方式".into()
+                    t("app.status.default_open_cleared").into()
                 } else {
-                    format!("默认打开方式：{next}")
+                    tf("app.status.default_open_set", &[("name", &next)])
                 };
             }
             Err(err) => self.status = err,
@@ -207,7 +211,7 @@ impl CsmanApp {
         match model::remove_project_entry(&name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已移出项目：{name}");
+                self.status = tf("app.status.project_removed", &[("name", &name)]);
             }
             Err(err) => self.status = err,
         }
@@ -216,14 +220,14 @@ impl CsmanApp {
     /// 给当前项目添加一条连接引用。
     pub fn attach_connection(&mut self, name: &str) {
         let Some(project) = self.current_project() else {
-            self.status = "请先选择一个项目".into();
+            self.status = t("app.data_ops.select_project_first").into();
             return;
         };
         let project_name = project.name.clone();
         match model::attach_connection_ref(&project_name, name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已添加连接引用：{name}");
+                self.status = tf("app.status.connection_ref_added", &[("name", name)]);
                 self.close_overlay();
             }
             Err(err) => self.status = err,
@@ -243,7 +247,10 @@ impl CsmanApp {
         match model::detach_connection_ref(&project_name, &connection_name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已取消连接引用：{connection_name}");
+                self.status = tf(
+                    "app.status.connection_ref_removed",
+                    &[("name", &connection_name)],
+                );
             }
             Err(err) => self.status = err,
         }
@@ -266,18 +273,18 @@ impl CsmanApp {
                 if clear_default {
                     let _ = model::set_default_open(&project_name, "");
                 }
-                let service = crate::secrets::service(&project_name);
+                let service = crate::infra::secrets::service(&project_name);
                 match attr {
                     "secrets" => {
-                        crate::secrets::delete(&service, name);
+                        crate::infra::secrets::delete(&service, name);
                     }
                     "databases" => {
-                        crate::secrets::delete(&service, &crate::secrets::db_key(name));
+                        crate::infra::secrets::delete(&service, &crate::infra::secrets::db_key(name));
                     }
                     _ => {}
                 }
                 self.reload_data();
-                self.status = format!("已删除：{name}");
+                self.status = tf("app.status.deleted", &[("name", name)]);
             }
             Err(err) => self.status = err,
         }
@@ -289,10 +296,10 @@ impl CsmanApp {
     fn validate_group_name(&self, name: &str, exclude: Option<&str>) -> Result<(), String> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
-            return Err("分组名不能为空".into());
+            return Err(t("app.data_ops.group_name_required").into());
         }
         if model::is_archive_group(trimmed) {
-            return Err(format!("「{trimmed}」是保留分组名，不能作为普通分组名"));
+            return Err(tf("app.data_ops.group_name_reserved", &[("name", trimmed)]));
         }
         if self
             .config
@@ -300,7 +307,7 @@ impl CsmanApp {
             .iter()
             .any(|g| g == trimmed && Some(g.as_str()) != exclude)
         {
-            return Err(format!("分组已存在：{trimmed}"));
+            return Err(tf("app.data_ops.group_already_exists", &[("name", trimmed)]));
         }
         Ok(())
     }
@@ -349,7 +356,7 @@ impl CsmanApp {
                 self.collapsed.remove(group);
                 self.persist_config();
                 self.reload_data();
-                self.status = format!("已删除分组「{group}」，成员项目移入未分组");
+                self.status = tf("app.status.group_dissolved", &[("group", group)]);
             }
             Err(err) => self.status = err,
         }
@@ -364,7 +371,7 @@ impl CsmanApp {
         match model::archive_project_entry(&name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已归档项目：{name}");
+                self.status = tf("app.status.project_archived", &[("name", &name)]);
             }
             Err(err) => self.status = err,
         }
@@ -391,7 +398,7 @@ impl CsmanApp {
         match model::unarchive_project_entry(&name, &existing) {
             Ok(()) => {
                 self.reload_data();
-                self.status = format!("已取消归档：{name}");
+                self.status = tf("app.status.project_unarchived", &[("name", &name)]);
             }
             Err(err) => self.status = err,
         }
@@ -402,16 +409,16 @@ impl CsmanApp {
         if model::is_archive_group(group) {
             self.config.archive_visible = !self.config.archive_visible;
             self.status = if self.config.archive_visible {
-                "已显示归档分组".into()
+                t("app.status.archive_group_shown").into()
             } else {
-                "已隐藏归档分组".into()
+                t("app.status.archive_group_hidden").into()
             };
         } else if let Some(pos) = self.config.hidden_groups.iter().position(|g| g == group) {
             self.config.hidden_groups.remove(pos);
-            self.status = format!("已显示分组：{group}");
+            self.status = tf("app.status.group_shown", &[("group", group)]);
         } else {
             self.config.hidden_groups.push(group.to_string());
-            self.status = format!("已隐藏分组：{group}");
+            self.status = tf("app.status.group_hidden", &[("group", group)]);
         }
         self.persist_config();
     }
@@ -424,10 +431,10 @@ impl CsmanApp {
         let name = project.name.clone();
         if let Some(pos) = self.config.hidden_projects.iter().position(|n| n == &name) {
             self.config.hidden_projects.remove(pos);
-            self.status = format!("已显示项目：{name}");
+            self.status = tf("app.status.project_shown", &[("name", &name)]);
         } else {
             self.config.hidden_projects.push(name.clone());
-            self.status = format!("已隐藏项目：{name}");
+            self.status = tf("app.status.project_hidden", &[("name", &name)]);
         }
         self.persist_config();
     }
@@ -444,9 +451,12 @@ impl CsmanApp {
                         .and_then(|_| model::remove_connection(&name));
                     match result {
                         Ok(()) => {
-                            crate::secrets::delete(&crate::secrets::global_service(), &name);
+                            crate::infra::secrets::delete(&crate::infra::secrets::global_service(), &name);
                             self.reload_data();
-                            self.status = format!("已删除连接：{name}（已从所有项目摘除引用）");
+                            self.status = tf(
+                                "app.status.connection_deleted",
+                                &[("name", &name)],
+                            );
                         }
                         Err(err) => self.status = err,
                     }
@@ -458,7 +468,7 @@ impl CsmanApp {
                     match model::remove_editor(&name) {
                         Ok(()) => {
                             self.reload_data();
-                            self.status = format!("已移出编辑器：{name}");
+                            self.status = tf("app.status.editor_removed", &[("name", &name)]);
                         }
                         Err(err) => self.status = err,
                     }
@@ -544,7 +554,7 @@ impl CsmanApp {
                 .map(|script| (project.clone(), script.clone()))
         });
         let Some((project, script)) = found else {
-            self.status = "脚本不存在".into();
+            self.status = t("app.data_ops.script_not_found").into();
             return;
         };
         let saved = project.script_args.get(&script.name);
@@ -559,7 +569,7 @@ impl CsmanApp {
         if script.params.is_empty() || ready {
             let result = match crate::actions::build_script_cmd(&script, saved) {
                 Ok(cmd) => crate::actions::run_script(&self.config, &project, &script.name, &cmd)
-                    .map(|_| format!("已在新窗口运行脚本：{}", script.name))
+                    .map(|_| tf("app.status.script_started", &[("script", &script.name)]))
                     .unwrap_or_else(|err| err),
                 Err(err) => err,
             };
@@ -587,16 +597,34 @@ impl CsmanApp {
         let script_name = script.name.clone();
         match model::set_script_confirm(&project_name, &script_name, confirm) {
             Ok(()) => {
-                if let Some(project) = self.projects.get_mut(project_index) {
-                    if let Some(script) = project.scripts.get_mut(script_index) {
+                if let Some(project) = self.projects.get_mut(project_index)
+                    && let Some(script) = project.scripts.get_mut(script_index) {
                         script.confirm = confirm;
                     }
-                }
                 self.status = if confirm {
-                    format!("已开启运行确认：{script_name}")
+                    tf("app.status.script_confirm_on", &[("script", &script_name)])
                 } else {
-                    format!("已取消运行确认：{script_name}")
+                    tf("app.status.script_confirm_off", &[("script", &script_name)])
                 };
+            }
+            Err(err) => self.status = err,
+        }
+    }
+
+    /// 只刷新单个项目（重读其 YAML 条目并重新扫描 justfile），其它项目与当前配置保持不变。
+    pub fn refresh_project(&mut self, index: usize) {
+        let Some(project) = self.projects.get(index) else {
+            self.status = t("menu.status_no_project").to_string();
+            return;
+        };
+        let name = project.name.clone();
+        match model::load_project(&name) {
+            Ok(Some(fresh)) => {
+                self.projects[index] = fresh;
+                self.status = tf("menu.status_project_refreshed", &[("name", &name)]);
+            }
+            Ok(None) => {
+                self.status = tf("menu.status_project_not_found", &[("name", &name)]);
             }
             Err(err) => self.status = err,
         }

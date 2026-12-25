@@ -1,6 +1,6 @@
 ---
 name: csman
-description: "使用 csman-cli 管理本地开发项目资料：查找项目、查看脚本与连接、运行项目脚本、免密 SSH、记录/查看备忘、读取或保存密钥、备份恢复与导出导入。当用户提到 csman、项目清单、项目脚本、服务器连接、项目备忘、数据库密码、备份或导出项目资源时使用。"
+description: "使用 csman-cli 管理本地开发项目资料：查找项目、查看脚本与连接、运行项目脚本、免密 SSH、记录/查看备忘、读取或保存密钥、备份恢复与导出导入、切换界面语言。当用户提到 csman、项目清单、项目脚本、服务器连接、项目备忘、数据库密码、备份或导出项目资源，或把界面切到了看不懂的语言需要恢复时使用。"
 ---
 
 # csman 命令行
@@ -71,6 +71,12 @@ description: "使用 csman-cli 管理本地开发项目资料：查找项目、�
 - 恢复：`csman-cli backup restore <文件> --password-stdin --yes`（覆盖前自动留底并恢复项目与连接凭据；必须得到用户明确确认后再带 `--yes`）。
 - 导出：`csman-cli export <项目> <connection|database|site|tunnel|secret|open> <名字> [--with-password]`；默认完全不读取密钥库、只分享结构，只有用户明确要求带密码时才加 `--with-password`。文本模式 stdout 直接输出可重定向的 YAML。
 - 导入：`csman-cli import <项目> --file <路径|->`；不带 `--yes` 时只输出导入计划预览（目标位置、是否覆盖、是否写入凭据、关联项目），不落盘，确认后再加 `--yes` 写入。
+
+### 8. 界面语言（误切语言时恢复）
+
+- 查看可用语言与当前语言：`csman-cli language list`（列出代码、本名；`*` 标记当前语言）。
+- 切换并保存界面语言：`csman-cli language set <代码>`（如 `zh-CN`、`en-US`；也接受语言主标签 `zh` / `en` 与本名）。
+- 当用户说自己界面变成了看不懂的语言、找不到设置入口时，直接按用户指定的语言调用 `language set`；若用户说不出语言，先 `language list` 报出当前语言与可用选项让用户选。切换后让用户重启 csman 或点击侧栏刷新按钮生效。
 
 ## 安全与确认
 

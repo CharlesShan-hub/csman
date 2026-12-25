@@ -4,6 +4,7 @@ use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px}
 
 use super::{card, empty_line, head};
 use crate::app::{ConfirmKind, CsmanApp, Overlay};
+use crate::infra::i18n::t;
 use crate::theme::{MUTED, TEXT};
 use crate::ui::input::TextInput;
 use crate::ui::widgets;
@@ -11,8 +12,8 @@ use crate::ui::widgets;
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let count = app.connections.len();
     let mut page = div().flex().flex_col().child(head(
-        "连接",
-        "全局连接：项目只保存连接名，修改会同步到所有引用项目",
+        t("settings.connections.title"),
+        t("settings.connections.desc"),
         Some(count),
         Some(Overlay::Connection(None)),
         cx,
@@ -22,17 +23,20 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .settings
         .as_mut()
         .and_then(|settings| settings.search.clone())
-        .unwrap_or_else(|| cx.new(|cx| TextInput::new("搜索连接名 / 地址 / 用户", "", cx)));
-    if let Some(settings) = app.settings.as_mut() {
-        if settings.search.is_none() {
+        .unwrap_or_else(|| {
+            cx.new(|cx| {
+                TextInput::new(t("settings.connections.search_placeholder"), "", cx)
+            })
+        });
+    if let Some(settings) = app.settings.as_mut()
+        && settings.search.is_none() {
             settings.search = Some(search.clone());
         }
-    }
     let query = search.read(cx).content().trim().to_lowercase();
     page = page.child(div().mt(px(6.)).mb(px(6.)).child(search));
 
     if app.connections.is_empty() {
-        return page.child(empty_line("还没有全局连接，点右上角加号添加"));
+        return page.child(empty_line(t("settings.connections.empty")));
     }
 
     let mut list = div().flex().flex_col();
@@ -52,7 +56,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         let mut right = div().flex().items_center().gap(px(2.));
         if has_password {
             right = right.child(div().mr(px(4.)).child(widgets::pill(
-                "已存密码",
+                t("settings.connections.password_saved"),
                 crate::theme::ACCENT,
                 crate::theme::SELECTED,
             )));
@@ -107,7 +111,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         );
     }
     if shown == 0 {
-        list = list.child(empty_line("没有匹配的连接"));
+        list = list.child(empty_line(t("settings.connections.no_match")));
     }
     page.child(list)
 }

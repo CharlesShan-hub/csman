@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::tf;
+
 // ---------- 文件结构 ----------
 
 #[derive(Default, Deserialize)]
@@ -114,7 +116,7 @@ pub fn config_dir() -> PathBuf {
         return PathBuf::from(home);
     }
     // 安装标记里自定义的数据目录（exe 旁 install.json 的 data_dir）
-    if let Some(dir) = crate::install::data_dir_override() {
+    if let Some(dir) = crate::infra::install::data_dir_override() {
         return dir;
     }
     home_dir().join(".csman")
@@ -130,24 +132,38 @@ pub(crate) fn read_yaml<T: for<'de> Deserialize<'de> + Default>(
     if !path.exists() {
         return Ok(T::default());
     }
-    let text = fs::read_to_string(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+    let text = fs::read_to_string(path).map_err(|e| {
+        tf(
+            "model.files.read_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })?;
     if text.trim().is_empty() {
         return Ok(T::default());
     }
-    serde_yaml::from_str(&text).map_err(|e| format!("解析 {} 失败：{e}", path.display()))
+    serde_yaml::from_str(&text).map_err(|e| {
+        tf(
+            "model.files.parse_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })
 }
 
-pub fn load_all() -> Result<(Vec<Project>, Vec<Connection>, Vec<Editor>, ConfigFile), String> {
-    let dir = config_dir();
-    let config: ConfigFile = read_yaml(&config_path())?;
-    let global_file: ConnectionsFile = read_yaml(&dir.join("connections.yaml"))?;
-    let editors_file: EditorsFile = read_yaml(&dir.join("editors.yaml"))?;
-    let projects_file: ProjectsFile = read_yaml(&dir.join("projects.yaml"))?;
+pub type LoadedData = (Vec<Project>, Vec<Connection>, Vec<Editor>, ConfigFile);
 
+/// 读取 connections.yaml 并构建按名称小写索引的全局连接表。
+fn load_global_map(dir: &Path) -> Result<BTreeMap<String, Connection>, String> {
+    let global_file: ConnectionsFile = read_yaml(&dir.join("connections.yaml"))?;
     let mut global = BTreeMap::new();
     for (name, value) in global_file.connections {
         let has_password =
-            crate::secrets::exists(&crate::secrets::global_service(), &name);
+            crate::infra::secrets::exists(&crate::infra::secrets::global_service(), &name);
         global.insert(
             name.to_lowercase(),
             Connection {
@@ -160,6 +176,17 @@ pub fn load_all() -> Result<(Vec<Project>, Vec<Connection>, Vec<Editor>, ConfigF
             },
         );
     }
+    Ok(global)
+}
+
+pub fn load_all() -> Result<LoadedData, String> {
+    let dir = config_dir();
+    let config: ConfigFile = read_yaml(&config_path())?;
+    crate::infra::i18n::set_locale(&config.language());
+    let editors_file: EditorsFile = read_yaml(&dir.join("editors.yaml"))?;
+    let projects_file: ProjectsFile = read_yaml(&dir.join("projects.yaml"))?;
+
+    let global = load_global_map(&dir)?;
     let connections: Vec<Connection> = global.values().cloned().collect();
 
     let editors: Vec<Editor> = editors_file
@@ -184,10 +211,37 @@ pub fn load_all() -> Result<(Vec<Project>, Vec<Connection>, Vec<Editor>, ConfigF
     Ok((projects, connections, editors, config))
 }
 
+/// 只重读单个项目：按项目名在 projects.yaml 中找条目、重新扫描其 justfile，
+/// 并按最新 connections.yaml 解析连接；其它项目与配置保持不变。
+pub fn load_project(name: &str) -> Result<Option<Project>, String> {
+    load_project_in(&config_dir(), name)
+}
+
+fn load_project_in(dir: &Path, name: &str) -> Result<Option<Project>, String> {
+    let projects_file: ProjectsFile = read_yaml(&dir.join("projects.yaml"))?;
+    let entry = projects_file.projects.into_iter().find(|entry| {
+        let entry_name = if entry.name.trim().is_empty() {
+            Path::new(&entry.path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string()
+        } else {
+            entry.name.clone()
+        };
+        entry_name == name
+    });
+    let Some(entry) = entry else {
+        return Ok(None);
+    };
+    let global = load_global_map(dir)?;
+    Ok(Project::from_entry(entry, &global))
+}
+
 // ---------- YAML 小工具 ----------
 
 pub(crate) fn map_get_value<'a>(map: &'a serde_yaml::Mapping, key: &str) -> Option<&'a Value> {
-    map.get(&Value::String(key.to_string()))
+    map.get(Value::String(key.to_string()))
 }
 
 pub(crate) fn map_get_str(map: &serde_yaml::Mapping, key: &str) -> String {
@@ -261,4 +315,54 @@ pub(crate) fn find_entry_index(entries: &[Value], project: &str) -> Option<usize
         };
         name.to_lowercase() == key || (name.is_empty() && fallback.to_lowercase() == key)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_project_rescans_only_that_project() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "csman-load-project-{}-{nanos}",
+            std::process::id()
+        ));
+        let alpha = root.join("alpha");
+        let beta = root.join("beta");
+        fs::create_dir_all(&alpha).expect("create alpha");
+        fs::create_dir_all(&beta).expect("create beta");
+        fs::write(alpha.join("justfile"), "build:\n\techo build\n").expect("write alpha justfile");
+        fs::write(beta.join("justfile"), "test:\n\techo test\n").expect("write beta justfile");
+        let yaml = format!(
+            "projects:\n- name: alpha\n  path: {}\n- name: beta\n  path: {}\n",
+            alpha.display().to_string().replace('\\', "/"),
+            beta.display().to_string().replace('\\', "/")
+        );
+        fs::write(root.join("projects.yaml"), yaml).expect("write projects.yaml");
+
+        let first = load_project_in(&root, "alpha")
+            .expect("load project")
+            .expect("alpha exists");
+        assert_eq!(first.name, "alpha");
+        assert!(first.scripts.iter().any(|script| script.name == "build"));
+        assert!(!first.scripts.iter().any(|script| script.name == "lint"));
+
+        // 外部改了 justfile 后重读，只影响该项目的刷新结果
+        fs::write(
+            alpha.join("justfile"),
+            "build:\n\techo build\nlint:\n\techo lint\n",
+        )
+        .expect("rewrite alpha justfile");
+        let second = load_project_in(&root, "alpha")
+            .expect("reload project")
+            .expect("alpha still exists");
+        assert!(second.scripts.iter().any(|script| script.name == "lint"));
+        assert!(load_project_in(&root, "missing").expect("lookup missing").is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

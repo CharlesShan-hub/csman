@@ -134,6 +134,15 @@ impl TextInput {
         self.fill_height = fill;
     }
 
+    /// 更新占位提示（切换界面语言时刷新已创建的输入框）。
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let placeholder = placeholder.into();
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder;
+            cx.notify();
+        }
+    }
+
     pub fn content(&self) -> String {
         self.content.to_string()
     }

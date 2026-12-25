@@ -7,7 +7,8 @@ use gpui::{
 
 use crate::actions;
 use crate::app::{ConfirmKind, CsmanApp, MenuKind, NotePage, Overlay};
-use crate::row_actions;
+use crate::infra::i18n::{t, tf};
+use crate::ui::row_actions;
 use crate::theme::{
     ACCENT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, SELECTED, TEXT, WARN, alpha,
     color,
@@ -92,7 +93,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
                 .rounded(px(10.))
                 .border_1()
                 .border_color(alpha(WARN, 0.35))
-                .bg(color(0x332b_16u32))
+                .bg(color(0x0033_2b16_u32))
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -101,7 +102,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
                     div()
                         .text_size(px(12.))
                         .text_color(widgets::text_color(WARN))
-                        .child(format!("项目目录不存在：{}", project.path)),
+                        .child(tf("detail.dir_missing", &[("path", &project.path)])),
                 ),
         );
     }
@@ -149,13 +150,41 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
 /// 项目所有区块都空时的引导卡片：小猫 + 支持的功能清单 + 添加入口。
 fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
     let features: [(&str, &str, &str); 7] = [
-        ("terminal", "连接", "保存 SSH 地址与账号，一点就在新窗口发起连接"),
-        ("globe", "链接", "项目常用的网址，比如文档、仓库、控制台"),
-        ("database", "数据库", "数据库连接信息备忘，密码可加密保存"),
-        ("key", "密钥", "项目专属的密码、Token，按项目存放"),
-        ("folder-open", "打开方式", "常用目录一键在编辑器打开"),
-        ("route", "隧道", "frpc 配置文件一键启动"),
-        ("file-text", "备忘录", "Markdown 清单：部署步骤、排障记录随手记"),
+        (
+            "terminal",
+            t("detail.section.connections"),
+            t("detail.feature.connections_desc"),
+        ),
+        (
+            "globe",
+            t("detail.section.sites"),
+            t("detail.feature.sites_desc"),
+        ),
+        (
+            "database",
+            t("detail.section.databases"),
+            t("detail.feature.databases_desc"),
+        ),
+        (
+            "key",
+            t("detail.section.secrets"),
+            t("detail.feature.secrets_desc"),
+        ),
+        (
+            "folder-open",
+            t("detail.section.opens"),
+            t("detail.feature.opens_desc"),
+        ),
+        (
+            "route",
+            t("detail.section.tunnels"),
+            t("detail.feature.tunnels_desc"),
+        ),
+        (
+            "file-text",
+            t("detail.section.notes"),
+            t("detail.feature.notes_desc"),
+        ),
     ];
 
     let mut cells = div().mt(px(2.)).flex().flex_col().gap(px(6.)).w_full();
@@ -224,13 +253,13 @@ fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>)
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(widgets::text_color(TEXT))
-                .child("这个项目还空着"),
+                .child(t("detail.empty.title")),
         )
         .child(
             div()
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child("点右上角「＋」（或右键项目菜单）添加内容；这些功能都支持——"),
+                .child(t("detail.empty.desc")),
         )
         .child(cells)
         .child(
@@ -243,7 +272,7 @@ fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>)
                     div()
                         .text_size(px(11.))
                         .text_color(widgets::text_color(MUTED))
-                        .child("项目根目录放一个 justfile，recipe 会自动变成脚本按钮"),
+                        .child(t("detail.empty.justfile_hint")),
                 ),
         )
         .child(
@@ -256,7 +285,7 @@ fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>)
                         cx.notify();
                     }),
                 )
-                .child(widgets::primary_button("＋  添加内容")),
+                .child(widgets::primary_button(t("detail.empty.add_content"))),
         )
 }
 
@@ -281,7 +310,7 @@ fn empty_state(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .text_size(px(17.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(widgets::text_color(TEXT))
-                .child("从左侧选择或者新建项目"),
+                .child(t("detail.empty.select_hint")),
         )
         .child(
             div()
@@ -290,6 +319,6 @@ fn empty_state(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     this.open_overlay(Overlay::Project(None));
                     cx.notify();
                 }))
-                .child(widgets::primary_button("＋  添加项目")),
+                .child(widgets::primary_button(t("detail.empty.add_project"))),
         )
 }

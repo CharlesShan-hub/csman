@@ -5,6 +5,7 @@ use gpui::{Context, Div, FontWeight, ParentElement, Stateful, Styled, div, prelu
 
 use super::set_hint;
 use crate::app::{CsmanApp, NotePage};
+use crate::infra::i18n::{t, tf};
 use crate::theme::{ACCENT, BG, BORDER, CARD, CARD_HOVER, MUTED, TEXT, color};
 use crate::ui::markdown::render_markdown;
 use crate::ui::widgets;
@@ -19,7 +20,7 @@ fn save_note(
         let project = app
             .projects
             .get(app.selected.unwrap_or(usize::MAX))
-            .ok_or("请先选择一个项目")?;
+            .ok_or(t("detail.notes.select_project_first").to_string())?;
         (
             project.name.clone(),
             original
@@ -48,11 +49,11 @@ fn save_note(
     match index {
         Some(index) => {
             app.note_page = Some(NotePage::Reading(index));
-            Ok(format!("已保存备忘录「{title}」"))
+            Ok(tf("detail.notes.saved", &[("title", &title)]))
         }
         None => {
             app.note_page = None;
-            Ok(format!("已保存备忘录「{title}」"))
+            Ok(tf("detail.notes.saved", &[("title", &title)]))
         }
     }
 }
@@ -81,7 +82,7 @@ fn reading_view(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) ->
                 .mt(px(20.))
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child("备忘录不存在或已被删除"),
+                .child(t("detail.notes.missing")),
         );
     };
     let summary = note.summary();
@@ -124,10 +125,10 @@ fn reading_view(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) ->
                         .text_size(px(12.))
                         .text_color(widgets::text_color(TEXT))
                         .child(widgets::icon("pencil", 12., 0.7))
-                        .child("编辑")
+                        .child(t("detail.notes.edit"))
                         .hover(|style| style.bg(color(CARD_HOVER)))
                         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                            set_hint(this, *hovered, "修改这条备忘录");
+                            set_hint(this, *hovered, t("detail.notes.edit_hint"));
                             cx.notify();
                         }))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -173,7 +174,7 @@ fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
                 .and_then(|p| p.notes.get(i))
                 .map(|n| n.title.clone())
         })
-        .unwrap_or_else(|| "新建备忘录".into());
+        .unwrap_or_else(|| t("detail.notes.new_title").into());
 
     let mut page = page_shell().child(
         div()
@@ -210,7 +211,7 @@ fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(widgets::text_color(crate::theme::ON_ACCENT))
-                    .child("保存")
+                    .child(t("common.save"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         match save_note(this, original, cx) {
                             Ok(message) => this.status = message,
@@ -234,7 +235,7 @@ fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
             .mt(px(6.))
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child("支持 Markdown：# 标题、- 列表、1. 有序列表、``` 代码块、> 引用、--- 分割线"),
+            .child(t("detail.notes.markdown_hint")),
     );
     page
 }

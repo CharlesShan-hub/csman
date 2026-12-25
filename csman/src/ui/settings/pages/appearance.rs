@@ -3,6 +3,7 @@
 use gpui::{Context, Div, FontWeight, ParentElement, Stateful, Styled, div, prelude::*, px};
 
 use crate::app::CsmanApp;
+use crate::infra::i18n::t;
 use crate::theme::{
     self, ACCENT, ACCENT_DEEP, BORDER, CARD, CARD_HOVER, MUTED, ON_ACCENT, SELECTED, TEXT, color,
 };
@@ -14,8 +15,8 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let is_light = theme::palette(&current_theme).mode == "light";
 
     let mut page = div().flex().flex_col().child(super::page(
-        "界面",
-        "深色 / 浅色 / 跟随系统，点击后立即生效并保存到 config.yaml",
+        t("settings.appearance.title"),
+        t("settings.appearance.desc"),
     ));
 
     // 外观模式
@@ -25,7 +26,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .text_size(px(12.))
             .font_weight(FontWeight::BOLD)
             .text_color(widgets::text_color(TEXT))
-            .child("外观模式"),
+            .child(t("settings.appearance.mode_title")),
     );
     let mut segmented = div()
         .h(px(36.))
@@ -36,12 +37,71 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .gap(px(2.))
         .rounded(px(9.))
         .bg(color(CARD));
-    for (key, label) in [("dark", "深色"), ("light", "浅色"), ("system", "跟随系统")] {
+    for (key, label_key) in [
+        ("dark", "settings.appearance.mode_dark"),
+        ("light", "settings.appearance.mode_light"),
+        ("system", "settings.appearance.mode_system"),
+    ] {
         let selected = appearance == key;
         let selected_bg = if is_light { SELECTED } else { ACCENT_DEEP };
         let selected_fg = if is_light { TEXT } else { ON_ACCENT };
         let mut item = div()
             .id(("appearance-mode", widgets::hash_id("appearance-mode", key)))
+            .flex_1()
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(CARD_HOVER)))
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(t(label_key));
+        if selected {
+            item = item
+                .bg(color(selected_bg))
+                .text_color(widgets::text_color(selected_fg));
+        } else {
+            item = item.text_color(widgets::text_color(TEXT));
+        }
+        segmented = segmented.child(item.on_click(cx.listener(move |this, _, _, cx| {
+            this.apply_appearance(key);
+            cx.notify();
+        })));
+    }
+    page = page.child(segmented);
+
+    // 界面语言：语言名用各自语言原样展示，不随当前语言翻译
+    page = page.child(
+        div()
+            .mt(px(6.))
+            .mb(px(4.))
+            .text_size(px(12.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(widgets::text_color(TEXT))
+            .child(crate::infra::i18n::t("appearance.language.title")),
+    );
+    let mut languages = div()
+        .h(px(36.))
+        .mb(px(4.))
+        .p(px(3.))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .rounded(px(9.))
+        .bg(color(CARD));
+    let current_language = app.config.language();
+    let mut locale_codes = crate::infra::i18n::available_locales();
+    // 默认语言放最前，其余按代码排序
+    locale_codes.sort_by_key(|code| (*code != crate::infra::i18n::DEFAULT_LOCALE, *code));
+    for code in locale_codes {
+        let label = crate::infra::i18n::locale_native_name(code);
+        let selected = current_language == code;
+        let selected_bg = if is_light { SELECTED } else { ACCENT_DEEP };
+        let selected_fg = if is_light { TEXT } else { ON_ACCENT };
+        let mut item = div()
+            .id(("appearance-language", widgets::hash_id("appearance-language", code)))
             .flex_1()
             .h(px(30.))
             .flex()
@@ -60,12 +120,18 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         } else {
             item = item.text_color(widgets::text_color(TEXT));
         }
-        segmented = segmented.child(item.on_click(cx.listener(move |this, _, _, cx| {
-            this.apply_appearance(key);
-            cx.notify();
+        languages = languages.child(item.on_click(cx.listener(move |this, _, _, cx| {
+            this.apply_language(code, cx);
         })));
     }
-    page = page.child(segmented);
+    page = page.child(languages);
+    page = page.child(
+        div()
+            .mb(px(14.))
+            .text_size(px(11.))
+            .text_color(widgets::text_color(MUTED))
+            .child(crate::infra::i18n::t("appearance.language.desc")),
+    );
 
     // 自定义主题工具条：打开文件夹（首次生成模板）+ 重新扫描
     page = page.child(
@@ -80,28 +146,35 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .min_w(px(0.))
                     .text_size(px(12.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("把主题 JSON 放进 assets/custom/themes 即可出现在下方，同名文件会覆盖内置主题"),
+                    .child(t("settings.appearance.custom_themes_hint")),
             )
             .child(
-                theme_action_pill("打开主题文件夹").on_click(cx.listener(|this, _, _, cx| {
-                    this.open_theme_folder(cx);
-                })),
+                theme_action_pill(t("settings.appearance.open_theme_folder")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.open_theme_folder(cx);
+                    },
+                )),
             )
             .child(
-                theme_action_pill("重新扫描").on_click(cx.listener(|this, _, _, cx| {
-                    this.rescan_themes(cx);
-                })),
+                theme_action_pill(t("settings.appearance.rescan_themes")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.rescan_themes(cx);
+                    },
+                )),
             ),
     );
 
-    for (mode, title) in [("dark", "深色主题"), ("light", "浅色主题")] {
+    for (mode, title_key) in [
+        ("dark", "settings.appearance.dark_themes_title"),
+        ("light", "settings.appearance.light_themes_title"),
+    ] {
         page = page.child(
             div()
                 .mb(px(6.))
                 .text_size(px(12.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(widgets::text_color(MUTED))
-                .child(title),
+                .child(t(title_key)),
         );
         let palettes: Vec<theme::ThemePalette> = theme::palettes()
             .iter()
@@ -131,6 +204,7 @@ fn theme_card(
 ) -> impl IntoElement {
     let selected = app.config.theme_name() == palette.name;
     let name = palette.name;
+    let display_name = palette.display_name();
     let mode = palette.mode;
     let border = if selected { ACCENT } else { BORDER };
 
@@ -192,14 +266,14 @@ fn theme_card(
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(widgets::text_color(TEXT))
-                .child(name),
+                .child(display_name),
         )
         .when(palette.custom, |el| {
             el.child(
                 div()
                     .text_size(px(11.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("自定义"),
+                    .child(t("common.custom")),
             )
         })
         .when(selected, |el| {
@@ -207,7 +281,7 @@ fn theme_card(
                 div()
                     .text_size(px(11.))
                     .text_color(widgets::text_color(ACCENT))
-                    .child("当前"),
+                    .child(t("common.current")),
             )
         });
 

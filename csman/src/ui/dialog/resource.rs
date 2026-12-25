@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::infra::i18n::t;
 use gpui::{Context, Div};
 
 pub(super) fn site_form(
@@ -8,9 +9,9 @@ pub(super) fn site_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(input_field(app, "name", "链接名"))
-        .child(input_field(app, "url", "网址"))
-        .child(input_field(app, "description", "备注（可选）"));
+        .child(input_field(app, "name", t("dialog.shared.field_link_name")))
+        .child(input_field(app, "url", t("dialog.shared.field_url")))
+        .child(input_field(app, "description", t("dialog.shared.field_description_optional")));
 
     let footer = div()
         .flex()
@@ -20,7 +21,11 @@ pub(super) fn site_form(
         .child(save_button(Overlay::Site(index), cx));
 
     (
-        if index.is_some() { "修改链接" } else { "添加链接" },
+        if index.is_some() {
+            t("dialog.resource.title_edit_site")
+        } else {
+            t("dialog.resource.title_add_site")
+        },
         460.,
         body,
         footer,
@@ -33,13 +38,13 @@ pub(super) fn tunnel_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(input_field(app, "name", "隧道名"))
-        .child(browse_field(app, "config", "frpc 配置文件", "浏览", false, cx))
+        .child(input_field(app, "name", t("dialog.shared.field_tunnel_name")))
+        .child(browse_field(app, "config", t("dialog.shared.field_frpc_config"), t("dialog.shared.browse"), false, cx))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
-                .child("启动时会用 frpc -c 指定这个文件"),
+                .child(t("dialog.resource.tunnel_hint")),
         );
 
     let footer = div()
@@ -50,7 +55,11 @@ pub(super) fn tunnel_form(
         .child(save_button(Overlay::Tunnel(index), cx));
 
     (
-        if index.is_some() { "修改隧道" } else { "添加隧道" },
+        if index.is_some() {
+            t("dialog.resource.title_edit_tunnel")
+        } else {
+            t("dialog.resource.title_add_tunnel")
+        },
         460.,
         body,
         footer,
@@ -66,27 +75,27 @@ pub(super) fn secret_form(
     let has_value = secret.map(|s| s.has_value).unwrap_or(false);
 
     let mut body = div()
-        .child(input_field(app, "key", "键名"))
-        .child(input_field(app, "description", "备注（可选）"))
-        .child(input_field(app, "password", "密码（留空保持不变）"))
+        .child(input_field(app, "key", t("dialog.shared.field_key_name")))
+        .child(input_field(app, "description", t("dialog.shared.field_description_optional")))
+        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
                 .child(if has_value {
-                    "已保存密码；留空则保持不变，输入新密码会覆盖"
+                    t("dialog.shared.password_saved_hint")
                 } else {
-                    "密码保存在系统凭据管理器，不会写进 YAML"
+                    t("dialog.shared.password_credential_hint")
                 }),
         )
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
-                .child("密钥按「项目名/键名」存进系统凭据管理器"),
+                .child(t("dialog.resource.secret_store_hint")),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", "清除已保存的密码", cx));
+        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
     }
 
     let footer = div()
@@ -97,7 +106,11 @@ pub(super) fn secret_form(
         .child(save_button(Overlay::Secret(index), cx));
 
     (
-        if index.is_some() { "修改密钥" } else { "添加密钥" },
+        if index.is_some() {
+            t("dialog.resource.title_edit_secret")
+        } else {
+            t("dialog.resource.title_add_secret")
+        },
         460.,
         body,
         footer,
@@ -114,31 +127,31 @@ pub(super) fn database_form(
 
     let mut body = div()
         .child(two_col(
-            input_field(app, "name", "备忘名"),
-            input_field(app, "kind", "类型（如 postgres）"),
+            input_field(app, "name", t("dialog.shared.field_memo_name")),
+            input_field(app, "kind", t("dialog.shared.field_kind_example")),
         ))
         .child(two_col(
-            input_field(app, "host", "地址"),
-            input_field(app, "port", "端口"),
+            input_field(app, "host", t("dialog.shared.field_address")),
+            input_field(app, "port", t("dialog.shared.field_port")),
         ))
         .child(two_col(
-            input_field(app, "database", "库名"),
-            input_field(app, "username", "用户名"),
+            input_field(app, "database", t("dialog.shared.field_database_name")),
+            input_field(app, "username", t("dialog.shared.field_username")),
         ))
-        .child(input_field(app, "note", "备注（可选）"))
-        .child(input_field(app, "password", "密码（留空保持不变）"))
+        .child(input_field(app, "note", t("dialog.shared.field_description_optional")))
+        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
                 .child(if has_password {
-                    "已保存密码；留空则保持不变，输入新密码会覆盖"
+                    t("dialog.shared.password_saved_hint")
                 } else {
-                    "密码保存在系统凭据管理器，不会写进 YAML"
+                    t("dialog.shared.password_credential_hint")
                 }),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", "清除已保存的密码", cx));
+        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
     }
 
     let footer = div()
@@ -149,7 +162,11 @@ pub(super) fn database_form(
         .child(save_button(Overlay::Database(index), cx));
 
     (
-        if index.is_some() { "编辑数据库" } else { "添加数据库" },
+        if index.is_some() {
+            t("dialog.resource.title_edit_database")
+        } else {
+            t("dialog.resource.title_add_database")
+        },
         500.,
         body,
         footer,
@@ -170,17 +187,17 @@ pub(super) fn open_form(
     let editor_value = form_value(app, "editor", cx);
     let mut options = div()
         .mb(px(9.))
-        .child(widgets::field_label("编辑器"));
+        .child(widgets::field_label(t("dialog.shared.field_editor")));
     if app.editors.is_empty() {
         options = options.child(
             div()
                 .mb(px(4.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("还没有全局编辑器，可先到「设置 → 编辑器」里添加"),
+                .child(t("dialog.resource.no_editors_hint")),
         );
     }
-    let mut choices = vec![(String::new(), "（全局默认）".to_string())];
+    let mut choices = vec![(String::new(), t("dialog.resource.global_default").to_string())];
     choices.extend(
         app.editors
             .iter()
@@ -235,7 +252,7 @@ pub(super) fn open_form(
             .text_size(px(12.))
             .text_color(widgets::text_color(MUTED))
             .child(widgets::icon("plus", 12., 0.6))
-            .child("新建编辑器…")
+            .child(t("dialog.resource.new_editor"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.open_overlay(Overlay::Editor(None));
                 cx.notify();
@@ -243,9 +260,16 @@ pub(super) fn open_form(
     );
 
     let body = div()
-        .child(input_field(app, "name", "名称"))
+        .child(input_field(app, "name", t("dialog.shared.field_name")))
         .child(options)
-        .child(browse_field(app, "dir", "目录（相对项目根）", "浏览目录", true, cx));
+        .child(browse_field(
+            app,
+            "dir",
+            t("dialog.shared.field_dir_relative"),
+            t("dialog.shared.browse_dir"),
+            true,
+            cx,
+        ));
 
     let footer = div()
         .flex()
@@ -255,7 +279,11 @@ pub(super) fn open_form(
         .child(save_button(Overlay::Open(index), cx));
 
     (
-        if index.is_some() { "修改打开方式" } else { "添加打开方式" },
+        if index.is_some() {
+            t("dialog.resource.title_edit_open")
+        } else {
+            t("dialog.resource.title_add_open")
+        },
         460.,
         body,
         footer,

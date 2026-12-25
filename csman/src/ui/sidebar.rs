@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app::{CsmanApp, MenuKind, Overlay};
+use crate::infra::i18n::t;
 use crate::theme::{
     ACCENT, BORDER, CARD, CARD_HOVER, MUTED, SELECTED, SIDEBAR, SIDEBAR_WIDTH, TEXT, color,
 };
@@ -37,16 +38,29 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .gap(px(7.))
             .px(px(16.))
             .pt(px(14.))
+            .pb(px(10.))
             .child(
                 div()
                     .text_size(px(20.))
+                    .line_height(px(24.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(widgets::text_color(TEXT))
                     .child("csman"),
             )
             .child(
                 div()
+                    .h(px(18.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(color(BORDER))
+                    .bg(color(CARD))
                     .text_size(px(10.))
+                    .line_height(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(widgets::text_color(MUTED))
                     .child(format!("v{}", crate::theme::APP_VERSION)),
             )
@@ -63,9 +77,31 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 header_button("refresh-cw")
                     .id("refresh")
                     .on_click(cx.listener(|this, _, _, cx| {
+                        let window = this.window;
                         *this = CsmanApp::load();
+                        this.window = window;
+                        crate::apply_window_title(window, cx);
                         cx.notify();
                     })),
+            )
+            .child(
+                header_button("languages")
+                    .id("language-menu")
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        this.hint = if *hovered {
+                            t("sidebar.language_hint").to_string()
+                        } else {
+                            String::new()
+                        };
+                        cx.notify();
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            this.open_menu(MenuKind::Language, 0, event.position.x, event.position.y);
+                            cx.notify();
+                        }),
+                    ),
             )
             .child(
                 header_button("settings")
@@ -75,16 +111,6 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         cx.notify();
                     })),
             ),
-    );
-
-    panel = panel.child(
-        div()
-            .px(px(16.))
-            .pt(px(2.))
-            .pb(px(10.))
-            .text_size(px(10.))
-            .text_color(widgets::text_color(MUTED))
-            .child("项目环境管理器"),
     );
 
     // 搜索 + 添加
@@ -101,7 +127,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .id("toggle-hidden-items")
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         this.hint = if *hovered {
-                            "显示 / 隐藏已隐藏的分组与项目".to_string()
+                            t("sidebar.toggle_hidden_hint").to_string()
                         } else {
                             String::new()
                         };
@@ -166,9 +192,9 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(widgets::text_color(TEXT))
                         .child(if app.search.is_empty() {
-                            "还没有项目"
+                            t("sidebar.empty_no_projects")
                         } else {
-                            "没有匹配的项目"
+                            t("sidebar.empty_no_match")
                         }),
                 )
                 .child(
@@ -176,18 +202,16 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .text_size(px(11.))
                         .text_color(widgets::text_color(MUTED))
                         .child(if app.search.is_empty() {
-                            "点上方 ＋ 添加第一个项目"
+                            t("sidebar.empty_hint_add")
                         } else {
-                            "换个关键词试试"
+                            t("sidebar.empty_hint_search")
                         }),
                 ),
         );
     } else {
-        let mut group_index = 0usize;
-        for (group, indexes) in groups {
+        for (group_index, (group, indexes)) in groups.into_iter().enumerate() {
             let collapsed = app.collapsed.contains(&group);
             list = list.child(group_header(app, &group, indexes.len(), collapsed, group_index, cx));
-            group_index += 1;
             if collapsed {
                 continue;
             }
@@ -304,6 +328,14 @@ fn group_header(
     // 「未分组」是虚拟组，不提供隐藏 / 右键入口
     let can_hide = !group.is_empty() && group != "未分组";
     let hidden = group_hidden(app, group);
+    // 归档 / 未分组是数据哨兵，仅显示时翻译
+    let display_name = if is_archive {
+        t("common.archive").to_string()
+    } else if group == "未分组" {
+        t("common.ungrouped").to_string()
+    } else {
+        group_name
+    };
 
     let mut row = div()
         .id(("group", index))
@@ -341,7 +373,7 @@ fn group_header(
                         .text_size(px(10.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(widgets::text_color(MUTED))
-                        .child(group_name),
+                        .child(display_name),
                 ),
         )
         .child(

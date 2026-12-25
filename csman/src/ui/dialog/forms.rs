@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::infra::i18n::t;
+
 pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<CsmanApp>) {
     if app.form.as_ref().map(|form| form.overlay) == Some(overlay) {
         return;
@@ -48,7 +50,7 @@ pub(super) fn ensure_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context
             .unwrap_or_default();
         // 已声明过的选项各占一行；没有声明也给一行空位，方便直接添加
         for (index, item) in scope.iter().chain(std::iter::once(&String::new())).enumerate() {
-            let entity = cx.new(|cx| TextInput::new("选项", item.clone(), cx));
+            let entity = cx.new(|cx| TextInput::new(t("dialog.shared.field_option"), item.clone(), cx));
             initial.push((format!("scope_{index}"), item.clone()));
             fields.push((format!("scope_{index}"), entity));
         }
@@ -85,106 +87,106 @@ pub(super) fn form_specs(app: &CsmanApp, overlay: Overlay) -> Vec<(&'static str,
         Overlay::Project(index) => {
             let value = index.and_then(|i| app.projects.get(i));
             vec![
-                ("name", "项目名", value.map(|p| p.name.clone()).unwrap_or_default()),
-                ("path", "项目目录", value.map(|p| p.path.clone()).unwrap_or_default()),
-                ("group", "分组", value.map(|p| p.group.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_project_name"), value.map(|p| p.name.clone()).unwrap_or_default()),
+                ("path", t("dialog.shared.field_project_dir"), value.map(|p| p.path.clone()).unwrap_or_default()),
+                ("group", t("dialog.shared.field_group"), value.map(|p| p.group.clone()).unwrap_or_default()),
                 (
                     "description",
-                    "备注（可选）",
+                    t("dialog.shared.field_description_optional"),
                     value.map(|p| p.description.clone()).unwrap_or_default(),
                 ),
-                ("icon", "图标名（可选）", value.map(|p| p.icon.clone()).unwrap_or_default()),
-                ("color", "头像颜色（如 4f8cff）", value.map(|p| p.color.clone()).unwrap_or_default()),
+                ("icon", t("dialog.shared.field_icon_name_optional"), value.map(|p| p.icon.clone()).unwrap_or_default()),
+                ("color", t("dialog.shared.field_avatar_color"), value.map(|p| p.color.clone()).unwrap_or_default()),
                 // 图标搜索框：过滤内置全量名单，未下载的图标点击时联网拉取
-                ("icon_search", "搜索图标", String::new()),
+                ("icon_search", t("dialog.shared.field_search_icons"), String::new()),
             ]
         }
         Overlay::Connection(index) => {
             let value = index.and_then(|i| app.connections.get(i));
             vec![
-                ("name", "连接名", value.map(|c| c.name.clone()).unwrap_or_default()),
-                ("user", "用户名", value.map(|c| c.user.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_connection_name"), value.map(|c| c.name.clone()).unwrap_or_default()),
+                ("user", t("dialog.shared.field_username"), value.map(|c| c.user.clone()).unwrap_or_default()),
                 (
                     "host",
-                    "地址",
+                    t("dialog.shared.field_address"),
                     value.map(|c| c.host.clone()).unwrap_or_default(),
                 ),
                 (
                     "port",
-                    "端口（可选）",
+                    t("dialog.shared.field_port_optional"),
                     value
                         .and_then(|c| c.port.clone())
                         .unwrap_or_default(),
                 ),
-                ("url", "网址（可选）", value.map(|c| c.url.clone()).unwrap_or_default()),
-                ("password", "密码（留空保持不变）", String::new()),
+                ("url", t("dialog.shared.field_url_optional"), value.map(|c| c.url.clone()).unwrap_or_default()),
+                ("password", t("dialog.shared.field_password_keep"), String::new()),
             ]
         }
         Overlay::ProjectConnection => vec![
-            ("name", "连接名", String::new()),
-            ("user", "用户名", String::new()),
-            ("host", "地址", String::new()),
-            ("port", "端口（可选）", String::new()),
-            ("url", "网址（可选）", String::new()),
-            ("password", "密码（可选）", String::new()),
+            ("name", t("dialog.shared.field_connection_name"), String::new()),
+            ("user", t("dialog.shared.field_username"), String::new()),
+            ("host", t("dialog.shared.field_address"), String::new()),
+            ("port", t("dialog.shared.field_port_optional"), String::new()),
+            ("url", t("dialog.shared.field_url_optional"), String::new()),
+            ("password", t("dialog.shared.field_password_optional"), String::new()),
         ],
         Overlay::Editor(index) => {
             let value = index.and_then(|i| app.editors.get(i));
             vec![
-                ("name", "编辑器名", value.map(|e| e.name.clone()).unwrap_or_default()),
-                ("path", "可执行文件", value.map(|e| e.path.clone()).unwrap_or_default()),
-                ("args", "启动参数（可选）", value.map(|e| e.args.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_editor_name"), value.map(|e| e.name.clone()).unwrap_or_default()),
+                ("path", t("dialog.shared.field_executable"), value.map(|e| e.path.clone()).unwrap_or_default()),
+                ("args", t("dialog.shared.field_launch_args_optional"), value.map(|e| e.args.clone()).unwrap_or_default()),
             ]
         }
         Overlay::Site(index) => {
             let value = project.and_then(|p| index.and_then(|i| p.sites.get(i)));
             vec![
-                ("name", "链接名", value.map(|s| s.name.clone()).unwrap_or_default()),
-                ("url", "网址", value.map(|s| s.url.clone()).unwrap_or_default()),
-                ("description", "备注（可选）", value.map(|s| s.description.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_link_name"), value.map(|s| s.name.clone()).unwrap_or_default()),
+                ("url", t("dialog.shared.field_url"), value.map(|s| s.url.clone()).unwrap_or_default()),
+                ("description", t("dialog.shared.field_description_optional"), value.map(|s| s.description.clone()).unwrap_or_default()),
             ]
         }
         Overlay::Tunnel(index) => {
             let value = project.and_then(|p| index.and_then(|i| p.tunnels.get(i)));
             vec![
-                ("name", "隧道名", value.map(|t| t.name.clone()).unwrap_or_default()),
-                ("config", "frpc 配置文件", value.map(|t| t.config.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_tunnel_name"), value.map(|t| t.name.clone()).unwrap_or_default()),
+                ("config", t("dialog.shared.field_frpc_config"), value.map(|t| t.config.clone()).unwrap_or_default()),
             ]
         }
         Overlay::Secret(index) => {
             let value = project.and_then(|p| index.and_then(|i| p.secrets.get(i)));
             vec![
-                ("key", "键名", value.map(|s| s.key.clone()).unwrap_or_default()),
-                ("description", "备注（可选）", value.map(|s| s.description.clone()).unwrap_or_default()),
-                ("password", "密码（留空保持不变）", String::new()),
+                ("key", t("dialog.shared.field_key_name"), value.map(|s| s.key.clone()).unwrap_or_default()),
+                ("description", t("dialog.shared.field_description_optional"), value.map(|s| s.description.clone()).unwrap_or_default()),
+                ("password", t("dialog.shared.field_password_keep"), String::new()),
             ]
         }
         Overlay::Database(index) => {
             let value = project.and_then(|p| index.and_then(|i| p.databases.get(i)));
             vec![
-                ("name", "备忘名", value.map(|d| d.name.clone()).unwrap_or_default()),
-                ("kind", "类型（如 postgres）", value.map(|d| d.kind.clone()).unwrap_or_default()),
-                ("host", "地址", value.map(|d| d.host.clone()).unwrap_or_default()),
-                ("port", "端口", value.and_then(|d| d.port.clone()).unwrap_or_default()),
-                ("database", "库名", value.map(|d| d.database.clone()).unwrap_or_default()),
-                ("username", "用户名", value.map(|d| d.username.clone()).unwrap_or_default()),
-                ("note", "备注（可选）", value.map(|d| d.note.clone()).unwrap_or_default()),
-                ("password", "密码（留空保持不变）", String::new()),
+                ("name", t("dialog.shared.field_memo_name"), value.map(|d| d.name.clone()).unwrap_or_default()),
+                ("kind", t("dialog.shared.field_kind_example"), value.map(|d| d.kind.clone()).unwrap_or_default()),
+                ("host", t("dialog.shared.field_address"), value.map(|d| d.host.clone()).unwrap_or_default()),
+                ("port", t("dialog.shared.field_port"), value.and_then(|d| d.port.clone()).unwrap_or_default()),
+                ("database", t("dialog.shared.field_database_name"), value.map(|d| d.database.clone()).unwrap_or_default()),
+                ("username", t("dialog.shared.field_username"), value.map(|d| d.username.clone()).unwrap_or_default()),
+                ("note", t("dialog.shared.field_description_optional"), value.map(|d| d.note.clone()).unwrap_or_default()),
+                ("password", t("dialog.shared.field_password_keep"), String::new()),
             ]
         }
         Overlay::Open(index) => {
             let value = project.and_then(|p| index.and_then(|i| p.opens.get(i)));
             vec![
-                ("name", "名称", value.map(|o| o.name.clone()).unwrap_or_default()),
-                ("editor", "编辑器（留空用全局默认）", value.map(|o| o.editor.clone()).unwrap_or_default()),
-                ("dir", "目录（相对项目根）", value.map(|o| o.dir.clone()).unwrap_or_default()),
+                ("name", t("dialog.shared.field_name"), value.map(|o| o.name.clone()).unwrap_or_default()),
+                ("editor", t("dialog.shared.field_editor_keep_default"), value.map(|o| o.editor.clone()).unwrap_or_default()),
+                ("dir", t("dialog.shared.field_dir_relative"), value.map(|o| o.dir.clone()).unwrap_or_default()),
             ]
         }
         Overlay::ScriptNote(index) => {
             let value = project.and_then(|p| p.scripts.get(index));
             vec![(
                 "note",
-                "脚本备注（可选）",
+                t("dialog.shared.field_script_note_optional"),
                 value.map(|s| s.description.clone()).unwrap_or_default(),
             )]
         }
@@ -194,19 +196,19 @@ pub(super) fn form_specs(app: &CsmanApp, overlay: Overlay) -> Vec<(&'static str,
                 .and_then(|p| p.just_values.get(&name))
                 .cloned()
                 .unwrap_or_default();
-            vec![("var_value", "变量值（留空恢复 justfile 默认）", value)]
+            vec![("var_value", t("dialog.shared.field_var_value"), value)]
         }
         Overlay::BackupExport => vec![
-            ("password", "备份密码（至少 8 位）", String::new()),
-            ("hint", "口令提示（可选）", String::new()),
+            ("password", t("dialog.shared.field_backup_password_min"), String::new()),
+            ("hint", t("dialog.shared.field_hint_optional"), String::new()),
         ],
-        Overlay::BackupRestore => vec![("password", "备份密码", String::new())],
-        Overlay::ImportYaml => vec![("yaml", "粘贴 YAML 内容", app.import_text.clone())],
+        Overlay::BackupRestore => vec![("password", t("dialog.shared.field_backup_password"), String::new())],
+        Overlay::ImportYaml => vec![("yaml", t("dialog.shared.field_yaml_content"), app.import_text.clone())],
         // 设置页新建分组：空名。重命名分支的重命名拦截在保存时做（validate_group_name）
-        Overlay::GroupCreate => vec![("group_name", "分组名", String::new())],
+        Overlay::GroupCreate => vec![("group_name", t("dialog.shared.field_group_name"), String::new())],
         Overlay::GroupRename => vec![(
             "group_name",
-            "新分组名",
+            t("dialog.shared.field_new_group_name"),
             app.rename_group_source.clone().unwrap_or_default(),
         )],
         _ => Vec::new(),

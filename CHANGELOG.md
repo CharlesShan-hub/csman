@@ -3,6 +3,26 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.14.0] - 2026-12-25 - 国际化与体验优化
+
+### 新增
+
+- 国际化：界面、弹窗、状态栏、报错与 CLI 输出全部支持中英文切换，文案按语言维护在 `assets/locales/<语言>.json`，新增语言只需放入一份同格式 JSON
+- 语言切换：设置页新增「界面语言」、侧栏新增语言快捷按钮，点击即时生效并保存；新增 `csman-cli language list / set`，方便脚本或 AI 切换与恢复语言
+- 主题名称本地化：主题 JSON 支持 `name_<语言>` 显示名，内置主题已补充英文名，缺失时回退默认 `name`
+- 网络代理：检查更新、下载版本、GitHub 连通性测试与图标拉取统一支持代理，优先级 `config.yaml` 的 `proxy` > 环境变量 > Windows 系统代理 > 直连（Linux / macOS 走配置或环境变量），支持 HTTP / SOCKS5
+- 单项目刷新：项目右键菜单新增「刷新项目」，只重载该项目的 YAML、justfile 脚本与连接，不影响其它项目和当前配置
+
+### 变更
+
+- 系统窗口标题改为 `csman · <当前语言介绍>`，侧栏不再单独占一行显示介绍
+- CLI 帮助、用法提示、错误消息随语言切换；子命令、参数、退出码、`--json` 结构以及 YAML 数据、图标名、主题标识等保持不变
+- 整理源码结构：共享模块归入 `src/infra/`，行内动作目录归入 `src/ui/`，不改变功能
+
+### 修复
+
+- 支持 Windows 下使用 WSL UNC 路径（`\\wsl.localhost\<发行版>\...`）的项目：打开目录时直接交给资源管理器并反馈启动失败；VS Code 系编辑器改用 `--remote wsl+<发行版>` 打开；终端与脚本按对应发行版进入 Linux 目录执行
+
 ## [0.13.0] - 2026-12-24 - CLI 回归
 
 ### 新增
@@ -323,6 +343,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.14.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.14.0
 [0.13.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.13.0
 [0.12.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.12.0
 [0.11.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.11.0

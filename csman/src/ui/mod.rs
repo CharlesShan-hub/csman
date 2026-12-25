@@ -6,6 +6,7 @@ pub mod input;
 pub mod install;
 pub mod markdown;
 pub mod menu;
+pub mod row_actions;
 pub mod settings;
 pub mod sidebar;
 pub mod widgets;

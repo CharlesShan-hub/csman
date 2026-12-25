@@ -12,8 +12,9 @@ use rand::RngCore;
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
+use crate::infra::i18n::{t, tf};
 use crate::model;
-use crate::secrets;
+use crate::infra::secrets;
 
 const FORMAT: &str = "csman-backup";
 const FORMAT_VERSION: i64 = 1;
@@ -115,7 +116,8 @@ fn derive(password: &str, salt: &[u8]) -> [u8; 32] {
 }
 
 fn create_cipher(password: &str, salt: &[u8]) -> Result<Aes256Gcm, String> {
-    Aes256Gcm::new_from_slice(&derive(password, salt)).map_err(|_| "备份密码处理失败".to_string())
+    Aes256Gcm::new_from_slice(&derive(password, salt))
+        .map_err(|_| t("backup.password_process_failed").to_string())
 }
 
 // ---------- 收集 / 还原 ----------
@@ -126,13 +128,23 @@ fn collect_files() -> Result<Map<String, Value>, String> {
     for name in BACKUP_FILES {
         let path = dir.join(name);
         if path.is_file() {
-            let text = fs::read_to_string(&path)
-                .map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+            let text = fs::read_to_string(&path).map_err(|e| {
+                tf(
+                    "backup.read_failed",
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
+                )
+            })?;
             files.insert(name.to_string(), Value::String(text));
         }
     }
     if files.is_empty() {
-        return Err(format!("没有可备份的配置文件（{}）", dir.display()));
+        return Err(tf(
+            "backup.no_config_files",
+            &[("path", &dir.display().to_string())],
+        ));
     }
     Ok(files)
 }
@@ -182,22 +194,20 @@ fn restore_passwords(data: &Value) -> usize {
             };
             let service = secrets::service(project);
             for (key, value) in items {
-                if let Some(value) = value.as_str().filter(|v| !v.is_empty()) {
-                    if secrets::set(&service, key, value).is_ok() {
+                if let Some(value) = value.as_str().filter(|v| !v.is_empty())
+                    && secrets::set(&service, key, value).is_ok() {
                         count += 1;
                     }
-                }
             }
         }
     }
     if let Some(connections) = data.get("connections").and_then(Value::as_object) {
         let service = secrets::global_service();
         for (name, value) in connections {
-            if let Some(value) = value.as_str().filter(|v| !v.is_empty()) {
-                if secrets::set(&service, name, value).is_ok() {
+            if let Some(value) = value.as_str().filter(|v| !v.is_empty())
+                && secrets::set(&service, name, value).is_ok() {
                     count += 1;
                 }
-            }
         }
     }
     count
@@ -228,7 +238,8 @@ pub fn read_info(src: &Path) -> Result<BackupInfo, String> {
 
 pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupResult, String> {
     if password.chars().count() < MIN_PASSWORD {
-        return Err(format!("备份密码至少 {MIN_PASSWORD} 位"));
+        let min = MIN_PASSWORD.to_string();
+        return Err(tf("backup.password_too_short", &[("min", &min)]));
     }
     // 与 GUI / CLI 的 YAML 写入共用文件锁，避免备份到写了一半的配置。
     let _lock = model::lock_writes()?;
@@ -245,10 +256,15 @@ pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupRe
     rand::thread_rng().fill_bytes(&mut salt);
     rand::thread_rng().fill_bytes(&mut nonce);
     let cipher = create_cipher(password, &salt)?;
-    let plain = serde_json::to_vec(&payload).map_err(|e| format!("整理备份内容失败：{e}"))?;
+    let plain = serde_json::to_vec(&payload).map_err(|e| {
+        tf(
+            "backup.prepare_failed",
+            &[("error", &e.to_string())],
+        )
+    })?;
     let encrypted = cipher
         .encrypt(Nonce::from_slice(&nonce), plain.as_slice())
-        .map_err(|_| "加密备份失败".to_string())?;
+        .map_err(|_| t("backup.encrypt_failed").to_string())?;
 
     let wrapper = json!({
         "format": FORMAT,
@@ -265,7 +281,12 @@ pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupRe
         "nonce": B64.encode(nonce),
         "payload": B64.encode(encrypted),
     });
-    let text = serde_json::to_string_pretty(&wrapper).map_err(|e| format!("生成备份失败：{e}"))?;
+    let text = serde_json::to_string_pretty(&wrapper).map_err(|e| {
+        tf(
+            "backup.generate_failed",
+            &[("error", &e.to_string())],
+        )
+    })?;
     atomic_write(dest, &text)?;
 
     let passwords = payload.get("passwords").cloned().unwrap_or(Value::Null);
@@ -301,23 +322,23 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
         .and_then(|kdf| kdf.get("salt"))
         .and_then(Value::as_str)
         .and_then(|text| B64.decode(text).ok())
-        .ok_or("备份密码错误或文件已损坏")?;
+        .ok_or(t("backup.bad_password"))?;
     let nonce = wrapper
         .get("nonce")
         .and_then(Value::as_str)
         .and_then(|text| B64.decode(text).ok())
-        .ok_or("备份密码错误或文件已损坏")?;
+        .ok_or(t("backup.bad_password"))?;
     let blob = wrapper
         .get("payload")
         .and_then(Value::as_str)
         .and_then(|text| B64.decode(text).ok())
-        .ok_or("备份密码错误或文件已损坏")?;
+        .ok_or(t("backup.bad_password"))?;
     let cipher = create_cipher(password, &salt)?;
     let plain = cipher
         .decrypt(Nonce::from_slice(&nonce), blob.as_slice())
-        .map_err(|_| "备份密码错误或文件已损坏".to_string())?;
-    let payload: Value =
-        serde_json::from_slice(&plain).map_err(|_| "备份密码错误或文件已损坏".to_string())?;
+        .map_err(|_| t("backup.bad_password").to_string())?;
+    let payload: Value = serde_json::from_slice(&plain)
+        .map_err(|_| t("backup.bad_password").to_string())?;
 
     let mut files = Map::new();
     if let Some(items) = payload.get("files").and_then(Value::as_object) {
@@ -330,7 +351,7 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
         }
     }
     if files.is_empty() {
-        return Err("备份里没有 csman 配置文件".into());
+        return Err(t("backup.no_files_in_backup").into());
     }
 
     // 覆盖留底、写回配置与恢复凭据全程持锁，避免与并发写入交错。
@@ -344,13 +365,27 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
     let mut backup_dir = String::new();
     if !existing.is_empty() {
         let target = dir.join(format!("restore-bak-{stamp}"));
-        fs::create_dir_all(&target)
-            .map_err(|e| format!("创建 {} 失败：{e}", target.display()))?;
+        fs::create_dir_all(&target).map_err(|e| {
+            tf(
+                "backup.create_dir_failed",
+                &[
+                    ("path", &target.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })?;
         for name in &existing {
             let from = dir.join(name.as_str());
             let to = target.join(name.as_str());
-            fs::copy(&from, &to)
-                .map_err(|e| format!("备份 {} 失败：{e}", from.display()))?;
+            fs::copy(&from, &to).map_err(|e| {
+                tf(
+                    "backup.copy_failed",
+                    &[
+                        ("path", &from.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
+                )
+            })?;
         }
         backup_dir = target.display().to_string();
     }
@@ -377,32 +412,68 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
 
 fn load_wrapper(src: &Path) -> Result<Value, String> {
     if !src.is_file() {
-        return Err(format!("备份文件不存在：{}", src.display()));
+        return Err(tf(
+            "backup.file_not_found",
+            &[("path", &src.display().to_string())],
+        ));
     }
-    let text = fs::read_to_string(src).map_err(|_| "不是有效的 csman 备份文件".to_string())?;
+    let text = fs::read_to_string(src)
+        .map_err(|_| t("backup.invalid_file").to_string())?;
     let wrapper: Value =
-        serde_json::from_str(&text).map_err(|_| "不是有效的 csman 备份文件".to_string())?;
+        serde_json::from_str(&text).map_err(|_| t("backup.invalid_file").to_string())?;
     if wrapper.get("format").and_then(Value::as_str) != Some(FORMAT) {
-        return Err("不是 csman 备份文件".into());
+        return Err(t("backup.not_backup_file").into());
     }
     let version = wrapper.get("version").and_then(Value::as_i64).unwrap_or(0);
     if version > FORMAT_VERSION {
-        return Err("备份由更高版本的 csman 创建，请先升级".into());
+        return Err(t("backup.version_too_new").into());
     }
     if !wrapper.get("payload").map(Value::is_string).unwrap_or(false) {
-        return Err("备份文件缺少内容".into());
+        return Err(t("backup.missing_payload").into());
     }
     Ok(wrapper)
 }
 
 fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("创建 {} 失败：{e}", dir.display()))?;
+        fs::create_dir_all(dir).map_err(|e| {
+            tf(
+                "backup.create_dir_failed",
+                &[
+                    ("path", &dir.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    fs::write(&tmp, text).map_err(|e| format!("写入 {} 失败：{e}", tmp.display()))?;
+    fs::write(&tmp, text).map_err(|e| {
+        tf(
+            "backup.write_failed",
+            &[
+                ("path", &tmp.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })?;
     if path.exists() {
-        fs::remove_file(path).map_err(|e| format!("覆盖 {} 失败：{e}", path.display()))?;
+        fs::remove_file(path).map_err(|e| {
+            tf(
+                "backup.overwrite_failed",
+                &[
+                    ("path", &path.display().to_string()),
+                    ("error", &e.to_string()),
+                ],
+            )
+        })?;
     }
-    fs::rename(&tmp, path).map_err(|e| format!("写入 {} 失败：{e}", path.display()))
+    fs::rename(&tmp, path).map_err(|e| {
+        tf(
+            "backup.write_failed",
+            &[
+                ("path", &path.display().to_string()),
+                ("error", &e.to_string()),
+            ],
+        )
+    })
 }

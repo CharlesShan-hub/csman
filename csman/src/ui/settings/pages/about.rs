@@ -5,12 +5,13 @@ use gpui::{
 };
 
 use crate::app::CsmanApp;
+use crate::infra::i18n::{t, tf};
 use crate::theme::{
     ACCENT, APP_VERSION, BORDER, CARD, CARD_HOVER, DANGER, GITHUB_URL, LUCIDE_URL, MUTED, TEXT,
     WARN, color,
 };
 use crate::ui::widgets;
-use crate::updater;
+use crate::infra::updater;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     div()
@@ -39,15 +40,15 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .p(px(14.))
                 .child(feature_line(
                     "package",
-                    "项目、脚本、SSH、密码、链接 —— 一个入口全收拢",
+                    t("settings.about.feature_1"),
                 ))
                 .child(feature_line(
                     "cable",
-                    "连接全局注册、项目按名字引用，改一处全局生效",
+                    t("settings.about.feature_2"),
                 ))
                 .child(feature_line(
                     "shield-check",
-                    "密码保存在系统凭据管理器，备份文件 AES-256 加密",
+                    t("settings.about.feature_3"),
                 )),
         )
         .child(update_section(app, cx))
@@ -95,18 +96,21 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(title("更新"))
-                .child(version_pill(&format!("当前 v{APP_VERSION}")))
+                .child(title(t("settings.about.update_title")))
+                .child(version_pill(&tf(
+                    "settings.about.current_version",
+                    &[("version", APP_VERSION)],
+                )))
                 .child(div().flex_1())
                 .child(ping_result(&app.ping))
                 .child(secondary_button(
                     "update-ping",
-                    "连通性测试",
+                    t("settings.about.ping_test"),
                     cx.listener(|app, _, _, cx| app.ping_github(cx)),
                 ))
                 .child(secondary_button(
                     "update-open-release",
-                    "发布页",
+                    t("settings.about.release_page"),
                     move |_, _, cx| cx.open_url(&releases_url),
                 )),
         );
@@ -117,28 +121,35 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .child(status_line(
                     "refresh-cw",
                     MUTED,
-                    "还没检查过更新；检查与下载都在后台进行，不影响当前窗口。",
+                    t("settings.about.update_idle"),
                 ))
                 .child(actions(vec![pill(
                     "update-check",
-                    "检查更新",
+                    t("settings.about.check_update"),
                     false,
                     cx.listener(|app, _, _, cx| app.check_for_update(cx)),
                 )]));
         }
         updater::Phase::Checking => {
-            section = section.child(status_line("refresh-cw", MUTED, "正在检查更新…"));
+            section = section.child(status_line(
+                "refresh-cw",
+                MUTED,
+                t("settings.about.checking"),
+            ));
         }
         updater::Phase::UpToDate(latest) => {
             section = section
                 .child(status_line(
                     "check",
                     ACCENT,
-                    &format!("已是最新版本。当前 v{APP_VERSION}，GitHub 最新 v{latest}。"),
+                    &tf(
+                        "settings.about.up_to_date",
+                        &[("current", APP_VERSION), ("latest", latest.as_str())],
+                    ),
                 ))
                 .child(actions(vec![pill(
                     "update-check-again",
-                    "再次检查",
+                    t("settings.about.check_again"),
                     false,
                     cx.listener(|app, _, _, cx| app.check_for_update(cx)),
                 )]));
@@ -148,14 +159,14 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .child(status_line(
                     "cloud",
                     ACCENT,
-                    &format!(
-                        "发现新版本 {}；下载完成后自动替换程序文件，重启即生效。",
-                        info.tag
+                    &tf(
+                        "settings.about.update_available",
+                        &[("tag", info.tag.as_str())],
                     ),
                 ))
                 .child(actions(vec![pill(
                     "update-download",
-                    "下载并更新",
+                    t("settings.about.download_and_update"),
                     true,
                     cx.listener(|app, _, _, cx| app.download_update(cx)),
                 )]));
@@ -165,44 +176,56 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 Some(total) if total > 0 => status_line(
                     "refresh-cw",
                     MUTED,
-                    &format!("下载中 {:.1} / {:.1} MB", mb(received), mb(total)),
+                    &tf(
+                        "settings.about.downloading_total",
+                        &[
+                            ("received", &format!("{:.1}", mb(received))),
+                            ("total", &format!("{:.1}", mb(total))),
+                        ],
+                    ),
                 ),
                 _ => status_line(
                     "refresh-cw",
                     MUTED,
-                    &format!("下载中 {:.1} MB", mb(received)),
+                    &tf(
+                        "settings.about.downloading",
+                        &[("received", &format!("{:.1}", mb(received)))],
+                    ),
                 ),
             });
             if let Some(total) = total.filter(|&value| value > 0) {
                 section = section.child(progress_bar(received as f32 / total as f32));
             }
-            section = section.child(muted_hint(
-                "下载完成后会自动替换程序文件，别急着关窗口。",
-            ));
+            section = section.child(muted_hint(t("settings.about.downloading_hint")));
         }
         updater::Phase::Ready { tag, size } => {
+            let size_mb = format!("{:.1}", mb(size));
             section = section
                 .child(status_line(
                     "check",
                     ACCENT,
-                    &format!(
-                        "{tag}（{:.1} MB）已就位，当前会话仍是旧版本。点「立即重启」马上换新版，不点的话下次打开生效。",
-                        mb(size)
+                    &tf(
+                        "settings.about.update_ready",
+                        &[("tag", tag.as_str()), ("size", &size_mb)],
                     ),
                 ))
                 .child(actions(vec![pill(
                     "update-restart",
-                    "立即重启",
+                    t("settings.about.restart_now"),
                     true,
                     cx.listener(|app, _, _, _| app.restart_now()),
                 )]));
         }
         updater::Phase::Failed(err) => {
             section = section
-                .child(status_line("triangle-alert", DANGER, &format!("更新失败：{err}")))
+                .child(status_line(
+                    "triangle-alert",
+                    DANGER,
+                    &tf("settings.about.update_failed", &[("error", err.as_str())]),
+                ))
                 .child(actions(vec![pill(
                     "update-retry",
-                    "重试",
+                    t("common.retry"),
                     false,
                     cx.listener(|app, _, _, cx| app.check_for_update(cx)),
                 )]));
@@ -231,27 +254,37 @@ fn component_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(title("组件检查"))
-                .child(version_pill(&format!("同版本 v{APP_VERSION} 补齐"))),
+                .child(title(t("settings.about.components_title")))
+                .child(version_pill(&tf(
+                    "settings.about.components_version",
+                    &[("version", APP_VERSION)],
+                ))),
         );
 
     for state in &app.components {
         let component = state.component;
         let text = match (state.ok, state.size) {
-            (true, Some(size)) => format!(
-                "{}（{}）· {} · 就位",
-                component.label,
-                component.file_name,
-                file_size_text(size)
+            (true, Some(size)) => tf(
+                "settings.about.component_ok",
+                &[
+                    ("label", component.label()),
+                    ("file", component.file_name),
+                    ("size", &file_size_text(size)),
+                ],
             ),
-            (false, Some(size)) => format!(
-                "{}（{}）· {} · 不完整（至少需要 {}）",
-                component.label,
-                component.file_name,
-                file_size_text(size),
-                file_size_text(component.min_bytes)
+            (false, Some(size)) => tf(
+                "settings.about.component_incomplete",
+                &[
+                    ("label", component.label()),
+                    ("file", component.file_name),
+                    ("size", &file_size_text(size)),
+                    ("min", &file_size_text(component.min_bytes)),
+                ],
             ),
-            _ => format!("{}（{}）· 缺失", component.label, component.file_name),
+            _ => tf(
+                "settings.about.component_missing",
+                &[("label", component.label()), ("file", component.file_name)],
+            ),
         };
         section = section.child(if state.ok {
             status_line("check", ACCENT, &text)
@@ -265,33 +298,40 @@ fn component_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             status_line(
                 "triangle-alert",
                 WARN,
-                "检测到组件缺失或不完整；点「拉取补齐」从同版本发布包取回。",
+                t("settings.about.components_missing_hint"),
             )
         } else {
             status_line(
                 "check",
                 MUTED,
-                "随主程序同行的组件都在位；缺失时可用同版本发布包补齐。",
+                t("settings.about.components_ok_hint"),
             )
         }),
         updater::RepairPhase::Repairing => section.child(status_line(
             "refresh-cw",
             MUTED,
-            "正在下载同版本发布包并补齐组件…",
+            t("settings.about.components_repairing"),
         )),
         updater::RepairPhase::Done(message) => {
             section.child(status_line("check", ACCENT, message))
         }
         updater::RepairPhase::Failed(err) => {
-            section.child(status_line("triangle-alert", DANGER, &format!("补齐失败：{err}")))
+            section.child(status_line(
+                "triangle-alert",
+                DANGER,
+                &tf(
+                    "settings.about.components_repair_failed",
+                    &[("error", err.as_str())],
+                ),
+            ))
         }
     };
 
     if missing && !matches!(app.component_repair, updater::RepairPhase::Repairing) {
         let label = if matches!(app.component_repair, updater::RepairPhase::Failed(_)) {
-            "重新拉取"
+            t("settings.about.repair_retry")
         } else {
-            "拉取补齐"
+            t("settings.about.repair_fetch")
         };
         section = section.child(actions(vec![pill(
             "components-repair",
@@ -440,16 +480,26 @@ fn links_row(cx: &mut Context<CsmanApp>) -> Div {
         .items_center()
         .justify_center()
         .gap(px(8.))
-        .child(link_button("about-github", "GitHub 仓库", GITHUB_URL, cx))
+        .child(link_button(
+            "about-github",
+            t("settings.about.link_github_repo"),
+            GITHUB_URL,
+            cx,
+        ))
         .child(dot())
         .child(link_button(
             "about-icons",
-            "图标素材 · iconfont 猫猫合集",
+            t("settings.about.link_icons"),
             crate::theme::ICON_URL,
             cx,
         ))
         .child(dot())
-        .child(link_button("about-lucide", "Lucide（ISC）", LUCIDE_URL, cx))
+        .child(link_button(
+            "about-lucide",
+            t("settings.about.link_lucide"),
+            LUCIDE_URL,
+            cx,
+        ))
 }
 
 fn dot() -> Div {
@@ -492,9 +542,12 @@ fn mb(bytes: u64) -> f64 {
 fn ping_result(phase: &updater::PingPhase) -> Div {
     match phase {
         updater::PingPhase::Idle => div(),
-        updater::PingPhase::Testing => ping_pill(MUTED, "测试中…"),
-        updater::PingPhase::Done(ms) => ping_pill(ping_color(*ms), &format!("GitHub {ms} ms")),
-        updater::PingPhase::Failed(_) => ping_pill(DANGER, "不可达"),
+        updater::PingPhase::Testing => ping_pill(MUTED, t("settings.about.ping_testing")),
+        updater::PingPhase::Done(ms) => ping_pill(
+            ping_color(*ms),
+            &tf("settings.about.ping_ms", &[("ms", &ms.to_string())]),
+        ),
+        updater::PingPhase::Failed(_) => ping_pill(DANGER, t("settings.about.ping_unreachable")),
     }
 }
 

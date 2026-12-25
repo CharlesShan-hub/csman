@@ -4,21 +4,22 @@ use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px}
 
 use super::{card, empty_line, head};
 use crate::app::{ConfirmKind, CsmanApp, Overlay};
+use crate::infra::i18n::t;
 use crate::theme::{ACCENT, MUTED, SELECTED, TEXT};
 use crate::ui::widgets;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let count = app.editors.len();
     let page = div().flex().flex_col().child(head(
-        "编辑器",
-        "勾选即全局默认，csman open 与「编辑器打开」立即生效",
+        t("settings.editors.title"),
+        t("settings.editors.desc"),
         Some(count),
         Some(Overlay::Editor(None)),
         cx,
     ));
 
     if app.editors.is_empty() {
-        return page.child(empty_line("还没有注册编辑器，点右上角的加号添加"));
+        return page.child(empty_line(t("settings.editors.empty")));
     }
 
     let default_name = app.config.editor_name();
@@ -36,7 +37,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         let mut right = div().flex().items_center().gap(px(2.));
         if is_default {
             right = right.child(div().mr(px(4.)).child(widgets::pill(
-                "默认",
+                t("settings.default"),
                 ACCENT,
                 SELECTED,
             )));

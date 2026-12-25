@@ -5,6 +5,7 @@ use gpui::{
     linear_color_stop, linear_gradient, prelude::*, px, svg,
 };
 
+use crate::infra::i18n::t;
 use crate::theme::{
     self, ACCENT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, ON_ACCENT, TEXT,
     alpha, avatar_color, color, hsla, readable_on,
@@ -299,7 +300,7 @@ pub fn banner(logo_name: &str, theme_name: &str, width: f32, height: f32, versio
                             div()
                                 .text_size(px(11.))
                                 .text_color(text_color(colors.sub))
-                                .child("项目环境管理器 · 一个入口管理所有项目"),
+                                .child(t("widgets.banner_tagline")),
                         ),
                 ),
         )

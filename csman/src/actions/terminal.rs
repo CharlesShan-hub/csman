@@ -2,6 +2,7 @@
 //! SSH 见 ssh.rs，脚本运行见 script_run.rs。
 
 use super::*;
+use crate::infra::i18n::tf;
 
 // ---------- 终端 ----------
 
@@ -36,6 +37,9 @@ fn terminal_spec(config: &ConfigFile) -> (String, String) {
 
 pub(crate) fn to_wsl_path(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
+    if let Some(wsl) = super::wsl::parse_wsl_unc(&text) {
+        return Some(wsl.linux_path);
+    }
     let mut chars = text.chars();
     let drive = chars.next()?;
     if !drive.is_ascii_alphabetic() || chars.next()? != ':' {
@@ -45,10 +49,43 @@ pub(crate) fn to_wsl_path(path: &Path) -> Option<String> {
     Some(format!("/mnt/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/")))
 }
 
+/// 以 `wsl.exe` 参数进入指定 WSL 目录执行命令。
+fn wsl_shell_args(wsl: &super::wsl::WslPath, command: &str) -> Vec<String> {
+    vec![
+        "-d".into(),
+        wsl.distro.clone(),
+        "--cd".into(),
+        wsl.linux_path.clone(),
+        "bash".into(),
+        "-lic".into(),
+        format!("{command}; exec bash"),
+    ]
+}
+
+/// 把 Windows 路径转成终端里可用的形式（统一反斜杠）。
+fn windows_cwd_text(cwd: &Path) -> String {
+    cwd.to_string_lossy().replace('/', "\\")
+}
+
+fn powershell_literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
 fn terminal_argv(kind: &str, exe: &str, cwd: &Path, command: &str) -> Vec<String> {
     let exe_is_file = Path::new(exe).is_file();
+    let wsl_unc = super::wsl::parse_wsl_unc(&cwd.to_string_lossy());
     match kind {
         "wt" => {
+            if let Some(wsl) = &wsl_unc {
+                if exe_is_file || which("wt").is_some() {
+                    let mut argv = vec![exe.to_string(), "wsl.exe".into()];
+                    argv.extend(wsl_shell_args(wsl, command));
+                    return argv;
+                }
+                let mut argv = vec!["wsl".into()];
+                argv.extend(wsl_shell_args(wsl, command));
+                return argv;
+            }
             if exe_is_file || which("wt").is_some() {
                 vec![
                     exe.to_string(),
@@ -63,42 +100,64 @@ fn terminal_argv(kind: &str, exe: &str, cwd: &Path, command: &str) -> Vec<String
             }
         }
         "pwsh" => {
+            let command = if wsl_unc.is_some() {
+                format!(
+                    "Set-Location -LiteralPath {}; {command}",
+                    powershell_literal(&windows_cwd_text(cwd))
+                )
+            } else {
+                command.to_string()
+            };
             if exe_is_file || which("pwsh").is_some() {
-                vec![
-                    exe.to_string(),
-                    "-NoExit".into(),
-                    "-Command".into(),
-                    command.to_string(),
-                ]
+                vec![exe.to_string(), "-NoExit".into(), "-Command".into(), command]
             } else {
                 vec![
                     "powershell".into(),
                     "-NoExit".into(),
                     "-Command".into(),
-                    command.to_string(),
+                    command,
                 ]
             }
         }
-        "powershell" => vec![
-            if exe_is_file { exe.to_string() } else { "powershell".into() },
-            "-NoExit".into(),
-            "-Command".into(),
-            command.to_string(),
-        ],
-        "wsl" => {
-            let linux_cwd = to_wsl_path(cwd).unwrap_or_else(|| "/".into());
+        "powershell" => {
+            let command = if wsl_unc.is_some() {
+                format!(
+                    "Set-Location -LiteralPath {}; {command}",
+                    powershell_literal(&windows_cwd_text(cwd))
+                )
+            } else {
+                command.to_string()
+            };
             vec![
-                if exe_is_file || which("wsl").is_some() {
+                if exe_is_file {
                     exe.to_string()
                 } else {
-                    "wsl".into()
+                    "powershell".into()
                 },
-                "--cd".into(),
-                linux_cwd,
-                "bash".into(),
-                "-lic".into(),
-                format!("{command}; exec bash"),
+                "-NoExit".into(),
+                "-Command".into(),
+                command,
             ]
+        }
+        "wsl" => {
+            let mut argv = vec![if exe_is_file || which("wsl").is_some() {
+                exe.to_string()
+            } else {
+                "wsl".into()
+            }];
+            if let Some(wsl) = &wsl_unc {
+                argv.extend(wsl_shell_args(wsl, command));
+            } else {
+                let linux_cwd = to_wsl_path(cwd).unwrap_or_else(|| "/".into());
+                argv.extend([
+                    "--cd".into(),
+                    linux_cwd,
+                    "bash".into(),
+                    "-lic".into(),
+                    format!("{command}; exec bash"),
+                ]);
+            }
+            argv
         }
         "mac-terminal" => vec![
             "osascript".into(),
@@ -112,12 +171,30 @@ fn terminal_argv(kind: &str, exe: &str, cwd: &Path, command: &str) -> Vec<String
                 )),
             ),
         ],
-        "cmd" => vec![
-            if exe_is_file { exe.to_string() } else { "cmd".into() },
-            "/k".into(),
-            command.to_string(),
-        ],
-        _ => vec!["cmd".into(), "/k".into(), command.to_string()],
+        "cmd" => {
+            let command = if wsl_unc.is_some() {
+                format!("pushd \"{}\" && {command}", windows_cwd_text(cwd))
+            } else {
+                command.to_string()
+            };
+            vec![
+                if exe_is_file {
+                    exe.to_string()
+                } else {
+                    "cmd".into()
+                },
+                "/k".into(),
+                command,
+            ]
+        }
+        _ => {
+            let command = if wsl_unc.is_some() {
+                format!("pushd \"{}\" && {command}", windows_cwd_text(cwd))
+            } else {
+                command.to_string()
+            };
+            vec!["cmd".into(), "/k".into(), command]
+        }
     }
 }
 
@@ -135,7 +212,13 @@ pub(crate) fn spawn_terminal_env(
     let (kind, exe) = terminal_spec(config);
     let argv = terminal_argv(&kind, &exe, cwd, command);
     let mut process = Command::new(&argv[0]);
-    process.args(&argv[1..]).current_dir(cwd);
+    process.args(&argv[1..]);
+    if super::wsl::parse_wsl_unc(&cwd.to_string_lossy()).is_some() {
+        // Windows 不能把 WSL UNC 路径作为子进程工作目录；目录切换已写进命令行。
+        process.current_dir(env::temp_dir());
+    } else {
+        process.current_dir(cwd);
+    }
 
     let stem = exe_stem(&argv[0]);
     let mut extra = extra_env.to_vec();
@@ -152,14 +235,14 @@ pub(crate) fn spawn_terminal_env(
 
     #[cfg(windows)]
     {
-        if kind != "wt" {
+        if kind != "wt" || exe_stem(&argv[0]) != exe_stem(&exe) {
             process.creation_flags(CREATE_NEW_CONSOLE);
         }
     }
     process
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("启动终端失败：{e}"))
+        .map_err(|e| tf("actions.terminal.err_spawn_failed", &[("error", &e.to_string())]))
 }
 
 fn exe_stem(exe: &str) -> String {
@@ -200,11 +283,10 @@ fn powershell_compatible_path(value: &str) -> Option<String> {
 fn wsl_env(extra: &[(String, String)]) -> Vec<(String, String)> {
     let mut out = extra.to_vec();
     let script = model::config_dir().join("askpass-wsl.sh");
-    if let Some((_, value)) = out.iter_mut().find(|(key, _)| key == "SSH_ASKPASS") {
-        if let Some(path) = to_wsl_path(&script) {
+    if let Some((_, value)) = out.iter_mut().find(|(key, _)| key == "SSH_ASKPASS")
+        && let Some(path) = to_wsl_path(&script) {
             *value = path;
         }
-    }
     let mut parts: Vec<String> = env::var("WSLENV")
         .unwrap_or_default()
         .split(':')
@@ -268,7 +350,7 @@ pub(crate) fn expand_env(raw: &str) -> String {
 pub fn start_tunnel(config: &ConfigFile, project: &Project, tunnel: &Tunnel) -> Result<(), String> {
     let path = tunnel.config.trim();
     if path.is_empty() {
-        return Err("隧道缺少 frpc 配置文件".into());
+        return Err(crate::infra::i18n::t("actions.terminal.err_missing_frpc_config").into());
     }
     let command = format!("frpc -c \"{path}\"");
     spawn_terminal(config, Path::new(&project.path), &command)
@@ -331,6 +413,64 @@ mod tests {
         assert!(script.starts_with("tell application \"Terminal\" to do script \""));
         let inner = applescript_unquote(script).expect("应能还原 do script 的命令串");
         assert_eq!(inner, "cd \"/tmp/my dir\" && echo \"hi\"; exec zsh");
+    }
+
+    #[test]
+    fn to_wsl_path_accepts_wsl_unc_and_drive_paths() {
+        assert_eq!(
+            to_wsl_path(Path::new(
+                r"\\wsl.localhost\Ubuntu\home\charles\project\learn-java"
+            )),
+            Some("/home/charles/project/learn-java".into())
+        );
+        assert_eq!(
+            to_wsl_path(Path::new(r"\\?\UNC\wsl$\Ubuntu-22.04\home\charles")),
+            Some("/home/charles".into())
+        );
+        assert_eq!(
+            to_wsl_path(Path::new(r"C:\Users\charles\project")),
+            Some("/mnt/c/Users/charles/project".into())
+        );
+        assert_eq!(to_wsl_path(Path::new("relative/path")), None);
+    }
+
+    #[test]
+    fn wsl_kind_uses_wsl_distro_and_linux_cwd() {
+        let cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\charles\project");
+        let argv = terminal_argv("wsl", "wsl", cwd, "just build");
+        assert_eq!(
+            argv,
+            vec![
+                "wsl",
+                "-d",
+                "Ubuntu",
+                "--cd",
+                "/home/charles/project",
+                "bash",
+                "-lic",
+                "just build; exec bash",
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_shells_switch_to_wsl_unc_directory() {
+        let cwd = Path::new(r"\\wsl.localhost\Ubuntu\home\charles\project");
+
+        let cmd = terminal_argv("cmd", "cmd", cwd, "just build");
+        assert_eq!(cmd[0], "cmd");
+        assert_eq!(
+            cmd[2],
+            r#"pushd "\\wsl.localhost\Ubuntu\home\charles\project" && just build"#
+        );
+
+        for kind in ["powershell", "pwsh"] {
+            let argv = terminal_argv(kind, kind, cwd, "just build");
+            assert_eq!(
+                argv[3],
+                r"Set-Location -LiteralPath '\\wsl.localhost\Ubuntu\home\charles\project'; just build"
+            );
+        }
     }
 
     /// 还原 applescript_quote 的转义（仅测试用）。

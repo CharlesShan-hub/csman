@@ -120,7 +120,7 @@ pub fn export_row_yaml(
 ) -> Option<(String, String)> {
     match kind {
         "connection" => connections.get(row).map(|c| {
-            let password = crate::secrets::get(&crate::secrets::global_service(), &c.name);
+            let password = crate::infra::secrets::get(&crate::infra::secrets::global_service(), &c.name);
             (
                 c.name.clone(),
                 export_connection_yaml(c, password.as_deref()),
@@ -129,8 +129,8 @@ pub fn export_row_yaml(
         "database" => {
             let project = project?;
             project.databases.get(row).map(|d| {
-                let service = crate::secrets::service(&project.name);
-                let password = crate::secrets::get(&service, &crate::secrets::db_key(&d.name));
+                let service = crate::infra::secrets::service(&project.name);
+                let password = crate::infra::secrets::get(&service, &crate::infra::secrets::db_key(&d.name));
                 (
                     d.name.clone(),
                     export_database_yaml(project, d, password.as_deref()),
@@ -154,8 +154,8 @@ pub fn export_row_yaml(
         "secret" => {
             let project = project?;
             project.secrets.get(row).map(|s| {
-                let service = crate::secrets::service(&project.name);
-                let value = crate::secrets::get(&service, &s.key);
+                let service = crate::infra::secrets::service(&project.name);
+                let value = crate::infra::secrets::get(&service, &s.key);
                 (
                     s.key.clone(),
                     export_secret_yaml(project, &s.key, &s.description, value.as_deref()),
@@ -238,7 +238,7 @@ pub fn export_named_yaml(
         "connection" => {
             let connection = find_named(connections, name, |c| c.name.as_str())?;
             let password = if with_password {
-                crate::secrets::get(&crate::secrets::global_service(), &connection.name)
+                crate::infra::secrets::get(&crate::infra::secrets::global_service(), &connection.name)
             } else {
                 None
             };
@@ -252,8 +252,8 @@ pub fn export_named_yaml(
             let project = project?;
             let database = find_named(&project.databases, name, |d| d.name.as_str())?;
             let password = if with_password {
-                let service = crate::secrets::service(&project.name);
-                crate::secrets::get(&service, &crate::secrets::db_key(&database.name))
+                let service = crate::infra::secrets::service(&project.name);
+                crate::infra::secrets::get(&service, &crate::infra::secrets::db_key(&database.name))
             } else {
                 None
             };
@@ -277,8 +277,8 @@ pub fn export_named_yaml(
             let project = project?;
             let secret = find_named(&project.secrets, name, |s| s.key.as_str())?;
             let value = if with_password {
-                let service = crate::secrets::service(&project.name);
-                crate::secrets::get(&service, &secret.key)
+                let service = crate::infra::secrets::service(&project.name);
+                crate::infra::secrets::get(&service, &secret.key)
             } else {
                 None
             };

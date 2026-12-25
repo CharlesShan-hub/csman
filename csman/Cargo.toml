@@ -1,6 +1,6 @@
 [package]
 name = "csman"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 description = "集中管理项目、连接、脚本与备份的跨平台原生应用"
 default-run = "csman"
@@ -15,7 +15,7 @@ gpui = "0.3.0"
 # wayland/x11 供 Linux 构建（Windows 上无副作用），font-kit 是官方跨平台默认
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 rust-embed = "8"
-ureq = "2"
+ureq = { version = "2", features = ["socks-proxy"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 pbkdf2 = "0.12"
 rand = "0.8"

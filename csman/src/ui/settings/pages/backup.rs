@@ -4,6 +4,7 @@ use gpui::{Context, Div, ParentElement, Styled, div, prelude::*, px};
 
 use super::page;
 use crate::app::CsmanApp;
+use crate::infra::i18n::t;
 use crate::theme::{BORDER, CARD_HOVER, MUTED, TEXT, color};
 use crate::ui::widgets;
 
@@ -12,8 +13,8 @@ pub fn render(_app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .flex()
         .flex_col()
         .child(page(
-            "备份与恢复",
-            "导出 .csmanbak：AES-256 加密，含密码；口令忘了无法恢复",
+            t("settings.backup.title"),
+            t("settings.backup.desc"),
         ))
         .child(
             div()
@@ -33,7 +34,7 @@ pub fn render(_app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .cursor_pointer()
                         .text_size(px(12.))
                         .text_color(widgets::text_color(TEXT))
-                        .child("导出加密备份")
+                        .child(t("settings.backup.export_button"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.prompt_backup_export(cx);
                         })),
@@ -52,7 +53,7 @@ pub fn render(_app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .hover(|style| style.bg(color(CARD_HOVER)))
                         .text_size(px(12.))
                         .text_color(widgets::text_color(MUTED))
-                        .child("从备份恢复")
+                        .child(t("settings.backup.restore_button"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.prompt_backup_restore(cx);
                         })),
@@ -63,6 +64,6 @@ pub fn render(_app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .mb(px(12.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("恢复会先把当前配置留底到 ~/.csman/restore-bak-时间戳/"),
+                .child(t("settings.backup.restore_hint")),
         )
 }

@@ -97,14 +97,13 @@ pub fn asset_list(dir: &str) -> Vec<String> {
 
 /// 磁盘回退根目录：发布包 exe 旁的 assets/，或仓库根 assets/（开发时）。
 pub fn asset_disk_root() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent() {
             let bundled = dir.join("assets");
             if bundled.is_dir() {
                 return bundled;
             }
         }
-    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(|p| p.join("assets"))

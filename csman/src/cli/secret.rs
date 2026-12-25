@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::context::{find_project, load};
 use super::output::{CliError, Response};
-use crate::secrets;
+use crate::infra::i18n::{t, tf};
+use crate::infra::secrets;
 
 pub(super) fn get(
     project: Option<&str>,
@@ -17,29 +18,28 @@ pub(super) fn get(
     match (connection, project, key) {
         (Some(connection), None, None) => connection_password(connection.trim()),
         (None, Some(project), Some(key)) => project_secret(project.trim(), key.trim()),
-        _ => Err(CliError::usage(
-            "用法：csman-cli secret get <项目> <键> 或 csman-cli secret get --connection <连接名>",
-        )),
+        _ => Err(CliError::usage(t("cli.secret.usage"))),
     }
 }
 
 fn project_secret(project_name: &str, key: &str) -> Result<Response, CliError> {
     if project_name.is_empty() {
-        return Err(CliError::usage("项目名不能为空"));
+        return Err(CliError::usage(t("cli.secret.project_name_empty")));
     }
     if key.is_empty() {
-        return Err(CliError::usage(
-            "密钥键不能为空（数据库密码请用 db:<备忘名> 作键）",
-        ));
+        return Err(CliError::usage(t("cli.secret.key_empty")));
     }
     let loaded = load()?;
     let project = find_project(&loaded.projects, project_name)?;
     let value = secrets::get(&secrets::service(&project.name), key).ok_or_else(|| {
         CliError::failure(
             "not_found",
-            format!(
-                "项目「{}」没有已保存的密钥：{key}（数据库密码请用 db:<备忘名> 作键）",
-                project.name
+            tf(
+                "cli.secret.secret_not_found",
+                &[
+                    ("project", project.name.as_str()),
+                    ("key", key),
+                ],
             ),
         )
     })?;
@@ -54,7 +54,7 @@ fn project_secret(project_name: &str, key: &str) -> Result<Response, CliError> {
 
 fn connection_password(connection_name: &str) -> Result<Response, CliError> {
     if connection_name.is_empty() {
-        return Err(CliError::usage("连接名不能为空"));
+        return Err(CliError::usage(t("cli.secret.connection_name_empty")));
     }
     let loaded = load()?;
     let connection = loaded
@@ -70,13 +70,19 @@ fn connection_password(connection_name: &str) -> Result<Response, CliError> {
         .ok_or_else(|| {
             CliError::failure(
                 "not_found",
-                format!("未找到全局连接：{connection_name}"),
+                tf(
+                    "cli.secret.connection_not_found",
+                    &[("name", connection_name)],
+                ),
             )
         })?;
     let value = secrets::get(&secrets::global_service(), &connection.name).ok_or_else(|| {
         CliError::failure(
             "not_found",
-            format!("连接「{}」没有已保存的密码", connection.name),
+            tf(
+                "cli.secret.connection_password_not_found",
+                &[("name", connection.name.as_str())],
+            ),
         )
     })?;
     let data = json!({

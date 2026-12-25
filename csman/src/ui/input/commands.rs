@@ -102,7 +102,7 @@ impl TextInput {
             let text = if self.multiline {
                 text.replace("\r\n", "\n").replace('\r', "\n")
             } else {
-                text.replace('\r', " ").replace('\n', " ")
+                text.replace(['\r', '\n'], " ")
             };
             self.replace_text_in_range(None, &text, window, cx);
         }

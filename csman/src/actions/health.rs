@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::infra::i18n::{t, tf};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -25,20 +26,40 @@ pub struct HealthReport {
 
 impl HealthReport {
     pub fn as_text(&self) -> String {
-        let mut lines = vec![format!(
-            "csman 体检：{} 个项目，{} 个错误，{} 个提示",
-            self.projects, self.errors, self.warnings
+        let projects = self.projects.to_string();
+        let errors = self.errors.to_string();
+        let warnings = self.warnings.to_string();
+        let mut lines = vec![tf(
+            "actions.health.summary",
+            &[
+                ("projects", &projects),
+                ("errors", &errors),
+                ("warnings", &warnings),
+            ],
         )];
         for item in &self.items {
             let level = if item.level == Level::Error {
-                "错误"
+                t("actions.health.level_error")
             } else {
-                "提示"
+                t("actions.health.level_warn")
             };
             if item.project.is_empty() {
-                lines.push(format!("[{level}] {}", item.message));
+                lines.push(tf(
+                    "actions.health.item_line_message",
+                    &[
+                        ("level", level),
+                        ("message", item.message.as_str()),
+                    ],
+                ));
             } else {
-                lines.push(format!("[{level}] {}：{}", item.project, item.message));
+                lines.push(tf(
+                    "actions.health.item_line_project",
+                    &[
+                        ("level", level),
+                        ("project", item.project.as_str()),
+                        ("message", item.message.as_str()),
+                    ],
+                ));
             }
         }
         lines.join("\n")
@@ -58,11 +79,10 @@ fn expand_tilde(raw: &str) -> PathBuf {
     if raw == "~" {
         return crate::model::home_dir();
     }
-    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        if let Some(home) = crate::model::home_dir_opt() {
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
+        && let Some(home) = crate::model::home_dir_opt() {
             return home.join(rest);
         }
-    }
     PathBuf::from(raw)
 }
 
@@ -104,17 +124,21 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
         items.push(item(
             Level::Error,
             name,
-            format!("项目目录不存在：{}", project.path),
+            tf("actions.health.err_project_missing", &[("path", project.path.as_str())]),
         ));
     } else if !root.is_dir() {
         items.push(item(
             Level::Error,
             name,
-            format!("项目路径不是目录：{}", project.path),
+            tf("actions.health.err_project_not_dir", &[("path", project.path.as_str())]),
         ));
     } else {
         if !has_justfile(root) {
-            items.push(item(Level::Warn, name, "没有 justfile，脚本列表为空".into()));
+            items.push(item(
+                Level::Warn,
+                name,
+                t("actions.health.warn_no_justfile").into(),
+            ));
         }
         for target in &project.opens {
             let folder = if target.dir.is_empty() {
@@ -124,17 +148,30 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
                 if dir.is_absolute() { dir } else { root.join(dir) }
             };
             if !folder.is_dir() {
+                let folder_path = folder.display().to_string();
                 items.push(item(
                     Level::Error,
                     name,
-                    format!("打开方式「{}」目录不存在：{}", target.name, folder.display()),
+                    tf(
+                        "actions.health.err_open_dir_missing",
+                        &[
+                            ("name", target.name.as_str()),
+                            ("path", folder_path.as_str()),
+                        ],
+                    ),
                 ));
             }
             if !target.editor.is_empty() && !editor_usable(&target.editor, editors) {
                 items.push(item(
                     Level::Error,
                     name,
-                    format!("打开方式「{}」的编辑器不可用：{}", target.name, target.editor),
+                    tf(
+                        "actions.health.err_open_editor_unavailable",
+                        &[
+                            ("name", target.name.as_str()),
+                            ("editor", target.editor.as_str()),
+                        ],
+                    ),
                 ));
             }
         }
@@ -144,7 +181,10 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
             items.push(item(
                 Level::Error,
                 name,
-                format!("默认打开方式「{}」已不存在", project.default_open),
+                tf(
+                    "actions.health.err_default_open_missing",
+                    &[("name", project.default_open.as_str())],
+                ),
             ));
         }
     }
@@ -154,7 +194,10 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
             items.push(item(
                 Level::Warn,
                 name,
-                format!("数据库「{}」缺少地址", database.name),
+                tf(
+                    "actions.health.warn_database_missing_host",
+                    &[("name", database.name.as_str())],
+                ),
             ));
         }
     }
@@ -171,7 +214,13 @@ pub fn check_all(projects: &[Project], editors: &[Editor], config: &ConfigFile) 
             items.push(item(
                 Level::Error,
                 "",
-                format!("编辑器「{}」的路径不存在：{}", editor.name, editor.path),
+                tf(
+                    "actions.health.err_editor_missing",
+                    &[
+                        ("name", editor.name.as_str()),
+                        ("path", editor.path.as_str()),
+                    ],
+                ),
             ));
         }
     }
@@ -180,15 +229,16 @@ pub fn check_all(projects: &[Project], editors: &[Editor], config: &ConfigFile) 
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-    {
-        if !editor_usable(default, editors) {
+        && !editor_usable(default, editors) {
             items.push(item(
                 Level::Warn,
                 "",
-                format!("全局默认编辑器不可用：{default}"),
+                tf(
+                    "actions.health.warn_default_editor_unavailable",
+                    &[("editor", default)],
+                ),
             ));
         }
-    }
 
     HealthReport {
         projects: projects.len(),

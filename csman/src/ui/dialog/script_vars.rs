@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::infra::i18n::{t, tf};
 use gpui::{Context, Div, Entity, FontWeight};
 
 /// 参数面板：项目变量（justfile 的 `name := value`）与脚本参数的集中管理总览。
@@ -31,13 +32,15 @@ pub(super) fn script_vars_panel(
             .mb(px(10.))
             .text_size(px(11.))
             .text_color(widgets::text_color(MUTED))
-            .child(
-                "项目变量对所有脚本生效（运行时用 just --set 注入，不改动 justfile）；点行修改。脚本参数按命令保存默认值。",
-            ),
+            .child(t("dialog.script_vars.intro")),
     );
 
     // ---- 项目变量 ----
-    body = body.child(widgets::field_label(&format!("项目变量（{var_count}）")));
+    let var_count_text = var_count.to_string();
+    body = body.child(widgets::field_label(tf(
+        "dialog.script_vars.vars_section",
+        &[("count", var_count_text.as_str())],
+    )));
     let mut vars_list = div().mb(px(10.)).flex().flex_col();
     match just_vars.filter(|m| !m.is_empty()) {
         Some(just_vars) => {
@@ -65,7 +68,7 @@ pub(super) fn script_vars_panel(
                     Some(value) => (value.clone(), TEXT),
                     None => match default {
                         Some(default) => (default.clone(), MUTED),
-                        None => ("动态".to_string(), MUTED),
+                        None => (t("dialog.script_vars.dynamic").to_string(), MUTED),
                     },
                 };
                 row = row.child(
@@ -77,6 +80,7 @@ pub(super) fn script_vars_panel(
                         .child(text),
                 );
                 if let Some(scope) = scopes.and_then(|m| m.get(name)) {
+                    let count = scope.len().to_string();
                     row = row.child(
                         div()
                             .px(px(7.))
@@ -85,7 +89,10 @@ pub(super) fn script_vars_panel(
                             .bg(color(CARD_HOVER))
                             .text_size(px(10.))
                             .text_color(widgets::text_color(MUTED))
-                            .child(format!("{} 个可选值", scope.len())),
+                            .child(tf(
+                                "dialog.script_vars.scope_choices",
+                                &[("count", count.as_str())],
+                            )),
                     );
                 }
                 vars_list = vars_list.child(row.on_click(cx.listener(move |this, _, _, cx| {
@@ -103,15 +110,17 @@ pub(super) fn script_vars_panel(
                     .pb(px(4.))
                     .text_size(px(12.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("justfile 里还没有 `name := value` 形式的变量"),
+                    .child(t("dialog.script_vars.vars_empty")),
             );
         }
     }
     body = body.child(vars_list);
 
     // ---- 脚本参数 ----
-    body = body.child(widgets::field_label(&format!(
-        "脚本参数（{arg_groups} 个命令）"
+    let arg_groups_text = arg_groups.to_string();
+    body = body.child(widgets::field_label(tf(
+        "dialog.script_vars.args_section",
+        &[("count", arg_groups_text.as_str())],
     )));
     let mut args_list = div().flex().flex_col();
     let mut groups = project
@@ -130,7 +139,7 @@ pub(super) fn script_vars_panel(
                     .pb(px(4.))
                     .text_size(px(12.))
                     .text_color(widgets::text_color(MUTED))
-                    .child("还没有带参数的脚本命令"),
+                    .child(t("dialog.script_vars.args_empty")),
             );
         }
         false => {
@@ -165,9 +174,17 @@ pub(super) fn script_vars_panel(
                     {
                         Some(value) => (value.clone(), TEXT),
                         None => match &param.default {
-                            Some(default) if default.is_empty() => ("可选".to_string(), MUTED),
-                            Some(default) => (format!("默认 {default}"), MUTED),
-                            None => ("必填".to_string(), DANGER),
+                            Some(default) if default.is_empty() => {
+                                (t("dialog.script_vars.optional").to_string(), MUTED)
+                            }
+                            Some(default) => (
+                                tf(
+                                    "dialog.script_vars.default_value",
+                                    &[("value", default.as_str())],
+                                ),
+                                MUTED,
+                            ),
+                            None => (t("dialog.script_vars.required").to_string(), DANGER),
                         },
                     };
                     let mut row = div()
@@ -230,14 +247,14 @@ pub(super) fn script_vars_panel(
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(widgets::text_color(TEXT))
-                .child("关闭")
+                .child(t("common.close"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_overlay();
                     cx.notify();
                 })),
         );
 
-    ("参数面板", 560., body, footer)
+    (t("dialog.script_vars.title"), 560., body, footer)
 }
 
 /// 项目变量编辑弹窗：值（声明了可选值时以选项列表快选）+ 可选值（scope）编辑。
@@ -272,8 +289,11 @@ pub(super) fn just_var_edit_form(
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
                 .child(match &default {
-                    Some(default) => format!("justfile 默认值：{default}；改动会在运行脚本时用 just --set 注入"),
-                    None => "这个变量在 justfile 里是表达式（动态求值）；设置后运行脚本时用 just --set 覆盖".to_string(),
+                    Some(default) => tf(
+                        "dialog.script_vars.var_default_hint",
+                        &[("value", default.as_str())],
+                    ),
+                    None => t("dialog.script_vars.var_dynamic_hint").to_string(),
                 }),
         );
 
@@ -293,10 +313,12 @@ pub(super) fn just_var_edit_form(
     if rows.is_empty() {
         // 兜底：没有 form 时也给一行空位
         let key = "scope_0".to_string();
-        let entity = cx.new(|cx| TextInput::new("选项", String::new(), cx));
+        let entity = cx.new(|cx| {
+            TextInput::new(t("dialog.script_vars.option_placeholder"), String::new(), cx)
+        });
         rows.push((key, entity));
     }
-    body = body.child(widgets::field_label("可选值"));
+    body = body.child(widgets::field_label(t("dialog.script_vars.scope_label")));
     for (key, input) in &rows {
         let remove_key = key.clone();
         body = body.child(
@@ -352,7 +374,7 @@ pub(super) fn just_var_edit_form(
             .text_size(px(12.))
             .text_color(widgets::text_color(MUTED))
             .child("＋")
-            .child("添加选项")
+            .child(t("dialog.script_vars.add_option"))
             .hover(|style| style.bg(color(CARD_HOVER)))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(form) = this.form.as_mut() {
@@ -364,7 +386,9 @@ pub(super) fn just_var_edit_form(
                     {
                         index += 1;
                     }
-                    let entity = cx.new(|cx| TextInput::new("选项", String::new(), cx));
+                    let entity = cx.new(|cx| {
+                        TextInput::new(t("dialog.script_vars.option_placeholder"), String::new(), cx)
+                    });
                     form.fields.push((format!("scope_{index}"), entity));
                 }
                 cx.notify();
@@ -372,12 +396,16 @@ pub(super) fn just_var_edit_form(
     );
 
     let body = body
-        .child(input_field(app, "var_value", "变量值（留空恢复 justfile 默认）"))
+        .child(input_field(
+            app,
+            "var_value",
+            t("dialog.script_vars.var_value_label"),
+        ))
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(widgets::text_color(MUTED))
-                .child("每行一个可选值，变量在运行弹窗里变成点选；全部清空则任意输入"),
+                .child(t("dialog.script_vars.scope_hint")),
         );
 
     let footer = div()
@@ -399,7 +427,7 @@ pub(super) fn just_var_edit_form(
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(widgets::text_color(ON_ACCENT))
-                .child("保存")
+                .child(t("common.save"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     match save_form(this, Overlay::JustVarEdit, cx) {
                         Ok(message) => {
@@ -413,5 +441,5 @@ pub(super) fn just_var_edit_form(
                 })),
         );
 
-    ("编辑变量", 440., body, footer)
+    (t("dialog.script_vars.var_edit_title"), 440., body, footer)
 }

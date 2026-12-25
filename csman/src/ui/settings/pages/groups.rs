@@ -4,6 +4,7 @@ use gpui::{Context, Div, FontWeight, ParentElement, Stateful, Styled, div, prelu
 
 use super::card;
 use crate::app::{ConfirmKind, CsmanApp, Overlay};
+use crate::infra::i18n::{t, tf};
 use crate::theme::{BORDER, CARD_HOVER, MUTED, TEXT, color};
 use crate::ui::widgets;
 
@@ -21,7 +22,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .text_size(px(15.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(widgets::text_color(TEXT))
-                        .child("分组"),
+                        .child(t("settings.groups.title")),
                 )
                 .child(
                     div()
@@ -41,7 +42,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                             div()
                                 .text_size(px(11.5))
                                 .text_color(widgets::text_color(TEXT))
-                                .child("新建分组"),
+                                .child(t("settings.groups.create_button")),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_overlay(Overlay::GroupCreate);
@@ -54,7 +55,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .mb(px(10.))
                 .text_size(px(11.))
                 .text_color(widgets::text_color(MUTED))
-                .child("拖动行调整分组在侧栏的先后顺序（放到目标行上 = 移到它之前）；「归档」是保留分组，项目归档后进这里且默认不在侧栏显示"),
+                .child(t("settings.groups.desc")),
         );
 
     let groups = app.group_order();
@@ -69,7 +70,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .py(px(6.))
                         .text_size(px(11.))
                         .text_color(widgets::text_color(MUTED))
-                        .child("还没有普通分组：点右上角「新建分组」创建"),
+                        .child(t("settings.groups.empty")),
                 ),
         );
     }
@@ -95,7 +96,10 @@ fn count_view(count: usize) -> Div {
         .bg(color(CARD_HOVER))
         .text_size(px(9.5))
         .text_color(widgets::text_color(MUTED))
-        .child(format!("{count} 项目"))
+        .child(tf(
+            "settings.groups.project_count",
+            &[("count", &count.to_string())],
+        ))
 }
 
 /// 归档保留分组行：锁定展示，无任何操作按钮。
@@ -119,7 +123,7 @@ fn archive_row(app: &CsmanApp) -> Div {
                 .truncate()
                 .text_size(px(12.))
                 .text_color(widgets::text_color(MUTED))
-                .child(crate::model::ARCHIVE_GROUP.to_string()),
+                .child(t("common.archive")),
         )
         .child(count_view(count))
         .child(
@@ -131,7 +135,7 @@ fn archive_row(app: &CsmanApp) -> Div {
                 .border_color(color(BORDER))
                 .text_size(px(9.5))
                 .text_color(widgets::text_color(MUTED))
-                .child("保留分组"),
+                .child(t("settings.groups.reserved_badge")),
         )
 }
 
