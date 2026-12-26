@@ -11,7 +11,11 @@ pub(super) fn group_form(
 ) -> (&'static str, f32, Div, Div) {
     let is_rename = overlay == Overlay::GroupRename;
     let body = div()
-        .child(input_field(app, "group_name", t("dialog.shared.field_group_name")))
+        .child(input_field(
+            app,
+            "group_name",
+            t("dialog.shared.field_group_name"),
+        ))
         .child(
             div()
                 .mt(px(6.))

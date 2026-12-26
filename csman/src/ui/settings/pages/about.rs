@@ -6,12 +6,12 @@ use gpui::{
 
 use crate::app::CsmanApp;
 use crate::infra::i18n::{t, tf};
+use crate::infra::updater;
 use crate::theme::{
     ACCENT, APP_VERSION, BORDER, CARD, CARD_HOVER, DANGER, GITHUB_URL, LUCIDE_URL, MUTED, TEXT,
     WARN, color,
 };
 use crate::ui::widgets;
-use crate::infra::updater;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     div()
@@ -38,18 +38,9 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .border_color(color(BORDER))
                 .bg(color(CARD))
                 .p(px(14.))
-                .child(feature_line(
-                    "package",
-                    t("settings.about.feature_1"),
-                ))
-                .child(feature_line(
-                    "cable",
-                    t("settings.about.feature_2"),
-                ))
-                .child(feature_line(
-                    "shield-check",
-                    t("settings.about.feature_3"),
-                )),
+                .child(feature_line("package", t("settings.about.feature_1")))
+                .child(feature_line("cable", t("settings.about.feature_2")))
+                .child(feature_line("shield-check", t("settings.about.feature_3"))),
         )
         .child(update_section(app, cx))
         .child(component_section(app, cx))
@@ -90,30 +81,29 @@ fn update_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
 
     // 标题行：标题 + 版本胶囊 + 连通性结果胶囊 + 常驻按钮（连通性测试 / 发布页）
     let releases_url = format!("{GITHUB_URL}/releases");
-    section = section
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(title(t("settings.about.update_title")))
-                .child(version_pill(&tf(
-                    "settings.about.current_version",
-                    &[("version", APP_VERSION)],
-                )))
-                .child(div().flex_1())
-                .child(ping_result(&app.ping))
-                .child(secondary_button(
-                    "update-ping",
-                    t("settings.about.ping_test"),
-                    cx.listener(|app, _, _, cx| app.ping_github(cx)),
-                ))
-                .child(secondary_button(
-                    "update-open-release",
-                    t("settings.about.release_page"),
-                    move |_, _, cx| cx.open_url(&releases_url),
-                )),
-        );
+    section = section.child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(title(t("settings.about.update_title")))
+            .child(version_pill(&tf(
+                "settings.about.current_version",
+                &[("version", APP_VERSION)],
+            )))
+            .child(div().flex_1())
+            .child(ping_result(&app.ping))
+            .child(secondary_button(
+                "update-ping",
+                t("settings.about.ping_test"),
+                cx.listener(|app, _, _, cx| app.ping_github(cx)),
+            ))
+            .child(secondary_button(
+                "update-open-release",
+                t("settings.about.release_page"),
+                move |_, _, cx| cx.open_url(&releases_url),
+            )),
+    );
 
     match app.update.clone() {
         updater::Phase::Idle => {
@@ -301,30 +291,22 @@ fn component_section(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 t("settings.about.components_missing_hint"),
             )
         } else {
-            status_line(
-                "check",
-                MUTED,
-                t("settings.about.components_ok_hint"),
-            )
+            status_line("check", MUTED, t("settings.about.components_ok_hint"))
         }),
         updater::RepairPhase::Repairing => section.child(status_line(
             "refresh-cw",
             MUTED,
             t("settings.about.components_repairing"),
         )),
-        updater::RepairPhase::Done(message) => {
-            section.child(status_line("check", ACCENT, message))
-        }
-        updater::RepairPhase::Failed(err) => {
-            section.child(status_line(
-                "triangle-alert",
-                DANGER,
-                &tf(
-                    "settings.about.components_repair_failed",
-                    &[("error", err.as_str())],
-                ),
-            ))
-        }
+        updater::RepairPhase::Done(message) => section.child(status_line("check", ACCENT, message)),
+        updater::RepairPhase::Failed(err) => section.child(status_line(
+            "triangle-alert",
+            DANGER,
+            &tf(
+                "settings.about.components_repair_failed",
+                &[("error", err.as_str())],
+            ),
+        )),
     };
 
     if missing && !matches!(app.component_repair, updater::RepairPhase::Repairing) {
@@ -394,18 +376,13 @@ fn status_line(icon_name: &'static str, fg: impl Into<u32>, text: &str) -> Div {
 
 fn status_icon(icon_name: &'static str, fg: impl Into<u32>) -> Div {
     let size = px(14.);
-    div()
-        .w(size)
-        .h(size)
-        .flex_shrink_0()
-        .mt(px(2.))
-        .child(
-            svg()
-                .path(format!("icons/svg/{icon_name}.svg"))
-                .w(size)
-                .h(size)
-                .text_color(color(fg)),
-        )
+    div().w(size).h(size).flex_shrink_0().mt(px(2.)).child(
+        svg()
+            .path(format!("icons/svg/{icon_name}.svg"))
+            .w(size)
+            .h(size)
+            .text_color(color(fg)),
+    )
 }
 
 fn progress_bar(value: f32) -> Div {

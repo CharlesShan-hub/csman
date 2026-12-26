@@ -94,12 +94,10 @@ fn reading_view(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) ->
                 .items_center()
                 .gap(px(8.))
                 .mb(px(6.))
-                .child(
-                    back_button().on_click(cx.listener(|this, _, _, cx| {
-                        this.close_note_page();
-                        cx.notify();
-                    })),
-                )
+                .child(back_button().on_click(cx.listener(|this, _, _, cx| {
+                    this.close_note_page();
+                    cx.notify();
+                })))
                 .child(
                     div()
                         .flex_1()
@@ -163,7 +161,11 @@ fn reading_view(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) ->
 }
 
 /// 编辑视图：返回 + 标题框 + 大正文框（等宽）+ 保存。
-fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanApp>) -> Stateful<Div> {
+fn editor_view(
+    app: &mut CsmanApp,
+    index: Option<usize>,
+    cx: &mut Context<CsmanApp>,
+) -> Stateful<Div> {
     let original = index;
     let title_input = app.note_title_input.clone();
     let content_input = app.note_content_input.clone();
@@ -182,12 +184,10 @@ fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
             .items_center()
             .gap(px(8.))
             .mb(px(10.))
-            .child(
-                back_button().on_click(cx.listener(|this, _, _, cx| {
-                    this.close_note_page();
-                    cx.notify();
-                })),
-            )
+            .child(back_button().on_click(cx.listener(|this, _, _, cx| {
+                this.close_note_page();
+                cx.notify();
+            })))
             .child(
                 div()
                     .flex_1()
@@ -214,7 +214,7 @@ fn editor_view(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
                     .child(t("common.save"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         match save_note(this, original, cx) {
-                            Ok(message) => this.status = message,
+                            Ok(message) => this.show_toast(true, message, cx),
                             Err(err) => this.status = err,
                         }
                         cx.notify();

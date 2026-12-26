@@ -29,7 +29,11 @@ pub(super) fn script_note(
                         .child(name.to_string()),
                 ),
         )
-        .child(input_field(app, "note", t("dialog.script_forms.note_label")));
+        .child(input_field(
+            app,
+            "note",
+            t("dialog.script_forms.note_label"),
+        ));
 
     let footer = div()
         .flex()
@@ -81,7 +85,11 @@ pub(super) fn script_args_form(
 
     if let Some(script) = script {
         for param in &script.params {
-            body = body.child(input_field(app, &param.name, &crate::actions::param_label(param)));
+            body = body.child(input_field(
+                app,
+                &param.name,
+                &crate::actions::param_label(param),
+            ));
         }
     }
 
@@ -205,7 +213,9 @@ pub(super) fn script_migrate_form(
         })));
     }
     body = body
-        .child(widgets::field_label(t("dialog.script_forms.migrate_source_label")))
+        .child(widgets::field_label(t(
+            "dialog.script_forms.migrate_source_label",
+        )))
         .child(list)
         .child(check_field(
             app,
@@ -247,9 +257,15 @@ pub(super) fn script_migrate_form(
                 .text_color(widgets::text_color(ON_ACCENT))
                 .child(t("dialog.script_forms.migrate_button"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    match save_form(this, Overlay::ScriptMigrate { script: script_index }, cx) {
+                    match save_form(
+                        this,
+                        Overlay::ScriptMigrate {
+                            script: script_index,
+                        },
+                        cx,
+                    ) {
                         Ok(message) => {
-                            this.status = message;
+                            this.show_toast(true, message, cx);
                             this.close_overlay();
                         }
                         Err(err) => this.status = err,

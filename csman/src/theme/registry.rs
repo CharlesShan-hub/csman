@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 use super::parse_hex;
 use super::{
-    ADD, ADD_SOFT, ACCENT, ACCENT_DEEP, ACCENT_HOVER, BG, BORDER, CARD, CARD_HOVER, DANGER,
-    DANGER_HOVER, DANGER_SOFT, MUTED, ON_ACCENT, SELECTED, SIDEBAR, TEXT, WARN, ThemeColor,
+    ACCENT, ACCENT_DEEP, ACCENT_HOVER, ADD, ADD_SOFT, BG, BORDER, CARD, CARD_HOVER, DANGER,
+    DANGER_HOVER, DANGER_SOFT, MUTED, ON_ACCENT, SELECTED, SIDEBAR, TEXT, ThemeColor, WARN,
 };
 use crate::infra::i18n::{t, tf};
 
@@ -245,8 +245,8 @@ fn build_registry() -> Result<Registry, String> {
     // 1. index.json：defaults + aliases
     let index_data = crate::infra::bundled::asset("themes/index.json")
         .ok_or_else(|| t("theme.registry.index_missing").to_string())?;
-    let index: ThemeIndex = serde_json::from_str(&String::from_utf8_lossy(&index_data))
-        .map_err(|err| {
+    let index: ThemeIndex =
+        serde_json::from_str(&String::from_utf8_lossy(&index_data)).map_err(|err| {
             tf(
                 "theme.registry.index_parse_failed",
                 &[("error", &err.to_string())],
@@ -263,8 +263,8 @@ fn build_registry() -> Result<Registry, String> {
     for file in files {
         let data = crate::infra::bundled::asset(&format!("themes/{file}"))
             .ok_or_else(|| tf("theme.registry.theme_missing", &[("file", &file)]))?;
-        let entry: ThemeEntry = serde_json::from_str(&String::from_utf8_lossy(&data))
-            .map_err(|err| {
+        let entry: ThemeEntry =
+            serde_json::from_str(&String::from_utf8_lossy(&data)).map_err(|err| {
                 tf(
                     "theme.registry.theme_parse_failed",
                     &[("file", &file), ("error", &err.to_string())],
@@ -280,7 +280,10 @@ fn build_registry() -> Result<Registry, String> {
         let mut user_files: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")))
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            })
             .collect();
         user_files.sort();
         for path in user_files {
@@ -289,12 +292,7 @@ fn build_registry() -> Result<Registry, String> {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             let result = std::fs::read_to_string(&path)
-                .map_err(|err| {
-                    tf(
-                        "theme.registry.read_failed",
-                        &[("error", &err.to_string())],
-                    )
-                })
+                .map_err(|err| tf("theme.registry.read_failed", &[("error", &err.to_string())]))
                 .and_then(|text| {
                     serde_json::from_str::<ThemeEntry>(&text).map_err(|err| {
                         tf(
@@ -397,10 +395,18 @@ pub fn palette(name: &str) -> ThemePalette {
 /// 按 `appearance`（dark/light/system）与主题名解析出实际生效的主题。
 /// 别名会归一，模式不匹配时回退默认。
 pub fn resolve(appearance: &str, theme: &str) -> &'static str {
-    let mode = if appearance == "light" { "light" } else { "dark" };
+    let mode = if appearance == "light" {
+        "light"
+    } else {
+        "dark"
+    };
     with_registry(|reg| {
         let alias = reg.aliases.get(theme).map(String::as_str).unwrap_or(theme);
-        if let Some(p) = reg.themes.iter().find(|p| p.name == alias && p.mode == mode) {
+        if let Some(p) = reg
+            .themes
+            .iter()
+            .find(|p| p.name == alias && p.mode == mode)
+        {
             return p.name;
         }
         let fallback = reg.defaults.get(mode).map(String::as_str).unwrap_or("");
@@ -468,9 +474,11 @@ pub fn ensure_custom_themes_dir() -> Result<PathBuf, String> {
     })?;
     let has_files = std::fs::read_dir(&dir)
         .map(|entries| {
-            entries
-                .flatten()
-                .any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+            entries.flatten().any(|e| {
+                e.path()
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+            })
         })
         .unwrap_or(false);
     if !has_files {
@@ -616,6 +624,9 @@ mod tests {
         }"##;
         let entry: ThemeEntry = serde_json::from_str(text).unwrap();
         let err = parse_entry(entry, true, "坏文件.json").unwrap_err();
-        assert!(err.contains("坏文件.json") && err.contains("accent"), "{err}");
+        assert!(
+            err.contains("坏文件.json") && err.contains("accent"),
+            "{err}"
+        );
     }
 }

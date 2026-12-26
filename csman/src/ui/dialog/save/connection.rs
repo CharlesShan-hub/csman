@@ -20,10 +20,7 @@ pub(super) fn save(
     if host.trim().is_empty() {
         return Err(t("dialog.save_connection.host_required").into());
     }
-    let renamed = original
-        .as_ref()
-        .map(|old| old != &name)
-        .unwrap_or(false);
+    let renamed = original.as_ref().map(|old| old != &name).unwrap_or(false);
     if renamed && model::connection_exists(&name)? {
         return Err(tf(
             "dialog.save_connection.name_exists",
@@ -48,8 +45,7 @@ pub(super) fn save(
             })
             .collect();
         if !conflicts.is_empty() {
-            let names: Vec<String> =
-                conflicts.iter().map(|name| name.to_string()).collect();
+            let names: Vec<String> = conflicts.iter().map(|name| name.to_string()).collect();
             return Err(tf(
                 "dialog.save_connection.rename_conflict",
                 &[("projects", names.join(", ").as_str())],
@@ -86,7 +82,10 @@ pub(super) fn save(
     ))
 }
 
-pub(super) fn save_new_for_project(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+pub(super) fn save_new_for_project(
+    app: &mut CsmanApp,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
     let project = app.current_project().map(|p| p.name.clone());
     let name = form_value(app, "name", cx).trim().to_string();
     if name.is_empty() {

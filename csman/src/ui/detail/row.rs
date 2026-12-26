@@ -57,7 +57,10 @@ pub(super) fn resource_row(
             let hint = meta.hint;
             row = row.child(
                 div()
-                    .id(("row-act", widgets::hash_id("row-act", &(kind, row_index, meta.id))))
+                    .id((
+                        "row-act",
+                        widgets::hash_id("row-act", &(kind, row_index, meta.id)),
+                    ))
                     .cursor_pointer()
                     .child(widgets::small_button(meta.icon, meta.danger))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -80,7 +83,10 @@ pub(super) fn resource_row(
         let more_hint = tf("detail.row.more", &[("actions", &actions)]);
         row = row.child(
             div()
-                .id(("row-more", widgets::hash_id("row-more", &(kind, row_index, "more"))))
+                .id((
+                    "row-more",
+                    widgets::hash_id("row-more", &(kind, row_index, "more")),
+                ))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -88,7 +94,12 @@ pub(super) fn resource_row(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.open_menu(MenuKind::Row(kind), row_index, event.position.x, event.position.y);
+                        this.open_menu(
+                            MenuKind::Row(kind),
+                            row_index,
+                            event.position.x,
+                            event.position.y,
+                        );
                         cx.notify();
                     }),
                 )

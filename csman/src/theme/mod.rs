@@ -96,8 +96,7 @@ pub const SIDEBAR_WIDTH: f32 = 300.0;
 pub const APP_VERSION: &str = "0.15.0";
 pub const DEFAULT_LOGO: &str = "牛奶猫";
 pub const GITHUB_URL: &str = "https://github.com/CharlesShan-hub/csman";
-pub const ICON_URL: &str =
-    "https://www.iconfont.cn/collections/detail?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057";
+pub const ICON_URL: &str = "https://www.iconfont.cn/collections/detail?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057";
 pub const LUCIDE_URL: &str = "https://lucide.dev";
 
 pub fn color(value: impl Into<u32>) -> Rgba {
@@ -126,9 +125,26 @@ pub fn icon_asset(name: &str) -> String {
 
 /// 默认头像色板：莫兰迪基调，覆盖蓝 / 紫 / 粉 / 绿 / 黄 / 棕等主要色相。
 pub const AVATAR_COLORS: [u32; 20] = [
-    0x008d_99ae, 0x009c_8aa5, 0x00b5_a8a8, 0x00a9_b4a0, 0x00c2_b8a3, 0x00a7_a2a0, 0x007d_8ca3, 0x008f_8073,
-    0x008f_a3b8, 0x009a_a8c2, 0x008c_a8a0, 0x009d_b89a, 0x00c9_bfa0, 0x00d4_c29a, 0x00c9_a88a, 0x00b8_8a8a,
-    0x00a8_8a9c, 0x008a_7d9e, 0x006f_8a85, 0x007a_9c8f,
+    0x008d_99ae,
+    0x009c_8aa5,
+    0x00b5_a8a8,
+    0x00a9_b4a0,
+    0x00c2_b8a3,
+    0x00a7_a2a0,
+    0x007d_8ca3,
+    0x008f_8073,
+    0x008f_a3b8,
+    0x009a_a8c2,
+    0x008c_a8a0,
+    0x009d_b89a,
+    0x00c9_bfa0,
+    0x00d4_c29a,
+    0x00c9_a88a,
+    0x00b8_8a8a,
+    0x00a8_8a9c,
+    0x008a_7d9e,
+    0x006f_8a85,
+    0x007a_9c8f,
 ];
 
 pub fn avatar_color(name: &str) -> u32 {
@@ -142,7 +158,11 @@ pub fn readable_on(value: u32) -> u32 {
     let g = (value >> 8) & 0xff;
     let b = value & 0xff;
     let luminance = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
-    if luminance > 165.0 { 0x002b_2b2b } else { 0x00ff_ffff }
+    if luminance > 165.0 {
+        0x002b_2b2b
+    } else {
+        0x00ff_ffff
+    }
 }
 
 /// 解析 YAML / JSON 里的 #RRGGBB；无效时返回 None。

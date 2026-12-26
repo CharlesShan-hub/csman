@@ -1,21 +1,19 @@
 //! 弹窗层：项目 / 连接 / 编辑器 / 资源表单、连接选择、体检与确认框。
 
-use gpui::{
-    App, Context, Div, Entity, FontWeight, ParentElement, Styled, div, prelude::*, px,
-};
+use gpui::{App, Context, Div, Entity, FontWeight, ParentElement, Styled, div, prelude::*, px};
 
 use crate::app::{ConfirmKind, CsmanApp, FormState, Overlay};
 use crate::model::{self, Project};
-use crate::ui::input::TextInput;
 use crate::theme::{
     ACCENT, ADD_SOFT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_HOVER, DANGER_SOFT, MUTED,
     ON_ACCENT, SELECTED, TEXT, alpha, color,
 };
+use crate::ui::input::TextInput;
 use crate::ui::widgets;
 
 mod backup;
-mod connection;
 mod confirm;
+mod connection;
 mod forms;
 mod group;
 mod health;
@@ -28,8 +26,8 @@ mod script_vars;
 mod shared;
 
 use backup::*;
-use connection::*;
 use confirm::*;
+use connection::*;
 use forms::*;
 use group::*;
 use health::*;

@@ -167,7 +167,11 @@ fn project_show_details() {
     let home = TempHome::with_fixture("show");
 
     let output = run(&home.0, &["project", "show", "demo", "--json"]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value = stdout_json(&output);
     assert_eq!(value["ok"], true);
     let data = &value["data"];
@@ -270,7 +274,12 @@ fn doctor_and_failures() {
     let value = stdout_json(&usage);
     assert_eq!(value["ok"], false);
     assert_eq!(value["error"]["code"], "usage");
-    assert!(value["error"]["message"].as_str().unwrap().contains("csman-cli skill"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("csman-cli skill")
+    );
 
     let wrong = run(&home.0, &["nope"]);
     assert_eq!(wrong.status.code(), Some(2));
@@ -313,5 +322,10 @@ fn skill_outputs_and_installs_doc() {
     assert_eq!(on_disk.trim_end(), text.trim_end());
     let value = stdout_json(&installed);
     assert_eq!(value["data"]["installed"], true);
-    assert!(value["data"]["path"].as_str().unwrap().ends_with("SKILL.md"));
+    assert!(
+        value["data"]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("SKILL.md")
+    );
 }

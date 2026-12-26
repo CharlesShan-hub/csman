@@ -53,8 +53,52 @@ impl TextInput {
     }
 
     pub(super) fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        // 聊天输入模式：Enter 提交，不再插入换行
+        if self.submit_on_enter {
+            cx.emit(InputSubmit);
+            return;
+        }
         if self.multiline {
             self.replace_text_in_range(None, "\n", window, cx);
+        }
+    }
+
+    /// 上箭头：回溯上一条已发送消息（仅聊天输入模式；多行编辑不受影响）。
+    pub(super) fn history_prev(&mut self, _: &HistoryPrev, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.submit_on_enter || self.history.is_empty() {
+            return;
+        }
+        let index = match self.history_pos {
+            Some(0) => return, // 已到最早一条
+            Some(i) => i - 1,
+            None => {
+                // 进入回溯状态前先存草稿，便于下箭头越过后恢复
+                self.history_draft = Some(self.content.to_string());
+                self.history.len() - 1
+            }
+        };
+        self.history_pos = Some(index);
+        let text = self.history[index].clone();
+        self.set_content(&text, cx);
+    }
+
+    /// 下箭头：向最新方向回溯；越过最新一条时恢复开始回溯前的草稿。
+    pub(super) fn history_next(&mut self, _: &HistoryNext, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.submit_on_enter {
+            return;
+        }
+        let Some(pos) = self.history_pos else {
+            return;
+        };
+        if pos + 1 < self.history.len() {
+            self.history_pos = Some(pos + 1);
+            let text = self.history[pos + 1].clone();
+            self.set_content(&text, cx);
+        } else {
+            self.history_pos = None;
+            if let Some(draft) = self.history_draft.take() {
+                self.set_content(&draft, cx);
+            }
         }
     }
 
@@ -87,11 +131,21 @@ impl TextInput {
         }
     }
 
-    pub(super) fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
+    pub(super) fn on_mouse_up(
+        &mut self,
+        _: &MouseUpEvent,
+        _window: &mut Window,
+        _: &mut Context<Self>,
+    ) {
         self.is_selecting = false;
     }
 
-    pub(super) fn on_mouse_move(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_selecting {
             self.select_to(self.index_for_mouse_position(event.position), cx);
         }
@@ -148,12 +202,18 @@ impl TextInput {
         if self.last_lines.is_empty() {
             return 0;
         }
-        let line_height = self.effective_line_height();
-        let row = ((position.y - bounds.top()) / line_height).floor().max(0.) as usize;
-        let row = row.min(self.last_lines.len() - 1);
-        let start = self.last_line_starts[row];
-        let index = self.last_lines[row].closest_index_for_x(position.x - bounds.left());
-        start + index
+        let y_within = (position.y - bounds.top()).max(px(0.));
+        let (row, y) = self.line_for_y(y_within);
+        let Some(line) = self.last_lines.get(row) else {
+            return 0;
+        };
+        let index = line
+            .closest_index_for_position(
+                point(position.x - bounds.left(), y),
+                self.effective_line_height(),
+            )
+            .unwrap_or_else(|nearest| nearest);
+        (self.last_line_starts[row] + index).min(self.content.len())
     }
 
     pub(super) fn effective_line_height(&self) -> Pixels {
@@ -162,6 +222,20 @@ impl TextInput {
         } else {
             px(20.)
         }
+    }
+
+    /// 局部 y 坐标 → (逻辑行下标, 行内 y)。考虑软换行占用的行数。
+    pub(super) fn line_for_y(&self, mut y: Pixels) -> (usize, Pixels) {
+        let line_height = self.effective_line_height();
+        for (index, line) in self.last_lines.iter().enumerate() {
+            let height = line_height * (line.wrap_boundaries().len() + 1) as f32;
+            if y < height {
+                return (index, y);
+            }
+            y -= height;
+        }
+        // 越过底部：归到最后一行
+        (self.last_lines.len().saturating_sub(1), y)
     }
 
     /// 返回包含 `offset` 的那一行在内容中的字节范围（不含换行符）。
@@ -179,7 +253,8 @@ impl TextInput {
         (start, end)
     }
 
-    pub(super) fn position_for_offset(&self, offset: usize) -> Option<(usize, Pixels)> {
+    /// offset 对应的光标像素位置（相对输入框内容区左上角；考虑软换行）。
+    pub(super) fn position_for_offset(&self, offset: usize) -> Option<Point<Pixels>> {
         if self.last_lines.is_empty() {
             return None;
         }
@@ -195,9 +270,13 @@ impl TextInput {
                 break;
             }
         }
-        let line = &self.last_lines[row];
-        let column = offset.saturating_sub(self.last_line_starts[row]);
-        Some((row, line.x_for_index(column)))
+        let line = self.last_lines.get(row)?;
+        let column = offset.saturating_sub(self.last_line_starts.get(row).copied().unwrap_or(0));
+        let pos = line.position_for_index(column, self.effective_line_height())?;
+        Some(point(
+            pos.x,
+            self.last_line_y.get(row).copied().unwrap_or_default() + pos.y,
+        ))
     }
 
     pub(super) fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {

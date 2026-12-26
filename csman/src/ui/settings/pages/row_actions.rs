@@ -5,8 +5,8 @@ use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px}
 use super::{card, section_label};
 use crate::app::{ConfirmKind, CsmanApp, Overlay};
 use crate::infra::i18n::t;
-use crate::ui::row_actions::{self, GROUPS};
 use crate::theme::{ACCENT, ADD, ADD_SOFT, DANGER, MUTED, SELECTED, TEXT, alpha, color};
+use crate::ui::row_actions::{self, GROUPS};
 use crate::ui::widgets;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
@@ -58,7 +58,9 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         let mut group = div().flex().flex_col().child(section_label(title));
         let mut rows = div().flex().flex_col();
         for action in actions.iter() {
-            let on = app.config.row_action_on(kind, action.id, action.default_inline);
+            let on = app
+                .config
+                .row_action_on(kind, action.id, action.default_inline);
             let key_on = on;
             let kind_static = kind;
             let action_static = action.id;
@@ -76,7 +78,8 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .cursor_pointer()
                         .child(widgets::checkbox(on))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.config.set_row_action(kind_static, action_static, !key_on);
+                            this.config
+                                .set_row_action(kind_static, action_static, !key_on);
                             this.persist_config();
                             cx.notify();
                         })),
@@ -88,7 +91,11 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .min_w(px(0.))
                         .truncate()
                         .text_size(px(12.))
-                        .text_color(widgets::text_color(if action.danger { DANGER } else { TEXT }))
+                        .text_color(widgets::text_color(if action.danger {
+                            DANGER
+                        } else {
+                            TEXT
+                        }))
                         .child(action.label),
                 )
                 .child(
@@ -98,7 +105,11 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                         .flex()
                         .items_center()
                         .rounded(px(99.))
-                        .bg(color(if on { ADD_SOFT } else { crate::theme::CARD_HOVER }))
+                        .bg(color(if on {
+                            ADD_SOFT
+                        } else {
+                            crate::theme::CARD_HOVER
+                        }))
                         .text_size(px(10.))
                         .text_color(widgets::text_color(if on { ADD } else { MUTED }))
                         .child(if on {
@@ -127,7 +138,10 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     }
                 }));
             if action.accent && on {
-                row = row.border_1().border_color(alpha(ACCENT, 0.12)).bg(alpha(SELECTED, 0.25));
+                row = row
+                    .border_1()
+                    .border_color(alpha(ACCENT, 0.12))
+                    .bg(alpha(SELECTED, 0.25));
             }
             rows = rows.child(row);
         }

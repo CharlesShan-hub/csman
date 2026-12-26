@@ -120,7 +120,8 @@ pub fn export_row_yaml(
 ) -> Option<(String, String)> {
     match kind {
         "connection" => connections.get(row).map(|c| {
-            let password = crate::infra::secrets::get(&crate::infra::secrets::global_service(), &c.name);
+            let password =
+                crate::infra::secrets::get(&crate::infra::secrets::global_service(), &c.name);
             (
                 c.name.clone(),
                 export_connection_yaml(c, password.as_deref()),
@@ -130,7 +131,8 @@ pub fn export_row_yaml(
             let project = project?;
             project.databases.get(row).map(|d| {
                 let service = crate::infra::secrets::service(&project.name);
-                let password = crate::infra::secrets::get(&service, &crate::infra::secrets::db_key(&d.name));
+                let password =
+                    crate::infra::secrets::get(&service, &crate::infra::secrets::db_key(&d.name));
                 (
                     d.name.clone(),
                     export_database_yaml(project, d, password.as_deref()),
@@ -186,19 +188,12 @@ pub fn canonical_kind(kind: &str) -> Option<&'static str> {
     }
 }
 
-fn find_named<'a, T>(
-    items: &'a [T],
-    name: &str,
-    name_of: impl Fn(&T) -> &str,
-) -> Option<&'a T> {
-    items
-        .iter()
-        .find(|item| name_of(item) == name)
-        .or_else(|| {
-            items
-                .iter()
-                .find(|item| name_of(item).eq_ignore_ascii_case(name))
-        })
+fn find_named<'a, T>(items: &'a [T], name: &str, name_of: impl Fn(&T) -> &str) -> Option<&'a T> {
+    items.iter().find(|item| name_of(item) == name).or_else(|| {
+        items
+            .iter()
+            .find(|item| name_of(item).eq_ignore_ascii_case(name))
+    })
 }
 
 /// 某类资源当前的可用名字（找不到时用于提示）。
@@ -209,11 +204,7 @@ pub fn names_for_kind(
 ) -> Option<Vec<String>> {
     let names = match canonical_kind(kind)? {
         "connection" => connections.iter().map(|c| c.name.clone()).collect(),
-        "database" => project?
-            .databases
-            .iter()
-            .map(|d| d.name.clone())
-            .collect(),
+        "database" => project?.databases.iter().map(|d| d.name.clone()).collect(),
         "site" => project?.sites.iter().map(|s| s.name.clone()).collect(),
         "tunnel" => project?.tunnels.iter().map(|t| t.name.clone()).collect(),
         "secret" => project?.secrets.iter().map(|s| s.key.clone()).collect(),
@@ -238,7 +229,10 @@ pub fn export_named_yaml(
         "connection" => {
             let connection = find_named(connections, name, |c| c.name.as_str())?;
             let password = if with_password {
-                crate::infra::secrets::get(&crate::infra::secrets::global_service(), &connection.name)
+                crate::infra::secrets::get(
+                    &crate::infra::secrets::global_service(),
+                    &connection.name,
+                )
             } else {
                 None
             };

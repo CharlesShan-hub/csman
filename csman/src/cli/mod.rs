@@ -12,7 +12,7 @@ mod exec;
 mod output;
 mod read;
 mod secret;
-mod skill;
+pub(crate) mod skill;
 mod transfer;
 mod write;
 
@@ -152,50 +152,28 @@ fn execute(command: Command, json_mode: bool) -> Result<Outcome, CliError> {
             script,
             arg,
             print,
-        } => exec::run(
-            &project,
-            script.as_deref(),
-            &arg,
-            print,
-            json_mode,
-        ),
+        } => exec::run(&project, script.as_deref(), &arg, print, json_mode),
         Command::Ssh {
             project,
             connection,
             print,
             remote,
-        } => exec::ssh(
-            &project,
-            connection.as_deref(),
-            &remote,
-            print,
-            json_mode,
-        ),
+        } => exec::ssh(&project, connection.as_deref(), &remote, print, json_mode),
         Command::Secret { command } => match command {
             SecretCommand::Get {
                 project,
                 key,
                 connection,
-            } => secret::get(
-                project.as_deref(),
-                key.as_deref(),
-                connection.as_deref(),
-            )
-            .map(Outcome::Output),
+            } => secret::get(project.as_deref(), key.as_deref(), connection.as_deref())
+                .map(Outcome::Output),
             SecretCommand::Set {
                 project,
                 key,
                 value_stdin,
                 description,
                 dry_run,
-            } => write::secret_set(
-                &project,
-                &key,
-                value_stdin,
-                description.as_deref(),
-                dry_run,
-            )
-            .map(Outcome::Output),
+            } => write::secret_set(&project, &key, value_stdin, description.as_deref(), dry_run)
+                .map(Outcome::Output),
             SecretCommand::Remove {
                 project,
                 key,

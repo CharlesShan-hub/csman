@@ -230,29 +230,25 @@ pub(super) fn script_vars_panel(
     }
     body = body.child(args_list);
 
-    let footer = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .id("vars-close")
-                .h(px(32.))
-                .px(px(18.))
-                .flex()
-                .items_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(color(BORDER))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(widgets::text_color(TEXT))
-                .child(t("common.close"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.close_overlay();
-                    cx.notify();
-                })),
-        );
+    let footer = div().flex().items_center().gap(px(8.)).child(
+        div()
+            .id("vars-close")
+            .h(px(32.))
+            .px(px(18.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(color(BORDER))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .text_color(widgets::text_color(TEXT))
+            .child(t("common.close"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.close_overlay();
+                cx.notify();
+            })),
+    );
 
     (t("dialog.script_vars.title"), 560., body, footer)
 }
@@ -265,7 +261,10 @@ pub(super) fn just_var_edit_form(
 ) -> (&'static str, f32, Div, Div) {
     let project = current_project(app);
     let name = app.editing_var.clone().unwrap_or_default();
-    let default = project.and_then(|p| p.just_vars.get(&name)).cloned().flatten();
+    let default = project
+        .and_then(|p| p.just_vars.get(&name))
+        .cloned()
+        .flatten();
 
     let mut body = div()
         .child(
@@ -314,7 +313,11 @@ pub(super) fn just_var_edit_form(
         // 兜底：没有 form 时也给一行空位
         let key = "scope_0".to_string();
         let entity = cx.new(|cx| {
-            TextInput::new(t("dialog.script_vars.option_placeholder"), String::new(), cx)
+            TextInput::new(
+                t("dialog.script_vars.option_placeholder"),
+                String::new(),
+                cx,
+            )
         });
         rows.push((key, entity));
     }
@@ -387,7 +390,11 @@ pub(super) fn just_var_edit_form(
                         index += 1;
                     }
                     let entity = cx.new(|cx| {
-                        TextInput::new(t("dialog.script_vars.option_placeholder"), String::new(), cx)
+                        TextInput::new(
+                            t("dialog.script_vars.option_placeholder"),
+                            String::new(),
+                            cx,
+                        )
                     });
                     form.fields.push((format!("scope_{index}"), entity));
                 }
@@ -431,7 +438,7 @@ pub(super) fn just_var_edit_form(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     match save_form(this, Overlay::JustVarEdit, cx) {
                         Ok(message) => {
-                            this.status = message;
+                            this.show_toast(true, message, cx);
                             // 回到参数面板继续编辑其它项
                             this.open_overlay(Overlay::ScriptVars);
                         }

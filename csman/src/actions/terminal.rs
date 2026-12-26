@@ -46,7 +46,11 @@ pub(crate) fn to_wsl_path(path: &Path) -> Option<String> {
         return None;
     }
     let rest: String = chars.collect();
-    Some(format!("/mnt/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/")))
+    Some(format!(
+        "/mnt/{}{}",
+        drive.to_ascii_lowercase(),
+        rest.replace('\\', "/")
+    ))
 }
 
 /// 以 `wsl.exe` 参数进入指定 WSL 目录执行命令。
@@ -109,7 +113,12 @@ fn terminal_argv(kind: &str, exe: &str, cwd: &Path, command: &str) -> Vec<String
                 command.to_string()
             };
             if exe_is_file || which("pwsh").is_some() {
-                vec![exe.to_string(), "-NoExit".into(), "-Command".into(), command]
+                vec![
+                    exe.to_string(),
+                    "-NoExit".into(),
+                    "-Command".into(),
+                    command,
+                ]
             } else {
                 vec![
                     "powershell".into(),
@@ -239,10 +248,12 @@ pub(crate) fn spawn_terminal_env(
             process.creation_flags(CREATE_NEW_CONSOLE);
         }
     }
-    process
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| tf("actions.terminal.err_spawn_failed", &[("error", &e.to_string())]))
+    process.spawn().map(|_| ()).map_err(|e| {
+        tf(
+            "actions.terminal.err_spawn_failed",
+            &[("error", &e.to_string())],
+        )
+    })
 }
 
 fn exe_stem(exe: &str) -> String {
@@ -284,9 +295,10 @@ fn wsl_env(extra: &[(String, String)]) -> Vec<(String, String)> {
     let mut out = extra.to_vec();
     let script = model::config_dir().join("askpass-wsl.sh");
     if let Some((_, value)) = out.iter_mut().find(|(key, _)| key == "SSH_ASKPASS")
-        && let Some(path) = to_wsl_path(&script) {
-            *value = path;
-        }
+        && let Some(path) = to_wsl_path(&script)
+    {
+        *value = path;
+    }
     let mut parts: Vec<String> = env::var("WSLENV")
         .unwrap_or_default()
         .split(':')
@@ -304,7 +316,12 @@ fn wsl_env(extra: &[(String, String)]) -> Vec<(String, String)> {
         .iter()
         .map(|part| part.split('/').next().unwrap_or("").to_string())
         .collect();
-    for name in ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY", "CSMAN_SSH_PW"] {
+    for name in [
+        "SSH_ASKPASS",
+        "SSH_ASKPASS_REQUIRE",
+        "DISPLAY",
+        "CSMAN_SSH_PW",
+    ] {
         if out.iter().any(|(key, _)| key == name) && !have.iter().any(|item| item == name) {
             parts.push(name.to_string());
         }

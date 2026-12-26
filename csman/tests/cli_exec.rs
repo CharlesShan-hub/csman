@@ -124,7 +124,12 @@ fn run_print_resolves_default_script_and_args() {
     assert_eq!(value["data"]["script"], "build");
     assert_eq!(value["data"]["executed"], false);
     assert_eq!(value["data"]["command"], "just --set output custom build");
-    assert!(value["data"]["cwd"].as_str().unwrap().ends_with("repo-demo"));
+    assert!(
+        value["data"]["cwd"]
+            .as_str()
+            .unwrap()
+            .ends_with("repo-demo")
+    );
 
     let text = run(&home.root, &["run", "demo", "ECHO", "--print"]);
     assert!(text.status.success());
@@ -132,7 +137,15 @@ fn run_print_resolves_default_script_and_args() {
 
     let saved = run(
         &home.root,
-        &["run", "demo", "params", "--arg", "target=prod", "--print", "--json"],
+        &[
+            "run",
+            "demo",
+            "params",
+            "--arg",
+            "target=prod",
+            "--print",
+            "--json",
+        ],
     );
     assert!(saved.status.success(), "{}", stderr_text(&saved));
     let value = stdout_json(&saved);
@@ -201,12 +214,14 @@ fn run_errors_for_missing_script_and_args() {
     assert_eq!(no_default.status.code(), Some(1));
     let value = stdout_json(&no_default);
     assert_eq!(value["error"]["code"], "default_script_missing");
-    assert!(value["error"]["message"].as_str().unwrap().contains("可用脚本：ls"));
-
-    let required = run(
-        &home.root,
-        &["run", "demo", "params", "--print", "--json"],
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("可用脚本：ls")
     );
+
+    let required = run(&home.root, &["run", "demo", "params", "--print", "--json"]);
     assert_eq!(required.status.code(), Some(1));
     let value = stdout_json(&required);
     assert_eq!(value["error"]["code"], "script_error");
@@ -217,19 +232,18 @@ fn run_errors_for_missing_script_and_args() {
     let unknown = run(
         &home.root,
         &[
-            "run",
-            "demo",
-            "echo",
-            "--arg",
-            "nope=1",
-            "--print",
-            "--json",
+            "run", "demo", "echo", "--arg", "nope=1", "--print", "--json",
         ],
     );
     assert_eq!(unknown.status.code(), Some(1));
     let value = stdout_json(&unknown);
     assert_eq!(value["error"]["code"], "script_error");
-    assert!(value["error"]["message"].as_str().unwrap().contains("没有参数「nope」"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("没有参数「nope」")
+    );
 
     let malformed = run(
         &home.root,
@@ -238,7 +252,12 @@ fn run_errors_for_missing_script_and_args() {
     assert_eq!(malformed.status.code(), Some(2));
     let value = stdout_json(&malformed);
     assert_eq!(value["error"]["code"], "usage");
-    assert!(value["error"]["message"].as_str().unwrap().contains("名=值"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("名=值")
+    );
 }
 
 #[test]
@@ -301,15 +320,9 @@ fn ssh_print_selects_connection_and_remote() {
     assert_eq!(value["data"]["connection"], home.prod.as_str());
     assert_eq!(value["data"]["command"], "ssh -p 2222 deploy@example.com");
 
-    let staging = run(
-        &home.root,
-        &["ssh", "demo", &home.staging, "--print"],
-    );
+    let staging = run(&home.root, &["ssh", "demo", &home.staging, "--print"]);
     assert!(staging.status.success());
-    assert_eq!(
-        stdout_text(&staging),
-        "ssh ops@stage.example.com\n"
-    );
+    assert_eq!(stdout_text(&staging), "ssh ops@stage.example.com\n");
 
     let ambiguous = run(&home.root, &["ssh", "demo", "--print", "--json"]);
     assert_eq!(ambiguous.status.code(), Some(1));
@@ -323,7 +336,12 @@ fn ssh_print_selects_connection_and_remote() {
     assert_eq!(none.status.code(), Some(1));
     let value = stdout_json(&none);
     assert_eq!(value["error"]["code"], "not_found");
-    assert!(value["error"]["message"].as_str().unwrap().contains("未关联任何连接"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("未关联任何连接")
+    );
 
     let wrong = run(
         &home.root,
@@ -332,13 +350,23 @@ fn ssh_print_selects_connection_and_remote() {
     assert_eq!(wrong.status.code(), Some(1));
     let value = stdout_json(&wrong);
     assert_eq!(value["error"]["code"], "not_found");
-    assert!(value["error"]["message"].as_str().unwrap().contains("项目连接："));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("项目连接：")
+    );
 
     let json_exec = run(&home.root, &["ssh", "solo", "--json"]);
     assert_eq!(json_exec.status.code(), Some(2));
     let value = stdout_json(&json_exec);
     assert_eq!(value["error"]["code"], "usage");
-    assert!(value["error"]["message"].as_str().unwrap().contains("--print"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--print")
+    );
 }
 
 #[test]
@@ -397,7 +425,12 @@ fn secret_get_usage_and_missing_values() {
     assert_eq!(missing_project.status.code(), Some(1));
     let value = stdout_json(&missing_project);
     assert_eq!(value["error"]["code"], "not_found");
-    assert!(value["error"]["message"].as_str().unwrap().contains("未找到项目"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("未找到项目")
+    );
 
     let missing_connection = run(
         &home.root,
@@ -412,7 +445,12 @@ fn secret_get_usage_and_missing_values() {
     assert_eq!(missing_connection.status.code(), Some(1));
     let value = stdout_json(&missing_connection);
     assert_eq!(value["error"]["code"], "not_found");
-    assert!(value["error"]["message"].as_str().unwrap().contains("未找到全局连接"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("未找到全局连接")
+    );
 
     let no_password = run(
         &home.root,
@@ -421,5 +459,10 @@ fn secret_get_usage_and_missing_values() {
     assert_eq!(no_password.status.code(), Some(1));
     let value = stdout_json(&no_password);
     assert_eq!(value["error"]["code"], "not_found");
-    assert!(value["error"]["message"].as_str().unwrap().contains("没有已保存的密码"));
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("没有已保存的密码")
+    );
 }

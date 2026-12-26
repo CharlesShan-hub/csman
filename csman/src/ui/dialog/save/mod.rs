@@ -14,7 +14,11 @@ mod connection;
 mod project;
 mod row;
 
-pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+pub(super) fn save_form(
+    app: &mut CsmanApp,
+    overlay: Overlay,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
     let result = match overlay {
         Overlay::Project(index) => project::save(app, index, cx),
         Overlay::Connection(index) => connection::save(app, index, cx),
@@ -41,14 +45,21 @@ pub(super) fn save_form(app: &mut CsmanApp, overlay: Overlay, cx: &mut Context<C
     };
     // 保存成功后把当前输入记为新基线：之后的关闭弹窗不再触发「放弃」确认
     if result.is_ok()
-        && let Some(form) = app.form.as_mut() {
-            form.sync_initial(cx);
-        }
+        && let Some(form) = app.form.as_mut()
+    {
+        form.sync_initial(cx);
+    }
     result
 }
 
-fn save_editor(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanApp>) -> Result<String, String> {
-    let original = index.and_then(|i| app.editors.get(i)).map(|e| e.name.clone());
+fn save_editor(
+    app: &mut CsmanApp,
+    index: Option<usize>,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
+    let original = index
+        .and_then(|i| app.editors.get(i))
+        .map(|e| e.name.clone());
     let name = form_value(app, "name", cx).trim().to_string();
     let path = form_value(app, "path", cx).trim().to_string();
     if name.is_empty() || path.is_empty() {
@@ -68,13 +79,14 @@ fn save_editor(app: &mut CsmanApp, index: Option<usize>, cx: &mut Context<CsmanA
         model::remove_editor(&old)?;
     }
     app.reload_data();
-    Ok(tf(
-        "dialog.save.editor_saved",
-        &[("name", name.as_str())],
-    ))
+    Ok(tf("dialog.save.editor_saved", &[("name", name.as_str())]))
 }
 
-fn save_script_note(app: &mut CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Result<String, String> {
+fn save_script_note(
+    app: &mut CsmanApp,
+    index: usize,
+    cx: &mut Context<CsmanApp>,
+) -> Result<String, String> {
     let project_index = app.selected.ok_or(t("dialog.save.project_required"))?;
     let note = form_value(app, "note", cx);
     app.set_script_note(project_index, index, &note);
@@ -169,10 +181,7 @@ fn save_just_var_edit(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<
     }
     app.set_just_var_scope(project_index, &name, scope);
     app.set_just_var(project_index, &name, &value);
-    Ok(tf(
-        "dialog.save.var_saved",
-        &[("name", name.as_str())],
-    ))
+    Ok(tf("dialog.save.var_saved", &[("name", name.as_str())]))
 }
 
 fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
@@ -187,10 +196,7 @@ fn save_import_yaml(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<St
 fn save_group_create(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<String, String> {
     let name = form_value(app, "group_name", cx);
     app.create_group(&name)?;
-    Ok(tf(
-        "dialog.project.group_created",
-        &[("name", name.trim())],
-    ))
+    Ok(tf("dialog.project.group_created", &[("name", name.trim())]))
 }
 
 /// 设置页重命名分组：config 三处 + YAML 成员联动在 rename_group 里。
@@ -223,11 +229,8 @@ fn save_backup_export(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result<
     }
     let password = form_value(app, "password", cx);
     let hint = form_value(app, "hint", cx);
-    let result = crate::infra::backup::create_backup(
-        std::path::Path::new(&target),
-        &password,
-        &hint,
-    )?;
+    let result =
+        crate::infra::backup::create_backup(std::path::Path::new(&target), &password, &hint)?;
     let name = result
         .path
         .file_name()
@@ -253,10 +256,7 @@ fn save_backup_restore(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Result
         return Err(t("dialog.save.backup_source_required").into());
     }
     let password = form_value(app, "password", cx);
-    let result = crate::infra::backup::restore_backup(
-        std::path::Path::new(&source),
-        &password,
-    )?;
+    let result = crate::infra::backup::restore_backup(std::path::Path::new(&source), &password)?;
     app.reload_data();
     let backup_dir = if result.backup_dir.is_empty() {
         String::new()

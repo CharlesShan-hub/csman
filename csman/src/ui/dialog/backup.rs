@@ -9,9 +9,20 @@ pub(super) fn backup_export(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(field_value_only(t("dialog.backup.target_label"), &app.backup_target))
-        .child(input_field(app, "password", t("dialog.shared.field_backup_password_min")))
-        .child(input_field(app, "hint", t("dialog.shared.field_hint_optional")));
+        .child(field_value_only(
+            t("dialog.backup.target_label"),
+            &app.backup_target,
+        ))
+        .child(input_field(
+            app,
+            "password",
+            t("dialog.shared.field_backup_password_min"),
+        ))
+        .child(input_field(
+            app,
+            "hint",
+            t("dialog.shared.field_hint_optional"),
+        ));
     let footer = div()
         .flex()
         .items_center()
@@ -25,7 +36,10 @@ pub(super) fn backup_restore(
     app: &CsmanApp,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let mut body = div().child(field_value_only(t("dialog.backup.file_label"), &app.backup_source));
+    let mut body = div().child(field_value_only(
+        t("dialog.backup.file_label"),
+        &app.backup_source,
+    ));
     if let Some(info) = app.backup_info.as_ref() {
         body = body
             .child(field_value_only(
@@ -49,7 +63,11 @@ pub(super) fn backup_restore(
         }
     }
     let body = body
-        .child(input_field(app, "password", t("dialog.shared.field_backup_password")))
+        .child(input_field(
+            app,
+            "password",
+            t("dialog.shared.field_backup_password"),
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -69,7 +87,11 @@ pub(super) fn import_yaml_form(
     app: &CsmanApp,
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
-    let body = div().child(input_field(app, "yaml", t("dialog.shared.field_yaml_content")));
+    let body = div().child(input_field(
+        app,
+        "yaml",
+        t("dialog.shared.field_yaml_content"),
+    ));
     let footer = div()
         .flex()
         .items_center()

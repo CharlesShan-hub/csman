@@ -9,9 +9,7 @@ use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px}
 
 use crate::app::CsmanApp;
 use crate::infra::i18n::t;
-use crate::theme::{
-    APP_VERSION, BORDER, CARD, DANGER, MUTED, SIDEBAR, TEXT, color,
-};
+use crate::theme::{APP_VERSION, BORDER, CARD, DANGER, MUTED, SIDEBAR, TEXT, color};
 use crate::ui::{input::TextInput, widgets};
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
@@ -106,7 +104,9 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 "install-copy-data",
                 t("ui_install.copy_existing"),
                 app.install_copy_data,
-                cx.listener(|app, _, _, cx| app.toggle_install_copy_data(!app.install_copy_data, cx)),
+                cx.listener(|app, _, _, cx| {
+                    app.toggle_install_copy_data(!app.install_copy_data, cx)
+                }),
             ));
         }
     }

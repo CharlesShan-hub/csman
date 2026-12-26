@@ -126,9 +126,7 @@ pub fn config_path() -> PathBuf {
     config_dir().join("config.yaml")
 }
 
-pub(crate) fn read_yaml<T: for<'de> Deserialize<'de> + Default>(
-    path: &Path,
-) -> Result<T, String> {
+pub(crate) fn read_yaml<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
     if !path.exists() {
         return Ok(T::default());
     }
@@ -327,10 +325,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!(
-            "csman-load-project-{}-{nanos}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("csman-load-project-{}-{nanos}", std::process::id()));
         let alpha = root.join("alpha");
         let beta = root.join("beta");
         fs::create_dir_all(&alpha).expect("create alpha");
@@ -361,7 +357,11 @@ mod tests {
             .expect("reload project")
             .expect("alpha still exists");
         assert!(second.scripts.iter().any(|script| script.name == "lint"));
-        assert!(load_project_in(&root, "missing").expect("lookup missing").is_none());
+        assert!(
+            load_project_in(&root, "missing")
+                .expect("lookup missing")
+                .is_none()
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

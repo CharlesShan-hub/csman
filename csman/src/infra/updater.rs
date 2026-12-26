@@ -93,14 +93,11 @@ fn find_zip_asset(release: &Release) -> Option<ReleaseInfo> {
         .iter()
         .find(|asset| asset.name == expected)
         .or_else(|| {
-            release
-                .assets
-                .iter()
-                .find(|asset| {
-                    asset.name.starts_with("csman-")
-                        && asset.name.ends_with(".zip")
-                        && asset.name.contains(&token)
-                })
+            release.assets.iter().find(|asset| {
+                asset.name.starts_with("csman-")
+                    && asset.name.ends_with(".zip")
+                    && asset.name.contains(&token)
+            })
         })
         .map(|asset| ReleaseInfo {
             tag: release.tag_name.clone(),
@@ -115,18 +112,30 @@ pub fn latest_release() -> Result<Option<ReleaseInfo>, String> {
         .set("Accept", "application/vnd.github+json")
         .set("User-Agent", &user_agent())
         .call()
-        .map_err(|err| tf("updater.connect_github_failed", &[("error", &err.to_string())]))?
+        .map_err(|err| {
+            tf(
+                "updater.connect_github_failed",
+                &[("error", &err.to_string())],
+            )
+        })?
         .into_string()
-        .map_err(|err| tf("updater.read_release_failed", &[("error", &err.to_string())]))?;
-    let release: Release = serde_json::from_str(&text)
-        .map_err(|err| tf("updater.parse_release_failed", &[("error", &err.to_string())]))?;
+        .map_err(|err| {
+            tf(
+                "updater.read_release_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
+    let release: Release = serde_json::from_str(&text).map_err(|err| {
+        tf(
+            "updater.parse_release_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
 
     if !version_is_newer(&release.tag_name, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
-    find_zip_asset(&release)
-        .map(Some)
-        .ok_or_else(|| {
+    find_zip_asset(&release).map(Some).ok_or_else(|| {
         tf(
             "updater.no_update_package",
             &[("version", &release.tag_name)],
@@ -177,11 +186,19 @@ pub fn download(
         .and_then(|value| value.parse().ok());
 
     if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| tf("updater.create_temp_dir_failed", &[("error", &err.to_string())]))?;
+        std::fs::create_dir_all(parent).map_err(|err| {
+            tf(
+                "updater.create_temp_dir_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
     }
-    let file = std::fs::File::create(to)
-        .map_err(|err| tf("updater.create_temp_file_failed", &[("error", &err.to_string())]))?;
+    let file = std::fs::File::create(to).map_err(|err| {
+        tf(
+            "updater.create_temp_file_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     let mut writer = BufWriter::new(file);
     let mut reader = response.into_reader();
     let mut buffer = [0u8; 64 * 1024];
@@ -384,12 +401,24 @@ fn extract_to_stage(
 ) -> Result<(PathBuf, Vec<Staged>), String> {
     let stage = stage_dir(tag);
     let build = (|| -> Result<Vec<Staged>, String> {
-        std::fs::create_dir_all(&stage)
-            .map_err(|err| tf("updater.create_temp_dir_failed", &[("error", &err.to_string())]))?;
-        let file = std::fs::File::open(zip_path)
-            .map_err(|err| tf("updater.open_package_failed", &[("error", &err.to_string())]))?;
-        let mut archive = zip::ZipArchive::new(file)
-            .map_err(|err| tf("updater.read_package_failed", &[("error", &err.to_string())]))?;
+        std::fs::create_dir_all(&stage).map_err(|err| {
+            tf(
+                "updater.create_temp_dir_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
+        let file = std::fs::File::open(zip_path).map_err(|err| {
+            tf(
+                "updater.open_package_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|err| {
+            tf(
+                "updater.read_package_failed",
+                &[("error", &err.to_string())],
+            )
+        })?;
 
         let mut entries = Vec::new();
         for index in 0..archive.len() {
@@ -409,10 +438,7 @@ fn extract_to_stage(
             let index = find_entry(&entries, component).ok_or_else(|| {
                 tf(
                     "updater.package_missing_component",
-                    &[
-                        ("label", component.label()),
-                        ("file", component.file_name),
-                    ],
+                    &[("label", component.label()), ("file", component.file_name)],
                 )
             })?;
             let mut entry = archive.by_index(index).map_err(|err| {
@@ -422,8 +448,12 @@ fn extract_to_stage(
                 )
             })?;
             let to = stage.join(component.file_name);
-            let mut out = std::fs::File::create(&to)
-                .map_err(|err| tf("updater.create_temp_file_failed", &[("error", &err.to_string())]))?;
+            let mut out = std::fs::File::create(&to).map_err(|err| {
+                tf(
+                    "updater.create_temp_file_failed",
+                    &[("error", &err.to_string())],
+                )
+            })?;
             std::io::copy(&mut entry, &mut out).map_err(|err| {
                 tf(
                     "updater.extract_failed",
@@ -436,15 +466,12 @@ fn extract_to_stage(
                     &[("label", component.label()), ("error", &err.to_string())],
                 )
             })?;
-            let size = out
-                .metadata()
-                .map(|meta| meta.len())
-                .map_err(|err| {
-                    tf(
-                        "updater.read_extracted_failed",
-                        &[("error", &err.to_string())],
-                    )
-                })?;
+            let size = out.metadata().map(|meta| meta.len()).map_err(|err| {
+                tf(
+                    "updater.read_extracted_failed",
+                    &[("error", &err.to_string())],
+                )
+            })?;
             if size < component.min_bytes {
                 let size = size.to_string();
                 return Err(tf(
@@ -498,7 +525,10 @@ fn install_staged(staged: &[Staged], dir: &Path) -> Result<(Vec<PathBuf>, u64), 
             rollback(&installed, &backup_pairs);
             return Err(tf(
                 "updater.backup_component_failed",
-                &[("label", item.component.label()), ("error", &err.to_string())],
+                &[
+                    ("label", item.component.label()),
+                    ("error", &err.to_string()),
+                ],
             ));
         }
         backup_pairs.push((target, backup.clone()));
@@ -513,7 +543,10 @@ fn install_staged(staged: &[Staged], dir: &Path) -> Result<(Vec<PathBuf>, u64), 
             rollback(&installed, &backup_pairs);
             return Err(tf(
                 "updater.write_new_component_failed",
-                &[("label", item.component.label()), ("error", &err.to_string())],
+                &[
+                    ("label", item.component.label()),
+                    ("error", &err.to_string()),
+                ],
             ));
         }
         mark_executable(&target);
@@ -546,8 +579,12 @@ fn apply_in(downloaded_zip: &Path, dir: &Path) -> Result<(Vec<PathBuf>, u64), St
 /// 把下载好的 zip 应用到当前安装位置：按组件清单解出全部组件 → 逐个备份旧版 →
 /// 逐个替换。返回 (旧版本备份路径列表, 新组件总字节数)；失败时自动回滚全部组件。
 pub fn apply(downloaded_zip: &Path) -> Result<(Vec<PathBuf>, u64), String> {
-    let current = std::env::current_exe()
-        .map_err(|err| tf("updater.locate_program_failed", &[("error", &err.to_string())]))?;
+    let current = std::env::current_exe().map_err(|err| {
+        tf(
+            "updater.locate_program_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     let dir = current
         .parent()
         .map(Path::to_path_buf)
@@ -557,11 +594,18 @@ pub fn apply(downloaded_zip: &Path) -> Result<(Vec<PathBuf>, u64), String> {
 
 /// 启动新版本并退出当前进程。
 pub fn restart() -> Result<(), String> {
-    let exe = std::env::current_exe()
-        .map_err(|err| tf("updater.locate_program_failed", &[("error", &err.to_string())]))?;
-    std::process::Command::new(&exe)
-        .spawn()
-        .map_err(|err| tf("updater.launch_new_version_failed", &[("error", &err.to_string())]))?;
+    let exe = std::env::current_exe().map_err(|err| {
+        tf(
+            "updater.locate_program_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
+    std::process::Command::new(&exe).spawn().map_err(|err| {
+        tf(
+            "updater.launch_new_version_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     std::process::exit(0);
 }
 
@@ -607,7 +651,10 @@ fn repair_in(zip_path: &Path, dir: &Path) -> Result<Vec<String>, String> {
             .map_err(|err| {
                 tf(
                     "updater.write_component_failed",
-                    &[("label", item.component.label()), ("error", &err.to_string())],
+                    &[
+                        ("label", item.component.label()),
+                        ("error", &err.to_string()),
+                    ],
                 )
             })
             .and_then(|()| {
@@ -616,7 +663,10 @@ fn repair_in(zip_path: &Path, dir: &Path) -> Result<Vec<String>, String> {
                 std::fs::rename(&tmp, &target).map_err(|err| {
                     tf(
                         "updater.place_component_failed",
-                        &[("label", item.component.label()), ("error", &err.to_string())],
+                        &[
+                            ("label", item.component.label()),
+                            ("error", &err.to_string()),
+                        ],
                     )
                 })
             });
@@ -715,6 +765,8 @@ mod tests {
         assert!(!version_is_newer("0.7", "0.7.0"));
     }
 
+    // win64 资产按目标平台匹配，只在 Windows 平台有效
+    #[cfg(windows)]
     #[test]
     fn find_asset_matches_tag() {
         let release = Release {
@@ -738,7 +790,11 @@ mod tests {
     #[test]
     fn find_asset_falls_back() {
         // 宽松回退只认本平台 token，别的平台的包不拿
-        let other = if cfg!(target_os = "windows") { "linux" } else { "win64" };
+        let other = if cfg!(target_os = "windows") {
+            "linux"
+        } else {
+            "win64"
+        };
         let release = Release {
             tag_name: "v0.8.0".into(),
             assets: vec![
@@ -786,10 +842,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "csman-ut-{tag}-{}-{nanos}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("csman-ut-{tag}-{}-{nanos}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -845,10 +899,7 @@ mod tests {
         let cli = &MANIFEST[1];
         write_zip(
             &bare_zip,
-            &[
-                (gui.file_name, 5, GUI_SIZE),
-                (cli.file_name, 6, CLI_SIZE),
-            ],
+            &[(gui.file_name, 5, GUI_SIZE), (cli.file_name, 6, CLI_SIZE)],
         );
         let (bare_stage, bare) = extract_to_stage(&bare_zip, "bare", &comps).unwrap();
         assert_eq!(bare.len(), 2);
@@ -866,9 +917,7 @@ mod tests {
             .map(|entries| {
                 entries
                     .filter_map(|entry| entry.ok())
-                    .filter(|entry| {
-                        entry.file_name().to_string_lossy().starts_with(&prefix)
-                    })
+                    .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
                     .count()
             })
             .unwrap_or(0);
@@ -929,16 +978,19 @@ mod tests {
         let zip_path = dir.join("tiny-cli.zip");
         write_zip(
             &zip_path,
-            &[
-                (gui.zip_path, 9, GUI_SIZE),
-                (cli.zip_path, 8, 50),
-            ],
+            &[(gui.zip_path, 9, GUI_SIZE), (cli.zip_path, 8, 50)],
         );
         let err = apply_in(&zip_path, &dir).unwrap_err();
         assert!(err.contains("命令行"), "错误应指出组件：{err}");
-        assert_eq!(std::fs::metadata(dir.join(gui.file_name)).unwrap().len(), 128);
+        assert_eq!(
+            std::fs::metadata(dir.join(gui.file_name)).unwrap().len(),
+            128
+        );
         assert_eq!(fill_byte(&dir.join(gui.file_name)), 1);
-        assert_eq!(std::fs::metadata(dir.join(cli.file_name)).unwrap().len(), 64);
+        assert_eq!(
+            std::fs::metadata(dir.join(cli.file_name)).unwrap().len(),
+            64
+        );
         assert_eq!(fill_byte(&dir.join(cli.file_name)), 2);
         assert!(!dir.join(format!("{}.old", gui.file_name)).exists());
         assert!(!dir.join(format!("{}.old", cli.file_name)).exists());
@@ -999,7 +1051,11 @@ mod tests {
         assert!(!dir.join(format!("{}.tmp", cli.file_name)).exists());
 
         // 全部就位时不再读 zip（路径不存在也直接返回空）
-        assert!(repair_in(Path::new("no-such.zip"), &dir).unwrap().is_empty());
+        assert!(
+            repair_in(Path::new("no-such.zip"), &dir)
+                .unwrap()
+                .is_empty()
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1029,9 +1085,7 @@ mod tests {
         let asset = release_zip_name(&format!("v{ver}"));
         assert_eq!(
             same_version_zip_url(),
-            format!(
-                "https://github.com/CharlesShan-hub/csman/releases/download/v{ver}/{asset}"
-            )
+            format!("https://github.com/CharlesShan-hub/csman/releases/download/v{ver}/{asset}")
         );
     }
 }

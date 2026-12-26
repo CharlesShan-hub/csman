@@ -62,7 +62,9 @@ fn plan_preview(loaded: &Loaded, plan: &ImportPlan) -> (Value, String) {
     let kind = preview_kind(plan.kind);
     match &plan.target {
         ImportTarget::Connection {
-            password, attach_to, ..
+            password,
+            attach_to,
+            ..
         } => {
             let overwrite = loaded.connections.iter().any(|item| item.name == plan.name);
             let writes_password = password.is_some();
@@ -81,10 +83,7 @@ fn plan_preview(loaded: &Loaded, plan: &ImportPlan) -> (Value, String) {
                 "{}\n",
                 tf(
                     "cli.transfer.plan_header",
-                    &[
-                        ("kind", kind_label(kind)),
-                        ("name", plan.name.as_str()),
-                    ],
+                    &[("kind", kind_label(kind)), ("name", plan.name.as_str()),],
                 )
             );
             text.push_str(&format!(
@@ -97,7 +96,10 @@ fn plan_preview(loaded: &Loaded, plan: &ImportPlan) -> (Value, String) {
             if let Some(project) = attach_to {
                 text.push_str(&format!(
                     "{}\n",
-                    tf("cli.transfer.plan_attach_project", &[("project", project.as_str())]),
+                    tf(
+                        "cli.transfer.plan_attach_project",
+                        &[("project", project.as_str())]
+                    ),
                 ));
             }
             let mode = if overwrite {
@@ -199,8 +201,8 @@ pub fn export(
         name,
         with_password,
     ) else {
-        let available = names_for_kind(Some(found), &loaded.connections, canonical)
-            .unwrap_or_default();
+        let available =
+            names_for_kind(Some(found), &loaded.connections, canonical).unwrap_or_default();
         let list = if available.is_empty() {
             t("cli.transfer.none_placeholder").to_string()
         } else {

@@ -323,9 +323,10 @@ pub fn ordered(config: &ConfigFile, kind: &str) -> Vec<RowAction> {
     let mut result = Vec::with_capacity(actions.len());
     for id in saved {
         if let Some(action) = actions.iter().find(|a| a.id == id)
-            && !result.iter().any(|a: &RowAction| a.id == action.id) {
-                result.push(*action);
-            }
+            && !result.iter().any(|a: &RowAction| a.id == action.id)
+        {
+            result.push(*action);
+        }
     }
     for action in actions {
         if !result.iter().any(|a| a.id == action.id) {

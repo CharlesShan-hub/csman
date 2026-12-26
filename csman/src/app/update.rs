@@ -8,7 +8,8 @@ impl CsmanApp {
     pub fn check_for_update(&mut self, cx: &mut Context<Self>) {
         if matches!(
             self.update,
-            crate::infra::updater::Phase::Checking | crate::infra::updater::Phase::Downloading { .. }
+            crate::infra::updater::Phase::Checking
+                | crate::infra::updater::Phase::Downloading { .. }
         ) {
             return;
         }
@@ -23,7 +24,9 @@ impl CsmanApp {
             weak.update(cx, |app, cx| {
                 app.update = match result {
                     Ok(Some(info)) => crate::infra::updater::Phase::Available(info),
-                    Ok(None) => crate::infra::updater::Phase::UpToDate(env!("CARGO_PKG_VERSION").to_string()),
+                    Ok(None) => crate::infra::updater::Phase::UpToDate(
+                        env!("CARGO_PKG_VERSION").to_string(),
+                    ),
                     Err(err) => crate::infra::updater::Phase::Failed(err),
                 };
                 cx.notify();
@@ -40,7 +43,10 @@ impl CsmanApp {
             crate::infra::updater::Phase::Available(info) => info.clone(),
             _ => return,
         };
-        self.update = crate::infra::updater::Phase::Downloading { received: 0, total: None };
+        self.update = crate::infra::updater::Phase::Downloading {
+            received: 0,
+            total: None,
+        };
         cx.notify();
 
         let (progress_tx, progress_rx) = std::sync::mpsc::channel();
@@ -96,14 +102,16 @@ impl CsmanApp {
         self.ping = crate::infra::updater::PingPhase::Testing;
         cx.notify();
 
-        let task = cx.background_executor().spawn(async { crate::infra::updater::ping_github() });
+        let task = cx
+            .background_executor()
+            .spawn(async { crate::infra::updater::ping_github() });
         cx.spawn(async move |weak, cx| {
             let result = task.await;
             weak.update(cx, |app, cx| {
                 app.ping = match result {
                     Ok(ms) => crate::infra::updater::PingPhase::Done(ms),
                     Err(err) => {
-                        app.status = tf("app.status.ping_failed", &[("error", &err)]);
+                        app.show_toast(false, tf("app.status.ping_failed", &[("error", &err)]), cx);
                         crate::infra::updater::PingPhase::Failed(())
                     }
                 };
@@ -135,7 +143,10 @@ impl CsmanApp {
     /// 拉取同版本发布包补齐缺失组件（介绍页按钮与启动自愈共用）：
     /// 下载与放置跑在后台线程，状态经通道回传，UI 端定时轮询刷新。
     pub fn repair_components(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.component_repair, crate::infra::updater::RepairPhase::Repairing) {
+        if matches!(
+            self.component_repair,
+            crate::infra::updater::RepairPhase::Repairing
+        ) {
             return;
         }
         self.components = crate::infra::updater::inspect_components();

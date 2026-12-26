@@ -4,7 +4,12 @@ use super::terminal::spawn_terminal;
 use super::*;
 use crate::infra::i18n::{t, tf};
 
-pub fn run_script(config: &ConfigFile, project: &Project, script_name: &str, cmd: &str) -> Result<(), String> {
+pub fn run_script(
+    config: &ConfigFile,
+    project: &Project,
+    script_name: &str,
+    cmd: &str,
+) -> Result<(), String> {
     let command = if cmd.trim().is_empty() {
         format!("just {script_name}")
     } else {
@@ -28,9 +33,7 @@ fn with_just_sets(command: &str, project: &Project) -> String {
             .next()
             .map(|c| c.is_ascii_alphabetic() || c == '_')
             .unwrap_or(false)
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         if valid {
             sets.push_str(&format!(" --set {} {}", name, quote_arg(value)));
         }
@@ -47,10 +50,16 @@ fn with_just_sets(command: &str, project: &Project) -> String {
 /// 参数输入框的标签，说明类型：必填 / 默认值 / 可多值。
 pub fn param_label(param: &RecipeParam) -> String {
     if param.variadic {
-        tf("actions.script_run.param_variadic", &[("name", &param.name)])
+        tf(
+            "actions.script_run.param_variadic",
+            &[("name", &param.name)],
+        )
     } else if let Some(default) = &param.default {
         if default.is_empty() {
-            tf("actions.script_run.param_optional", &[("name", &param.name)])
+            tf(
+                "actions.script_run.param_optional",
+                &[("name", &param.name)],
+            )
         } else {
             tf(
                 "actions.script_run.param_default",
@@ -58,7 +67,10 @@ pub fn param_label(param: &RecipeParam) -> String {
             )
         }
     } else {
-        tf("actions.script_run.param_required", &[("name", &param.name)])
+        tf(
+            "actions.script_run.param_required",
+            &[("name", &param.name)],
+        )
     }
 }
 
@@ -146,7 +158,11 @@ pub fn build_run_command(
             ));
         }
     }
-    let mut saved = project.script_args.get(&script.name).cloned().unwrap_or_default();
+    let mut saved = project
+        .script_args
+        .get(&script.name)
+        .cloned()
+        .unwrap_or_default();
     for (name, value) in overrides {
         saved.insert(name.clone(), value.clone());
     }
@@ -166,9 +182,10 @@ pub fn build_run_command(
 
 /// 参数值含空白或 shell 特殊字符时加引号包裹（防注入，也防拆参）。
 pub(crate) fn quote_arg(value: &str) -> String {
-    let plain = value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '@' | '%' | '+' | '='));
+    let plain = value.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '_' | '-' | '.' | '/' | ':' | '@' | '%' | '+' | '=')
+    });
     if plain {
         return value.to_string();
     }
@@ -223,7 +240,11 @@ mod tests {
         saved.insert("target".into(), "my target".into());
         assert_eq!(
             build_script_cmd(&script, Some(&saved)).unwrap(),
-            if cfg!(windows) { "just deploy \"my target\"" } else { "just deploy 'my target'" }
+            if cfg!(windows) {
+                "just deploy \"my target\""
+            } else {
+                "just deploy 'my target'"
+            }
         );
 
         // 可变参数按空格拆开逐个拼接
@@ -239,17 +260,29 @@ mod tests {
     #[test]
     fn param_signature_and_label() {
         let params = vec![
-            RecipeParam { name: "target".into(), default: None, variadic: false },
-            RecipeParam { name: "env".into(), default: Some("dev".into()), variadic: false },
-            RecipeParam { name: "flags".into(), default: None, variadic: true },
+            RecipeParam {
+                name: "target".into(),
+                default: None,
+                variadic: false,
+            },
+            RecipeParam {
+                name: "env".into(),
+                default: Some("dev".into()),
+                variadic: false,
+            },
+            RecipeParam {
+                name: "flags".into(),
+                default: None,
+                variadic: true,
+            },
         ];
-        assert_eq!(
-            param_signature(&params),
-            " <target> [env=dev] [*flags]"
-        );
+        assert_eq!(param_signature(&params), " <target> [env=dev] [*flags]");
         assert_eq!(param_label(&params[0]), "target（必填）");
         assert_eq!(param_label(&params[1]), "env（默认 dev）");
-        assert_eq!(param_label(&params[2]), "flags（可变参数，多个值用空格分隔）");
+        assert_eq!(
+            param_label(&params[2]),
+            "flags（可变参数，多个值用空格分隔）"
+        );
     }
 
     #[test]

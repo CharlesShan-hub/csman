@@ -9,12 +9,10 @@ use gpui::{
 
 use crate::app::{CsmanApp, MenuKind, Overlay};
 use crate::infra::i18n::t;
-use crate::theme::{
-    ACCENT, BORDER, CARD, CARD_HOVER, MUTED, SELECTED, SIDEBAR, SIDEBAR_WIDTH, TEXT, color,
-};
+use crate::theme::{ACCENT, BORDER, CARD, CARD_HOVER, MUTED, SELECTED, SIDEBAR, TEXT, color};
 use crate::ui::widgets;
 
-pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
+pub fn render_with_width(app: &mut CsmanApp, width: f32, cx: &mut Context<CsmanApp>) -> Div {
     app.ensure_search_input(cx);
     let search = app
         .search_input
@@ -22,7 +20,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .map(IntoElement::into_any_element)
         .unwrap_or_else(|| div().into_any_element());
     let mut panel = div()
-        .w(px(SIDEBAR_WIDTH))
+        .w(px(width))
         .h_full()
         .flex_shrink_0()
         .flex()
@@ -31,87 +29,114 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .overflow_hidden();
 
     // 标题行
-    panel = panel.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(7.))
-            .px(px(16.))
-            .pt(px(14.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .text_size(px(20.))
-                    .line_height(px(24.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(widgets::text_color(TEXT))
-                    .child("csman"),
-            )
-            .child(
-                div()
-                    .h(px(18.))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(color(BORDER))
-                    .bg(color(CARD))
-                    .text_size(px(10.))
-                    .line_height(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(widgets::text_color(MUTED))
-                    .child(format!("v{}", crate::theme::APP_VERSION)),
-            )
-            .child(div().flex_1())
-            .child(
-                header_button("stethoscope")
-                    .id("health")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_overlay(Overlay::Health);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                header_button("refresh-cw")
-                    .id("refresh")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let window = this.window;
-                        *this = CsmanApp::load();
-                        this.window = window;
-                        crate::apply_window_title(window, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                header_button("languages")
-                    .id("language-menu")
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        this.hint = if *hovered {
-                            t("sidebar.language_hint").to_string()
-                        } else {
-                            String::new()
-                        };
-                        cx.notify();
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                            this.open_menu(MenuKind::Language, 0, event.position.x, event.position.y);
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .child(
-                header_button("settings")
-                    .id("open-settings")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_settings();
-                        cx.notify();
-                    })),
-            ),
-    );
+    panel =
+        panel.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .px(px(12.))
+                .pt(px(14.))
+                .pb(px(10.))
+                .child(
+                    div()
+                        .text_size(px(20.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(widgets::text_color(TEXT))
+                        .child("csman"),
+                )
+                .child(
+                    div()
+                        .h(px(18.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(color(BORDER))
+                        .bg(color(CARD))
+                        .text_size(px(10.))
+                        .line_height(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(widgets::text_color(MUTED))
+                        .child(format!("v{}", crate::theme::APP_VERSION)),
+                )
+                .child(div().flex_1())
+                // 顶部按钮簇：用比标题行更小的间距，避免五枚按钮撑出侧栏宽度
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .child(
+                            header_button("sparkles")
+                                .id("toggle-ai")
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    this.hint = if *hovered {
+                                        t("sidebar.ai_hint").to_string()
+                                    } else {
+                                        String::new()
+                                    };
+                                    cx.notify();
+                                }))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_ai_panel();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            header_button("stethoscope")
+                                .id("health")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_overlay(Overlay::Health);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            header_button("refresh-cw")
+                                .id("refresh")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let window = this.window;
+                                    *this = CsmanApp::load();
+                                    this.window = window;
+                                    crate::apply_window_title(window, cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            header_button("languages")
+                                .id("language-menu")
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    this.hint = if *hovered {
+                                        t("sidebar.language_hint").to_string()
+                                    } else {
+                                        String::new()
+                                    };
+                                    cx.notify();
+                                }))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                        this.open_menu(
+                                            MenuKind::Language,
+                                            0,
+                                            event.position.x,
+                                            event.position.y,
+                                        );
+                                        cx.notify();
+                                    }),
+                                ),
+                        )
+                        .child(header_button("settings").id("open-settings").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_settings();
+                                cx.notify();
+                            }),
+                        )),
+                ),
+        );
 
     // 搜索 + 添加
     panel = panel.child(
@@ -123,20 +148,24 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .pb(px(8.))
             .child(div().flex_1().min_w(px(0.)).child(search))
             .child(
-                header_button(if app.show_hidden_items { "eye" } else { "eye-off" })
-                    .id("toggle-hidden-items")
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        this.hint = if *hovered {
-                            t("sidebar.toggle_hidden_hint").to_string()
-                        } else {
-                            String::new()
-                        };
-                        cx.notify();
-                    }))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_hidden_items = !this.show_hidden_items;
-                        cx.notify();
-                    })),
+                header_button(if app.show_hidden_items {
+                    "eye"
+                } else {
+                    "eye-off"
+                })
+                .id("toggle-hidden-items")
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    this.hint = if *hovered {
+                        t("sidebar.toggle_hidden_hint").to_string()
+                    } else {
+                        String::new()
+                    };
+                    cx.notify();
+                }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_hidden_items = !this.show_hidden_items;
+                    cx.notify();
+                })),
             )
             .child(
                 div()
@@ -211,7 +240,14 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     } else {
         for (group_index, (group, indexes)) in groups.into_iter().enumerate() {
             let collapsed = app.collapsed.contains(&group);
-            list = list.child(group_header(app, &group, indexes.len(), collapsed, group_index, cx));
+            list = list.child(group_header(
+                app,
+                &group,
+                indexes.len(),
+                collapsed,
+                group_index,
+                cx,
+            ));
             if collapsed {
                 continue;
             }
@@ -244,11 +280,17 @@ fn group_projects(app: &CsmanApp) -> Vec<(String, Vec<usize>)> {
     for (index, project) in app.projects.iter().enumerate() {
         if !reveal {
             // 常态：隐藏项目不进列表；隐藏分组在最后统一过滤
-            if app.config.hidden_projects.iter().any(|n| n == &project.name) {
+            if app
+                .config
+                .hidden_projects
+                .iter()
+                .any(|n| n == &project.name)
+            {
                 continue;
             }
         } else {
-            let haystack = format!("{} {} {}", project.name, project.path, project.group).to_lowercase();
+            let haystack =
+                format!("{} {} {}", project.name, project.path, project.group).to_lowercase();
             if !haystack.contains(&keyword) {
                 continue;
             }
@@ -272,7 +314,12 @@ fn group_projects(app: &CsmanApp) -> Vec<(String, Vec<usize>)> {
     let mut result: Vec<(String, Vec<usize>)> = order
         .into_iter()
         .filter(|group| {
-            reveal || !app.config.hidden_groups.iter().any(|hidden| hidden == group)
+            reveal
+                || !app
+                    .config
+                    .hidden_groups
+                    .iter()
+                    .any(|hidden| hidden == group)
         })
         .filter_map(|group| groups.remove(&group).map(|items| (group, items)))
         .collect();
@@ -300,8 +347,8 @@ fn group_hidden(app: &CsmanApp, group: &str) -> bool {
 
 fn header_button(icon_name: &'static str) -> Div {
     div()
-        .w(px(28.))
-        .h(px(28.))
+        .w(px(26.))
+        .h(px(26.))
         .flex_shrink_0()
         .flex()
         .items_center()
@@ -350,7 +397,11 @@ fn group_header(
         .hover(|style| style.bg(color(CARD_HOVER)))
         .opacity(if hidden { 0.45 } else { 1.0 })
         .child(widgets::icon(
-            if collapsed { "chevron-right" } else { "chevron-down" },
+            if collapsed {
+                "chevron-right"
+            } else {
+                "chevron-down"
+            },
             12.,
             if hidden { 0.3 } else { 0.5 },
         ))
@@ -399,7 +450,7 @@ fn group_header(
                 .child(widgets::icon("eye-off", 13., 0.55))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.toggle_group_visibility(&eye_name);
+                    this.toggle_group_visibility(&eye_name, cx);
                     cx.notify();
                 })),
         );
@@ -452,7 +503,11 @@ fn project_row(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> impl
                 .h(px(18.))
                 .flex_shrink_0()
                 .rounded(px(2.))
-                .bg(if selected { color(ACCENT) } else { color(SIDEBAR) }),
+                .bg(if selected {
+                    color(ACCENT)
+                } else {
+                    color(SIDEBAR)
+                }),
         )
         .child(widgets::avatar(&project.name, &icon_name, &color_hex, 22.))
         .child(
@@ -474,7 +529,7 @@ fn project_row(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> impl
                 .child(widgets::icon("eye-off", 13., 0.55))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.toggle_project_visibility(index);
+                    this.toggle_project_visibility(index, cx);
                     cx.notify();
                 })),
         );

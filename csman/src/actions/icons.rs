@@ -66,14 +66,25 @@ pub fn download_icon(name: &str) -> Result<(), String> {
                             crate::infra::bundled::register_user_icon(name);
                             Ok(())
                         }
-                        Err(e) => Err(tf("actions.icons.save_failed", &[("error", &e.to_string())])),
+                        Err(e) => Err(tf(
+                            "actions.icons.save_failed",
+                            &[("error", &e.to_string())],
+                        )),
                     };
                 }
                 Err(e) => {
-                    last_err = tf("actions.icons.read_body_failed", &[("error", &e.to_string())])
+                    last_err = tf(
+                        "actions.icons.read_body_failed",
+                        &[("error", &e.to_string())],
+                    )
                 }
             },
-            Err(e) => last_err = tf("actions.icons.download_failed", &[("error", &e.to_string())]),
+            Err(e) => {
+                last_err = tf(
+                    "actions.icons.download_failed",
+                    &[("error", &e.to_string())],
+                )
+            }
         }
     }
     Err(last_err)

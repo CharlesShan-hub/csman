@@ -55,7 +55,10 @@ pub fn rename_connection_refs(old_name: &str, new_name: &str) -> Result<(), Stri
     let mut changed = false;
     if let Some(entries) = root.get_mut("projects").and_then(Value::as_sequence_mut) {
         for entry in entries {
-            let Some(refs) = entry.get_mut("connections").and_then(Value::as_sequence_mut) else {
+            let Some(refs) = entry
+                .get_mut("connections")
+                .and_then(Value::as_sequence_mut)
+            else {
                 continue;
             };
             for item in refs {
@@ -84,7 +87,10 @@ pub fn detach_connection_refs(name: &str) -> Result<(), String> {
     let mut changed = false;
     if let Some(entries) = root.get_mut("projects").and_then(Value::as_sequence_mut) {
         for entry in entries {
-            let Some(refs) = entry.get_mut("connections").and_then(Value::as_sequence_mut) else {
+            let Some(refs) = entry
+                .get_mut("connections")
+                .and_then(Value::as_sequence_mut)
+            else {
                 continue;
             };
             let before = refs.len();

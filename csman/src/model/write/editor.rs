@@ -18,8 +18,14 @@ pub fn put_editor(name: &str, path: &str, args: &str) -> Result<(), String> {
         Value::String(path.to_string())
     } else {
         let mut fields = serde_yaml::Mapping::new();
-        fields.insert(Value::String("path".into()), Value::String(path.to_string()));
-        fields.insert(Value::String("args".into()), Value::String(args.to_string()));
+        fields.insert(
+            Value::String("path".into()),
+            Value::String(path.to_string()),
+        );
+        fields.insert(
+            Value::String("args".into()),
+            Value::String(args.to_string()),
+        );
         Value::Mapping(fields)
     };
     items.insert(Value::String(name.to_string()), value);

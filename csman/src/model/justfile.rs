@@ -65,7 +65,10 @@ pub fn justfile_recipes(dir: &Path) -> Vec<Recipe> {
         if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
             continue;
         }
-        let params = tokens[1..].iter().filter_map(|token| parse_param(token)).collect();
+        let params = tokens[1..]
+            .iter()
+            .filter_map(|token| parse_param(token))
+            .collect();
         if !recipes.iter().any(|recipe| &recipe.name == name) {
             recipes.push(Recipe {
                 name: name.to_string(),
@@ -144,7 +147,10 @@ fn parse_param(token: &str) -> Option<RecipeParam> {
 /// 去掉包裹的引号并还原 `\"` 转义。
 fn unquote(value: &str) -> String {
     let bytes: Vec<char> = value.chars().collect();
-    if bytes.len() >= 2 && (bytes[0] == '"' || bytes[0] == '\'') && bytes[bytes.len() - 1] == bytes[0] {
+    if bytes.len() >= 2
+        && (bytes[0] == '"' || bytes[0] == '\'')
+        && bytes[bytes.len() - 1] == bytes[0]
+    {
         let inner: String = bytes[1..bytes.len() - 1].iter().collect();
         return inner.replace("\\\"", "\"").replace("\\'", "'");
     }
@@ -166,7 +172,11 @@ pub fn justfile_vars(dir: &Path) -> BTreeMap<String, Option<String>> {
         if raw.is_empty() || raw.starts_with(' ') || raw.starts_with('\t') || raw.starts_with('#') {
             continue;
         }
-        let line = raw.trim().strip_prefix("export ").unwrap_or(raw.trim()).trim();
+        let line = raw
+            .trim()
+            .strip_prefix("export ")
+            .unwrap_or(raw.trim())
+            .trim();
         let Some(pos) = line.find(":=") else {
             continue;
         };
@@ -216,10 +226,7 @@ mod tests {
     #[test]
     fn split_tokens_keeps_quoted_spaces() {
         assert_eq!(split_tokens("deploy target"), vec!["deploy", "target"]);
-        assert_eq!(
-            split_tokens("env=\"a b\" x"),
-            vec!["env=\"a b\"", "x"]
-        );
+        assert_eq!(split_tokens("env=\"a b\" x"), vec!["env=\"a b\"", "x"]);
         assert_eq!(split_tokens("a  \t b"), vec!["a", "b"]);
     }
 

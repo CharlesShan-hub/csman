@@ -229,9 +229,11 @@ fn note_set_dry_run_file_and_stdin() {
     assert_eq!(value["data"]["overwritten"], false);
     assert_eq!(value["data"]["dry_run"], true);
     assert!(value["data"].get("bytes").is_none());
-    assert!(project_field(&home, &home.alpha, "notes")
-        .get("新备忘")
-        .is_none());
+    assert!(
+        project_field(&home, &home.alpha, "notes")
+            .get("新备忘")
+            .is_none()
+    );
 
     let missing = run(
         &home.root,
@@ -275,36 +277,36 @@ fn note_set_dry_run_file_and_stdin() {
 
     let overwrite = run_stdin(
         &home.root,
-        &[
-            "note",
-            "set",
-            &home.alpha,
-            "已有",
-            "--file",
-            "-",
-            "--json",
-        ],
+        &["note", "set", &home.alpha, "已有", "--file", "-", "--json"],
         "覆盖正文",
     );
     let value = assert_ok(&overwrite, "note set stdin");
     assert_eq!(value["data"]["overwritten"], true);
     assert_eq!(value["data"]["bytes"], "覆盖正文".len());
-    assert_eq!(project_field(&home, &home.alpha, "notes")["已有"], "覆盖正文");
+    assert_eq!(
+        project_field(&home, &home.alpha, "notes")["已有"],
+        "覆盖正文"
+    );
 }
 
 #[test]
 fn note_remove_requires_confirmation() {
     let home = TempHome::with_fixture("note-remove");
 
-    let missing_yes = run(&home.root, &["note", "remove", &home.alpha, "已有", "--json"]);
+    let missing_yes = run(
+        &home.root,
+        &["note", "remove", &home.alpha, "已有", "--json"],
+    );
     assert_eq!(missing_yes.status.code(), Some(3));
     let value = stdout_json(&missing_yes);
     assert_eq!(value["ok"], false);
     assert_eq!(value["error"]["code"], "confirmation_required");
     assert!(stderr_text(&missing_yes).contains("--yes"));
-    assert!(project_field(&home, &home.alpha, "notes")
-        .get("已有")
-        .is_some());
+    assert!(
+        project_field(&home, &home.alpha, "notes")
+            .get("已有")
+            .is_some()
+    );
 
     let dry = run(
         &home.root,
@@ -312,16 +314,23 @@ fn note_remove_requires_confirmation() {
     );
     let value = assert_ok(&dry, "note remove dry-run");
     assert_eq!(value["data"]["dry_run"], true);
-    assert!(project_field(&home, &home.alpha, "notes")
-        .get("已有")
-        .is_some());
+    assert!(
+        project_field(&home, &home.alpha, "notes")
+            .get("已有")
+            .is_some()
+    );
 
-    let removed = run(&home.root, &["note", "remove", &home.alpha, "已有", "--yes"]);
+    let removed = run(
+        &home.root,
+        &["note", "remove", &home.alpha, "已有", "--yes"],
+    );
     assert!(removed.status.success());
     assert!(stdout_text(&removed).contains("已移除"));
-    assert!(project_field(&home, &home.alpha, "notes")
-        .get("已有")
-        .is_none());
+    assert!(
+        project_field(&home, &home.alpha, "notes")
+            .get("已有")
+            .is_none()
+    );
 
     let again = run(
         &home.root,
@@ -490,14 +499,7 @@ fn project_edit_renames_and_migrates() {
 
     let reserved = run(
         &home.root,
-        &[
-            "project",
-            "edit",
-            &home.alpha,
-            "--group",
-            "归档",
-            "--json",
-        ],
+        &["project", "edit", &home.alpha, "--group", "归档", "--json"],
     );
     assert_eq!(reserved.status.code(), Some(1));
     assert_eq!(stdout_json(&reserved)["error"]["code"], "invalid_group");
@@ -562,9 +564,18 @@ fn project_edit_renames_and_migrates() {
 
     let got = run(
         &home.root,
-        &["secret", "get", &home.alpha_renamed, "migrated_key", "--json"],
+        &[
+            "secret",
+            "get",
+            &home.alpha_renamed,
+            "migrated_key",
+            "--json",
+        ],
     );
-    assert_eq!(assert_ok(&got, "secret after rename")["data"]["value"], "迁移秘密");
+    assert_eq!(
+        assert_ok(&got, "secret after rename")["data"]["value"],
+        "迁移秘密"
+    );
 
     let conflict = run(
         &home.root,
@@ -639,14 +650,20 @@ fn project_remove_requires_confirmation_and_keeps_files() {
     assert_eq!(value["data"]["dry_run"], true);
     assert!(project_entry(&home.projects_yaml(), &home.beta).is_some());
 
-    let removed = run(&home.root, &["project", "remove", &home.beta, "--yes", "--json"]);
+    let removed = run(
+        &home.root,
+        &["project", "remove", &home.beta, "--yes", "--json"],
+    );
     let value = assert_ok(&removed, "project remove");
     assert_eq!(value["data"]["project"], home.beta.as_str());
     assert_eq!(value["data"]["dry_run"], false);
     assert!(project_entry(&home.projects_yaml(), &home.beta).is_none());
     assert!(home.beta_path.is_dir());
 
-    let again = run(&home.root, &["project", "remove", &home.beta, "--yes", "--json"]);
+    let again = run(
+        &home.root,
+        &["project", "remove", &home.beta, "--yes", "--json"],
+    );
     assert_eq!(again.status.code(), Some(1));
     assert_eq!(stdout_json(&again)["error"]["code"], "not_found");
 }
@@ -686,9 +703,11 @@ fn secret_set_and_remove() {
     assert_eq!(value["data"]["kind"], "secret");
     assert_eq!(value["data"]["description"], "API 密钥");
     assert_eq!(value["data"]["dry_run"], true);
-    assert!(project_field(&home, &home.alpha, "secrets")
-        .get("api_key")
-        .is_none());
+    assert!(
+        project_field(&home, &home.alpha, "secrets")
+            .get("api_key")
+            .is_none()
+    );
 
     let set_plain = run_stdin(
         &home.root,
@@ -716,7 +735,10 @@ fn secret_set_and_remove() {
         "API 密钥"
     );
 
-    let read = run(&home.root, &["secret", "get", &home.alpha, "api_key", "--json"]);
+    let read = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "api_key", "--json"],
+    );
     assert_eq!(
         assert_ok(&read, "secret get")["data"]["value"],
         "super-secret-value"
@@ -724,13 +746,26 @@ fn secret_set_and_remove() {
 
     let rotate = run_stdin(
         &home.root,
-        &["secret", "set", &home.alpha, "api_key", "--value-stdin", "--json"],
+        &[
+            "secret",
+            "set",
+            &home.alpha,
+            "api_key",
+            "--value-stdin",
+            "--json",
+        ],
         "rotated\r\n",
     );
     let value = assert_ok(&rotate, "secret rotate");
     assert_eq!(value["data"]["description"], "API 密钥");
-    let read = run(&home.root, &["secret", "get", &home.alpha, "api_key", "--json"]);
-    assert_eq!(assert_ok(&read, "secret get rotated")["data"]["value"], "rotated");
+    let read = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "api_key", "--json"],
+    );
+    assert_eq!(
+        assert_ok(&read, "secret get rotated")["data"]["value"],
+        "rotated"
+    );
 
     let existing = run_stdin(
         &home.root,
@@ -751,7 +786,13 @@ fn secret_set_and_remove() {
 
     let text_set = run_stdin(
         &home.root,
-        &["secret", "set", &home.alpha, "existing_key", "--value-stdin"],
+        &[
+            "secret",
+            "set",
+            &home.alpha,
+            "existing_key",
+            "--value-stdin",
+        ],
         "another-value\n",
     );
     assert!(text_set.status.success());
@@ -759,7 +800,14 @@ fn secret_set_and_remove() {
 
     let empty = run_stdin(
         &home.root,
-        &["secret", "set", &home.alpha, "empty_key", "--value-stdin", "--json"],
+        &[
+            "secret",
+            "set",
+            &home.alpha,
+            "empty_key",
+            "--value-stdin",
+            "--json",
+        ],
         "\n",
     );
     assert_eq!(empty.status.code(), Some(1));
@@ -816,7 +864,14 @@ fn secret_set_and_remove() {
 
     let db_bad_key = run_stdin(
         &home.root,
-        &["secret", "set", &home.alpha, "db:", "--value-stdin", "--json"],
+        &[
+            "secret",
+            "set",
+            &home.alpha,
+            "db:",
+            "--value-stdin",
+            "--json",
+        ],
         "pg\n",
     );
     assert_eq!(db_bad_key.status.code(), Some(2));
@@ -836,10 +891,15 @@ fn secret_set_and_remove() {
     let value = assert_ok(&db_set, "db set");
     assert_eq!(value["data"]["kind"], "database");
     assert_eq!(value["data"]["database"], "local");
-    assert!(project_field(&home, &home.alpha, "secrets")
-        .get("db:local")
-        .is_none());
-    let db_read = run(&home.root, &["secret", "get", &home.alpha, "db:local", "--json"]);
+    assert!(
+        project_field(&home, &home.alpha, "secrets")
+            .get("db:local")
+            .is_none()
+    );
+    let db_read = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "db:local", "--json"],
+    );
     assert_eq!(assert_ok(&db_read, "db get")["data"]["value"], "pg-pass");
 
     let no_yes = run(
@@ -847,7 +907,10 @@ fn secret_set_and_remove() {
         &["secret", "remove", &home.alpha, "api_key", "--json"],
     );
     assert_eq!(no_yes.status.code(), Some(3));
-    assert_eq!(stdout_json(&no_yes)["error"]["code"], "confirmation_required");
+    assert_eq!(
+        stdout_json(&no_yes)["error"]["code"],
+        "confirmation_required"
+    );
 
     let dry_remove = run(
         &home.root,
@@ -864,32 +927,57 @@ fn secret_set_and_remove() {
         assert_ok(&dry_remove, "secret remove dry-run")["data"]["dry_run"],
         true
     );
-    let still = run(&home.root, &["secret", "get", &home.alpha, "api_key", "--json"]);
+    let still = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "api_key", "--json"],
+    );
     assert_eq!(assert_ok(&still, "still there")["data"]["value"], "rotated");
 
     let removed = run(
         &home.root,
-        &["secret", "remove", &home.alpha, "api_key", "--yes", "--json"],
+        &[
+            "secret",
+            "remove",
+            &home.alpha,
+            "api_key",
+            "--yes",
+            "--json",
+        ],
     );
     let value = assert_ok(&removed, "secret remove");
     assert_eq!(value["data"]["kind"], "secret");
     assert_eq!(value["data"]["dry_run"], false);
     assert!(!stdout_text(&removed).contains("rotated"));
-    assert!(project_field(&home, &home.alpha, "secrets")
-        .get("api_key")
-        .is_none());
-    let gone = run(&home.root, &["secret", "get", &home.alpha, "api_key", "--json"]);
+    assert!(
+        project_field(&home, &home.alpha, "secrets")
+            .get("api_key")
+            .is_none()
+    );
+    let gone = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "api_key", "--json"],
+    );
     assert_eq!(gone.status.code(), Some(1));
     assert_eq!(stdout_json(&gone)["error"]["code"], "not_found");
 
     let db_removed = run(
         &home.root,
-        &["secret", "remove", &home.alpha, "db:local", "--yes", "--json"],
+        &[
+            "secret",
+            "remove",
+            &home.alpha,
+            "db:local",
+            "--yes",
+            "--json",
+        ],
     );
     let value = assert_ok(&db_removed, "db remove");
     assert_eq!(value["data"]["kind"], "database");
     assert_eq!(value["data"]["database"], "local");
-    let db_gone = run(&home.root, &["secret", "get", &home.alpha, "db:local", "--json"]);
+    let db_gone = run(
+        &home.root,
+        &["secret", "get", &home.alpha, "db:local", "--json"],
+    );
     assert_eq!(db_gone.status.code(), Some(1));
 
     let yaml_only = run(
@@ -904,13 +992,22 @@ fn secret_set_and_remove() {
         ],
     );
     assert_ok(&yaml_only, "remove yaml entry");
-    assert!(project_field(&home, &home.alpha, "secrets")
-        .get("existing_key")
-        .is_none());
+    assert!(
+        project_field(&home, &home.alpha, "secrets")
+            .get("existing_key")
+            .is_none()
+    );
 
     let missing = run(
         &home.root,
-        &["secret", "remove", &home.alpha, "never_key", "--yes", "--json"],
+        &[
+            "secret",
+            "remove",
+            &home.alpha,
+            "never_key",
+            "--yes",
+            "--json",
+        ],
     );
     assert_eq!(missing.status.code(), Some(1));
     assert_eq!(stdout_json(&missing)["error"]["code"], "not_found");

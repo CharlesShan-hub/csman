@@ -181,9 +181,7 @@ fn same_path(a: &str, b: &Path) -> bool {
     let a = Path::new(a);
     a.to_string_lossy()
         .trim_end_matches(['\\', '/'])
-        .eq_ignore_ascii_case(
-            b.to_string_lossy().trim_end_matches(['\\', '/']),
-        )
+        .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
 }
 
 pub(super) fn write_value(path: &Path, value: &Value) -> Result<(), String> {
@@ -198,12 +196,8 @@ pub(super) fn write_value(path: &Path, value: &Value) -> Result<(), String> {
             )
         })?;
     }
-    let text = serde_yaml::to_string(value).map_err(|e| {
-        tf(
-            "model.write.serialize_failed",
-            &[("error", &e.to_string())],
-        )
-    })?;
+    let text = serde_yaml::to_string(value)
+        .map_err(|e| tf("model.write.serialize_failed", &[("error", &e.to_string())]))?;
     fs::write(path, text).map_err(|e| {
         tf(
             "model.write.write_failed",

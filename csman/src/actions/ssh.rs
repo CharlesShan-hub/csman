@@ -130,8 +130,12 @@ fn ssh_args(
 
 /// 构造一次 ssh 调用（含免密）：既有 GUI 新终端与 CLI 直接执行共用。
 pub fn ssh_invocation(connection: &Connection, remote: &[String]) -> SshInvocation {
-    let password = crate::infra::secrets::get(&crate::infra::secrets::global_service(), &connection.name);
-    let env = password.as_deref().and_then(askpass_env).unwrap_or_default();
+    let password =
+        crate::infra::secrets::get(&crate::infra::secrets::global_service(), &connection.name);
+    let env = password
+        .as_deref()
+        .and_then(askpass_env)
+        .unwrap_or_default();
     // 首连自动接受新主机密钥：askpass 被强制接管时，确认指纹会反复弹同一问题。
     let accept_new = !env.is_empty();
     let args = ssh_args(
@@ -164,7 +168,11 @@ pub fn ssh_invocation(connection: &Connection, remote: &[String]) -> SshInvocati
 }
 
 /// 在终端发起 SSH（GUI 行为不变）。
-pub fn connect_ssh(config: &ConfigFile, project: &Project, connection: &Connection) -> Result<(), String> {
+pub fn connect_ssh(
+    config: &ConfigFile,
+    project: &Project,
+    connection: &Connection,
+) -> Result<(), String> {
     let invocation = ssh_invocation(connection, &[]);
     spawn_terminal_env(
         config,

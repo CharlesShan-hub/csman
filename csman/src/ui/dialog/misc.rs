@@ -11,9 +11,24 @@ pub(super) fn editor_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(input_field(app, "name", t("dialog.shared.field_editor_name")))
-        .child(browse_field(app, "path", t("dialog.shared.field_executable"), t("dialog.shared.browse"), false, cx))
-        .child(input_field(app, "args", t("dialog.shared.field_launch_args_optional")))
+        .child(input_field(
+            app,
+            "name",
+            t("dialog.shared.field_editor_name"),
+        ))
+        .child(browse_field(
+            app,
+            "path",
+            t("dialog.shared.field_executable"),
+            t("dialog.shared.browse"),
+            false,
+            cx,
+        ))
+        .child(input_field(
+            app,
+            "args",
+            t("dialog.shared.field_launch_args_optional"),
+        ))
         .child(
             div()
                 .text_size(px(10.))

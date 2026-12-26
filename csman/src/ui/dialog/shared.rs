@@ -21,7 +21,8 @@ pub(super) fn save_button(overlay: Overlay, cx: &mut Context<CsmanApp>) -> impl 
         .on_click(cx.listener(move |this, _, _, cx| {
             match save_form(this, overlay, cx) {
                 Ok(message) => {
-                    this.status = message;
+                    // 保存成功走右上角横幅；失败是表单校验，留在状态栏
+                    this.show_toast(true, message, cx);
                     // 有上一层弹窗（如参数面板）时保存完回去继续，否则整体关闭
                     this.dismiss_overlay(cx);
                 }
@@ -71,7 +72,11 @@ pub(super) fn field_value_only(label: &str, value: &str) -> Div {
     div()
         .mb(px(9.))
         .child(widgets::field_label(label))
-        .child(widgets::field_value(if value.is_empty() { "—" } else { value }))
+        .child(widgets::field_value(if value.is_empty() {
+            "—"
+        } else {
+            value
+        }))
 }
 
 pub(super) fn two_col(left: Div, right: Div) -> Div {
@@ -145,7 +150,11 @@ pub(super) fn check_field(
     text: &str,
     cx: &mut Context<CsmanApp>,
 ) -> gpui::Stateful<Div> {
-    let checked = app.form.as_ref().map(|form| form.flag(key)).unwrap_or(false);
+    let checked = app
+        .form
+        .as_ref()
+        .map(|form| form.flag(key))
+        .unwrap_or(false);
     div()
         .id(key)
         .mb(px(8.))

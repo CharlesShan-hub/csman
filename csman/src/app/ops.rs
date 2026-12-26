@@ -49,9 +49,7 @@ impl CsmanApp {
         let id = ids.remove(from);
         let insert_at = if from < to { to - 1 } else { to };
         ids.insert(insert_at, id);
-        self.config
-            .row_action_order
-            .insert(kind.to_string(), ids);
+        self.config.row_action_order.insert(kind.to_string(), ids);
         self.persist_config();
     }
 
@@ -81,7 +79,7 @@ impl CsmanApp {
     }
 
     /// 设置某个终端类型的自定义路径；传 None 表示恢复自动检测。
-    pub fn set_terminal_path(&mut self, key: &str, path: Option<String>) {
+    pub fn set_terminal_path(&mut self, key: &str, path: Option<String>, cx: &mut Context<Self>) {
         match path {
             Some(path) => {
                 let trimmed = path.trim();
@@ -112,12 +110,22 @@ impl CsmanApp {
                 self.config
                     .terminal_paths
                     .insert(key.to_string(), expanded_path.clone());
-                self.status =
-                    tf("app.status.terminal_path_set", &[("key", key), ("path", &expanded_path)]);
+                self.show_toast(
+                    true,
+                    tf(
+                        "app.status.terminal_path_set",
+                        &[("key", key), ("path", &expanded_path)],
+                    ),
+                    cx,
+                );
             }
             None => {
                 self.config.terminal_paths.remove(key);
-                self.status = tf("app.status.terminal_path_reset", &[("key", key)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.terminal_path_reset", &[("key", key)]),
+                    cx,
+                );
             }
         }
         self.persist_config();
@@ -131,31 +139,41 @@ impl CsmanApp {
     }
 
     /// 切换主题：立即刷新全窗口颜色，并写回 config.yaml。
-    pub fn apply_theme(&mut self, name: &str, mode: &str) {
+    pub fn apply_theme(&mut self, name: &str, mode: &str, cx: &mut Context<Self>) {
         self.config.theme = Some(name.to_string());
         self.config.appearance = Some(mode.to_string());
         theme::apply(name);
         let display_name = theme::palette(name).display_name();
-        self.status = match model::save_config(&self.config) {
-            Ok(()) => tf("app.status.theme_switched", &[("theme", display_name)]),
-            Err(err) => tf("app.status.theme_save_failed", &[("error", &err)]),
+        let (ok, text) = match model::save_config(&self.config) {
+            Ok(()) => (
+                true,
+                tf("app.status.theme_switched", &[("theme", display_name)]),
+            ),
+            Err(err) => (
+                false,
+                tf("app.status.theme_save_failed", &[("error", &err)]),
+            ),
         };
+        self.show_toast(ok, text, cx);
     }
 
     /// 设置 · 界面：打开用户自定义主题文件夹（首次会建目录并写入可改的模板）。
     pub fn open_theme_folder(&mut self, cx: &mut Context<Self>) {
         match theme::ensure_custom_themes_dir() {
             Ok(dir) => {
-                self.status =
-                    match crate::infra::install::open_in_file_manager(&dir) {
-                        Ok(()) => tf(
+                let (ok, text) = match crate::infra::install::open_in_file_manager(&dir) {
+                    Ok(()) => (
+                        true,
+                        tf(
                             "app.status.theme_folder_opened",
                             &[("path", &dir.display().to_string())],
                         ),
-                        Err(err) => err,
-                    };
+                    ),
+                    Err(err) => (false, err),
+                };
+                self.show_toast(ok, text, cx);
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
         cx.notify();
     }
@@ -164,32 +182,49 @@ impl CsmanApp {
     pub fn rescan_themes(&mut self, cx: &mut Context<Self>) {
         let warnings = theme::rescan();
         theme::apply(&self.config.theme_name());
-        self.status = if warnings.is_empty() {
-            tf(
-                "app.status.themes_rescanned",
-                &[("count", &theme::palettes().len().to_string())],
+        let (ok, text) = if warnings.is_empty() {
+            (
+                true,
+                tf(
+                    "app.status.themes_rescanned",
+                    &[("count", &theme::palettes().len().to_string())],
+                ),
             )
         } else {
             let joined = warnings.join(t("app.ops.warning_separator"));
-            tf("app.status.themes_rescan_warnings", &[("warnings", &joined)])
+            (
+                false,
+                tf(
+                    "app.status.themes_rescan_warnings",
+                    &[("warnings", &joined)],
+                ),
+            )
         };
+        self.show_toast(ok, text, cx);
         cx.notify();
     }
 
     /// 切换外观模式（深色 / 浅色 / 跟随系统），主题会按模式自动归一。
-    pub fn apply_appearance(&mut self, appearance: &str) {
+    pub fn apply_appearance(&mut self, appearance: &str, cx: &mut Context<Self>) {
         self.config.appearance = Some(appearance.to_string());
         let name = self.config.theme_name();
         let display_name = theme::palette(&name).display_name();
         self.config.theme = Some(name.clone());
         theme::apply(&name);
-        self.status = match model::save_config(&self.config) {
-            Ok(()) => tf(
-                "app.status.appearance_mode",
-                &[("appearance", appearance), ("theme", display_name)],
+        let (ok, text) = match model::save_config(&self.config) {
+            Ok(()) => (
+                true,
+                tf(
+                    "app.status.appearance_mode",
+                    &[("appearance", appearance), ("theme", display_name)],
+                ),
             ),
-            Err(err) => tf("app.status.appearance_save_failed", &[("error", &err)]),
+            Err(err) => (
+                false,
+                tf("app.status.appearance_save_failed", &[("error", &err)]),
+            ),
         };
+        self.show_toast(ok, text, cx);
     }
 
     /// 设置 · 界面：切换界面语言，写回 config.yaml 并立即重绘。
@@ -213,15 +248,45 @@ impl CsmanApp {
                 input.set_placeholder(crate::infra::i18n::t("app.note_content_placeholder"), cx);
             });
         }
-        if let Some(input) = self.settings.as_ref().and_then(|state| state.search.clone()) {
+        if let Some(input) = self
+            .settings
+            .as_ref()
+            .and_then(|state| state.search.clone())
+        {
             input.update(cx, |input, cx| {
-                input.set_placeholder(crate::infra::i18n::t("settings.connections.search_placeholder"), cx);
+                input.set_placeholder(
+                    crate::infra::i18n::t("settings.connections.search_placeholder"),
+                    cx,
+                );
             });
         }
-        self.status = match model::save_language(code) {
-            Ok(()) => crate::infra::i18n::t("app.status.language_switched").to_string(),
-            Err(err) => crate::infra::i18n::tf("app.status.language_save_failed", &[("error", &err)]),
+        // AI 面板输入框占位提示按当前模式刷新（Agent / Chat 文案不同）
+        self.refresh_ai_input_placeholder(cx);
+        if let Some(inputs) = self.ai_settings_inputs.as_ref() {
+            inputs.model.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("ai.settings.model_placeholder"), cx);
+            });
+            inputs.base_url.update(cx, |input, cx| {
+                input.set_placeholder(
+                    crate::infra::i18n::t("ai.settings.base_url_placeholder"),
+                    cx,
+                );
+            });
+            inputs.key.update(cx, |input, cx| {
+                input.set_placeholder(crate::infra::i18n::t("ai.settings.key_placeholder"), cx);
+            });
+        }
+        let (ok, text) = match model::save_language(code) {
+            Ok(()) => (
+                true,
+                crate::infra::i18n::t("app.status.language_switched").to_string(),
+            ),
+            Err(err) => (
+                false,
+                crate::infra::i18n::tf("app.status.language_save_failed", &[("error", &err)]),
+            ),
         };
+        self.show_toast(ok, text, cx);
         cx.notify();
     }
 }

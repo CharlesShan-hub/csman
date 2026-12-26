@@ -10,13 +10,18 @@ use std::path::Path;
 #[cfg(windows)]
 pub fn read_user_path() -> Option<String> {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
     };
 
     unsafe {
         let mut key: HKEY = std::ptr::null_mut();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, wide("Environment").as_ptr(), 0, KEY_READ, &mut key)
-            != 0
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            wide("Environment").as_ptr(),
+            0,
+            KEY_READ,
+            &mut key,
+        ) != 0
         {
             return None;
         }
@@ -101,8 +106,8 @@ pub fn path_has_dir(path_value: &str, dir: &Path) -> bool {
 #[cfg(windows)]
 fn write_user_path(value: &str) -> Result<(), String> {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-        HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ, RegCloseKey, RegOpenKeyExW,
+        RegQueryValueExW, RegSetValueExW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
@@ -196,10 +201,12 @@ fn expand_entry(entry: &str) -> String {
     out
 }
 
-#[cfg(test)]
+// Windows 专属语义（%USERPROFILE% 与反斜杠路径），非 Windows 平台不编译
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn expand_entry_keeps_unknown_vars() {
         assert_eq!(expand_entry("%USERPROFILE%\\.cargo\\bin"), {
@@ -210,6 +217,7 @@ mod tests {
         assert_eq!(expand_entry("C:\\plain"), "C:\\plain");
     }
 
+    #[cfg(windows)]
     #[test]
     fn path_has_dir_matches_expanded() {
         let home = env::var("USERPROFILE").unwrap_or_default();

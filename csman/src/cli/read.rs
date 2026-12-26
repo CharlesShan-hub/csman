@@ -280,7 +280,11 @@ fn project_payload(project: &Project, config: &ConfigFile) -> Value {
             })
         })
         .collect();
-    let notes: Vec<&str> = project.notes.iter().map(|note| note.title.as_str()).collect();
+    let notes: Vec<&str> = project
+        .notes
+        .iter()
+        .map(|note| note.title.as_str())
+        .collect();
 
     let mut var_names: BTreeSet<&str> = BTreeSet::new();
     for name in project.just_vars.keys() {
@@ -581,7 +585,11 @@ fn project_show_text(project: &Project, config: &ConfigFile) -> String {
                         &[("name", name), ("value", value.as_str())],
                     )
                 } else {
-                    match project.just_vars.get(name).and_then(|value| value.as_deref()) {
+                    match project
+                        .just_vars
+                        .get(name)
+                        .and_then(|value| value.as_deref())
+                    {
                         Some(default) => tf(
                             "cli.read.just_var_default",
                             &[("name", name), ("default", default)],
@@ -625,10 +633,7 @@ pub fn note_list(project: &str) -> Result<Response, CliError> {
         "notes": notes,
     });
     let text = if found.notes.is_empty() {
-        tf(
-            "cli.read.notes_empty",
-            &[("project", found.name.as_str())],
-        )
+        tf("cli.read.notes_empty", &[("project", found.name.as_str())])
     } else {
         let count = found.notes.len().to_string();
         let mut lines = vec![tf(

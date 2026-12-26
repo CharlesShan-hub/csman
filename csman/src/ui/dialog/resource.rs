@@ -11,7 +11,11 @@ pub(super) fn site_form(
     let body = div()
         .child(input_field(app, "name", t("dialog.shared.field_link_name")))
         .child(input_field(app, "url", t("dialog.shared.field_url")))
-        .child(input_field(app, "description", t("dialog.shared.field_description_optional")));
+        .child(input_field(
+            app,
+            "description",
+            t("dialog.shared.field_description_optional"),
+        ));
 
     let footer = div()
         .flex()
@@ -38,8 +42,19 @@ pub(super) fn tunnel_form(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     let body = div()
-        .child(input_field(app, "name", t("dialog.shared.field_tunnel_name")))
-        .child(browse_field(app, "config", t("dialog.shared.field_frpc_config"), t("dialog.shared.browse"), false, cx))
+        .child(input_field(
+            app,
+            "name",
+            t("dialog.shared.field_tunnel_name"),
+        ))
+        .child(browse_field(
+            app,
+            "config",
+            t("dialog.shared.field_frpc_config"),
+            t("dialog.shared.browse"),
+            false,
+            cx,
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -76,8 +91,16 @@ pub(super) fn secret_form(
 
     let mut body = div()
         .child(input_field(app, "key", t("dialog.shared.field_key_name")))
-        .child(input_field(app, "description", t("dialog.shared.field_description_optional")))
-        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
+        .child(input_field(
+            app,
+            "description",
+            t("dialog.shared.field_description_optional"),
+        ))
+        .child(input_field(
+            app,
+            "password",
+            t("dialog.shared.field_password_keep"),
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -95,7 +118,12 @@ pub(super) fn secret_form(
                 .child(t("dialog.resource.secret_store_hint")),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
+        body = body.child(check_field(
+            app,
+            "clear_password",
+            t("dialog.shared.clear_saved_password"),
+            cx,
+        ));
     }
 
     let footer = div()
@@ -138,8 +166,16 @@ pub(super) fn database_form(
             input_field(app, "database", t("dialog.shared.field_database_name")),
             input_field(app, "username", t("dialog.shared.field_username")),
         ))
-        .child(input_field(app, "note", t("dialog.shared.field_description_optional")))
-        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
+        .child(input_field(
+            app,
+            "note",
+            t("dialog.shared.field_description_optional"),
+        ))
+        .child(input_field(
+            app,
+            "password",
+            t("dialog.shared.field_password_keep"),
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -151,7 +187,12 @@ pub(super) fn database_form(
                 }),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
+        body = body.child(check_field(
+            app,
+            "clear_password",
+            t("dialog.shared.clear_saved_password"),
+            cx,
+        ));
     }
 
     let footer = div()
@@ -197,7 +238,10 @@ pub(super) fn open_form(
                 .child(t("dialog.resource.no_editors_hint")),
         );
     }
-    let mut choices = vec![(String::new(), t("dialog.resource.global_default").to_string())];
+    let mut choices = vec![(
+        String::new(),
+        t("dialog.resource.global_default").to_string(),
+    )];
     choices.extend(
         app.editors
             .iter()
@@ -209,10 +253,7 @@ pub(super) fn open_form(
         let chosen = value.clone();
         options = options.child(
             div()
-                .id((
-                    "open-editor",
-                    widgets::hash_id("open-editor", &value),
-                ))
+                .id(("open-editor", widgets::hash_id("open-editor", &value)))
                 .h(px(30.))
                 .px(px(8.))
                 .mb(px(3.))

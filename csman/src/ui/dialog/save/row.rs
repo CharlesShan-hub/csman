@@ -99,7 +99,10 @@ pub(super) fn save_tunnel(
         serde_yaml::Value::String(config.trim().to_string()),
     )?;
     app.reload_data();
-    Ok(tf("dialog.save_row.tunnel_saved", &[("name", name.as_str())]))
+    Ok(tf(
+        "dialog.save_row.tunnel_saved",
+        &[("name", name.as_str())],
+    ))
 }
 
 pub(super) fn save_secret(

@@ -1,6 +1,7 @@
 //! 设置页分发与各页共用的小部件。
 
 mod about;
+mod ai;
 mod appearance;
 mod backup;
 mod command;
@@ -28,6 +29,7 @@ pub fn render(index: usize, app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> D
         6 => command::render(app, cx),
         7 => backup::render(app, cx),
         8 => storage::render(app, cx),
+        9 => ai::render(app, cx),
         _ => about::render(app, cx),
     }
 }
@@ -53,18 +55,20 @@ pub fn page(title: &str, subtitle: &str) -> Div {
         )
 }
 
-pub fn head(title: &str, subtitle: &str, count: Option<usize>, add: Option<Overlay>, cx: &mut Context<CsmanApp>) -> Div {
-    let mut row = div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_size(px(15.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(widgets::text_color(TEXT))
-                .child(title.to_string()),
-        );
+pub fn head(
+    title: &str,
+    subtitle: &str,
+    count: Option<usize>,
+    add: Option<Overlay>,
+    cx: &mut Context<CsmanApp>,
+) -> Div {
+    let mut row = div().flex().items_center().gap(px(6.)).child(
+        div()
+            .text_size(px(15.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(widgets::text_color(TEXT))
+            .child(title.to_string()),
+    );
     if let Some(count) = count {
         row = row.child(
             div()
@@ -100,16 +104,13 @@ pub fn head(title: &str, subtitle: &str, count: Option<usize>, add: Option<Overl
                 })),
         );
     }
-    div()
-        .mb(px(4.))
-        .child(row)
-        .child(
-            div()
-                .mt(px(2.))
-                .text_size(px(11.))
-                .text_color(widgets::text_color(MUTED))
-                .child(subtitle.to_string()),
-        )
+    div().mb(px(4.)).child(row).child(
+        div()
+            .mt(px(2.))
+            .text_size(px(11.))
+            .text_color(widgets::text_color(MUTED))
+            .child(subtitle.to_string()),
+    )
 }
 
 pub fn card() -> Div {
@@ -124,7 +125,11 @@ pub fn card() -> Div {
 }
 
 pub fn tool(icon_name: &'static str, danger: bool) -> Div {
-    let hover = if danger { crate::theme::DANGER_SOFT } else { CARD_HOVER };
+    let hover = if danger {
+        crate::theme::DANGER_SOFT
+    } else {
+        CARD_HOVER
+    };
     div()
         .w(px(26.))
         .h(px(24.))
@@ -134,7 +139,11 @@ pub fn tool(icon_name: &'static str, danger: bool) -> Div {
         .rounded(px(7.))
         .cursor_pointer()
         .hover(move |style| style.bg(color(hover)))
-        .child(widgets::icon(icon_name, 13., if danger { 0.9 } else { 0.65 }))
+        .child(widgets::icon(
+            icon_name,
+            13.,
+            if danger { 0.9 } else { 0.65 },
+        ))
 }
 
 pub fn empty_line(text: &str) -> Div {

@@ -8,7 +8,7 @@ use gpui::{
 use crate::infra::i18n::t;
 use crate::theme::{
     self, ACCENT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, ON_ACCENT, TEXT,
-    alpha, avatar_color, color, hsla, readable_on,
+    ThemeColor, alpha, avatar_color, color, hsla, readable_on,
 };
 
 pub fn text_color(value: impl Into<u32>) -> Hsla {
@@ -26,7 +26,13 @@ pub fn hash_id<T: std::hash::Hash + ?Sized>(prefix: &str, value: &T) -> u64 {
 
 /// 行尾的六点拖拽把手（拖拽排序通用：行内操作页、分组页）。
 pub fn drag_handle() -> Div {
-    let dot = || div().w(px(3.)).h(px(3.)).rounded(px(99.)).bg(alpha(MUTED, 0.7));
+    let dot = || {
+        div()
+            .w(px(3.))
+            .h(px(3.))
+            .rounded(px(99.))
+            .bg(alpha(MUTED, 0.7))
+    };
     div()
         .w(px(16.))
         .h(px(22.))
@@ -99,6 +105,22 @@ pub fn icon(name: &str, size: f32, opacity: f32) -> Div {
         )
 }
 
+/// 指定主题色的图标（toast 等需要按级别着色的场景）。
+pub fn icon_tinted(name: &str, size: f32, opacity: f32, tint: ThemeColor) -> Div {
+    div()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .opacity(opacity)
+        .child(
+            svg()
+                .path(theme::icon_asset(name))
+                .w(px(size))
+                .h(px(size))
+                .text_color(text_color(tint)),
+        )
+}
+
 pub fn logo(name: &str, size: f32) -> Div {
     div()
         .w(px(size))
@@ -124,7 +146,11 @@ pub fn avatar(name: &str, icon_name: &str, color_hex: &str, size: f32) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(text_color(ink));
     if icon_name.trim().is_empty() {
-        let letter = name.chars().next().map(|c| c.to_string()).unwrap_or_default();
+        let letter = name
+            .chars()
+            .next()
+            .map(|c| c.to_string())
+            .unwrap_or_default();
         el = el.child(letter);
     } else {
         el = el.child(icon(icon_name, size * 0.6, 1.0));

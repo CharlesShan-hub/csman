@@ -61,17 +61,13 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let groups = app.group_order();
     if groups.is_empty() {
         return page.child(
-            card()
-                .flex()
-                .flex_col()
-                .child(archive_row(app))
-                .child(
-                    div()
-                        .py(px(6.))
-                        .text_size(px(11.))
-                        .text_color(widgets::text_color(MUTED))
-                        .child(t("settings.groups.empty")),
-                ),
+            card().flex().flex_col().child(archive_row(app)).child(
+                div()
+                    .py(px(6.))
+                    .text_size(px(11.))
+                    .text_color(widgets::text_color(MUTED))
+                    .child(t("settings.groups.empty")),
+            ),
         );
     }
 

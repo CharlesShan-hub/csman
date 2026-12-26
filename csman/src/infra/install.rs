@@ -57,11 +57,7 @@ pub fn write_marker(dir: &Path, marker: &InstallMarker) -> Result<(), String> {
 /// 避免用户挪走目录后程序找不到数据。
 pub fn data_dir_override() -> Option<PathBuf> {
     let dir = PathBuf::from(read_marker()?.data_dir?);
-    if dir.is_dir() {
-        Some(dir)
-    } else {
-        None
-    }
+    if dir.is_dir() { Some(dir) } else { None }
 }
 
 pub fn is_installed() -> bool {
@@ -114,8 +110,12 @@ pub fn install_into(
     let current = std::env::current_exe()
         .map_err(|e| tf("install.err_locate_exe", &[("error", &e.to_string())]))?;
     ensure_empty_target(install_dir, current.parent())?;
-    std::fs::create_dir_all(install_dir)
-        .map_err(|e| tf("install.err_create_install_dir", &[("error", &e.to_string())]))?;
+    std::fs::create_dir_all(install_dir).map_err(|e| {
+        tf(
+            "install.err_create_install_dir",
+            &[("error", &e.to_string())],
+        )
+    })?;
 
     let target_exe = install_dir.join("csman.exe");
     if target_exe != current {
@@ -123,14 +123,22 @@ pub fn install_into(
             .map_err(|e| tf("install.err_copy_exe", &[("error", &e.to_string())]))?;
     }
     copy_sibling_cli(current.parent(), install_dir)?;
-    std::fs::create_dir_all(install_dir.join("assets").join("custom").join("themes"))
-        .map_err(|e| tf("install.err_create_assets_dir", &[("error", &e.to_string())]))?;
+    std::fs::create_dir_all(install_dir.join("assets").join("custom").join("themes")).map_err(
+        |e| {
+            tf(
+                "install.err_create_assets_dir",
+                &[("error", &e.to_string())],
+            )
+        },
+    )?;
 
     write_marker(
         install_dir,
         &InstallMarker {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            data_dir: data_dir.filter(|s| !s.trim().is_empty()).map(str::to_string),
+            data_dir: data_dir
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string),
             installed_at: Some(timestamp()),
         },
     )?;
@@ -167,7 +175,12 @@ fn copy_sibling_cli(current_dir: Option<&Path>, install_dir: &Path) -> Result<()
 /// 把旧数据目录的 yaml 搬到自定义数据目录（老用户选择自定义位置时）。
 /// 返回复制的文件数；目标里已有的文件不覆盖。
 pub fn copy_data_files(from: &Path, to: &Path) -> Result<usize, String> {
-    let names = ["projects.yaml", "connections.yaml", "editors.yaml", "config.yaml"];
+    let names = [
+        "projects.yaml",
+        "connections.yaml",
+        "editors.yaml",
+        "config.yaml",
+    ];
     std::fs::create_dir_all(to)
         .map_err(|e| tf("install.err_create_data_dir", &[("error", &e.to_string())]))?;
     let mut copied = 0;
@@ -180,8 +193,12 @@ pub fn copy_data_files(from: &Path, to: &Path) -> Result<usize, String> {
         if target.is_file() {
             continue;
         }
-        std::fs::copy(&source, &target)
-            .map_err(|e| tf("install.err_copy_named_file", &[("name", name), ("error", &e.to_string())]))?;
+        std::fs::copy(&source, &target).map_err(|e| {
+            tf(
+                "install.err_copy_named_file",
+                &[("name", name), ("error", &e.to_string())],
+            )
+        })?;
         copied += 1;
     }
     Ok(copied)
@@ -282,10 +299,11 @@ pub fn move_install_to(old_dir: &Path, target: &Path) -> Result<PathBuf, String>
         .and_then(|text| serde_json::from_str::<InstallMarker>(&text).ok())
         .unwrap_or_default();
     if let Some(data_dir) = &marker.data_dir
-        && let Ok(rest) = Path::new(data_dir).strip_prefix(old_dir) {
-            marker.data_dir = Some(target.join(rest).display().to_string());
-            write_marker(target, &marker)?;
-        }
+        && let Ok(rest) = Path::new(data_dir).strip_prefix(old_dir)
+    {
+        marker.data_dir = Some(target.join(rest).display().to_string());
+        write_marker(target, &marker)?;
+    }
     Ok(target.join("csman.exe"))
 }
 
@@ -295,11 +313,15 @@ fn copy_tree(dir: &Path, to: &Path, count: &mut usize) -> Result<(), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| {
         tf(
             "install.err_read_dir",
-            &[("path", &dir.display().to_string()), ("error", &e.to_string())],
+            &[
+                ("path", &dir.display().to_string()),
+                ("error", &e.to_string()),
+            ],
         )
     })?;
     for entry in entries {
-        let entry = entry.map_err(|e| tf("install.err_read_entry", &[("error", &e.to_string())]))?;
+        let entry =
+            entry.map_err(|e| tf("install.err_read_entry", &[("error", &e.to_string())]))?;
         let path = entry.path();
         let target = to.join(entry.file_name());
         if path.is_dir() {
@@ -308,7 +330,10 @@ fn copy_tree(dir: &Path, to: &Path, count: &mut usize) -> Result<(), String> {
             std::fs::copy(&path, &target).map_err(|e| {
                 tf(
                     "install.err_copy_path",
-                    &[("path", &path.display().to_string()), ("error", &e.to_string())],
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
                 )
             })?;
             *count += 1;
@@ -433,7 +458,13 @@ mod tests {
                 .unwrap_or(false)
         );
         assert!(target.join("csman.exe").is_file());
-        assert!(target.join("assets").join("custom").join("theme.json").is_file());
+        assert!(
+            target
+                .join("assets")
+                .join("custom")
+                .join("theme.json")
+                .is_file()
+        );
         let marker = std::fs::read_to_string(target.join("install.json")).unwrap();
         let parsed: InstallMarker = serde_json::from_str(&marker).unwrap();
         let expected = target.join("mydata").display().to_string();

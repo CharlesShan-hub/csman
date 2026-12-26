@@ -6,23 +6,25 @@ use super::*;
 use crate::infra::i18n::{t, tf};
 
 impl CsmanApp {
-    pub fn toggle_script(&mut self, index: usize) {
+    pub fn toggle_script(&mut self, index: usize, cx: &mut Context<Self>) {
         let mut change = None;
         if let Some(project) = self.selected.and_then(|i| self.projects.get_mut(i))
-            && let Some(script) = project.scripts.get_mut(index) {
-                script.hidden = !script.hidden;
-                change = Some((project.name.clone(), script.name.clone(), script.hidden));
-            }
+            && let Some(script) = project.scripts.get_mut(index)
+        {
+            script.hidden = !script.hidden;
+            change = Some((project.name.clone(), script.name.clone(), script.hidden));
+        }
         if let Some((project, script, hidden)) = change {
             match model::set_script_hidden(&project, &script, hidden) {
                 Ok(()) => {
-                    self.status = if hidden {
+                    let text = if hidden {
                         tf("app.status.script_hidden", &[("script", &script)])
                     } else {
                         tf("app.status.script_shown", &[("script", &script)])
                     };
+                    self.show_toast(true, text, cx);
                 }
-                Err(err) => self.status = err,
+                Err(err) => self.show_toast(false, err, cx),
             }
         }
     }
@@ -45,7 +47,10 @@ impl CsmanApp {
                 {
                     script.description = note.trim().to_string();
                 }
-                self.status = tf("app.status.script_note_updated", &[("script", &script_name)]);
+                self.status = tf(
+                    "app.status.script_note_updated",
+                    &[("script", &script_name)],
+                );
             }
             Err(err) => self.status = err,
         }
@@ -73,10 +78,7 @@ impl CsmanApp {
                         .get(script_index)
                         .map(|s| s.params.clone())
                         .unwrap_or_default();
-                    let entry = project
-                        .script_args
-                        .entry(script_name.clone())
-                        .or_default();
+                    let entry = project.script_args.entry(script_name.clone()).or_default();
                     for param in &params {
                         let value = args.get(&param.name).cloned().unwrap_or_default();
                         if value.is_empty() {
@@ -115,8 +117,10 @@ impl CsmanApp {
         match model::migrate_script(&project_name, from, &to, notes, args, hidden) {
             Ok(()) => {
                 self.reload_data();
-                self.status =
-                    tf("app.status.script_data_migrated", &[("from", from), ("to", &to)]);
+                self.status = tf(
+                    "app.status.script_data_migrated",
+                    &[("from", from), ("to", &to)],
+                );
                 Ok(())
             }
             Err(err) => {
@@ -176,7 +180,7 @@ impl CsmanApp {
         }
     }
 
-    pub fn set_default_open(&mut self, project_index: usize, name: &str) {
+    pub fn set_default_open(&mut self, project_index: usize, name: &str, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get_mut(project_index) else {
             return;
         };
@@ -189,18 +193,19 @@ impl CsmanApp {
         match model::set_default_open(&project_name, &next) {
             Ok(()) => {
                 project.default_open = next.clone();
-                self.status = if next.is_empty() {
-                    t("app.status.default_open_cleared").into()
+                let text = if next.is_empty() {
+                    t("app.status.default_open_cleared").to_string()
                 } else {
                     tf("app.status.default_open_set", &[("name", &next)])
                 };
+                self.show_toast(true, text, cx);
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 从 projects.yaml 移出当前项目。
-    pub fn remove_selected_project(&mut self) {
+    pub fn remove_selected_project(&mut self, cx: &mut Context<Self>) {
         let Some(index) = self.selected else {
             return;
         };
@@ -211,14 +216,18 @@ impl CsmanApp {
         match model::remove_project_entry(&name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = tf("app.status.project_removed", &[("name", &name)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.project_removed", &[("name", &name)]),
+                    cx,
+                );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 给当前项目添加一条连接引用。
-    pub fn attach_connection(&mut self, name: &str) {
+    pub fn attach_connection(&mut self, name: &str, cx: &mut Context<Self>) {
         let Some(project) = self.current_project() else {
             self.status = t("app.data_ops.select_project_first").into();
             return;
@@ -227,15 +236,19 @@ impl CsmanApp {
         match model::attach_connection_ref(&project_name, name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = tf("app.status.connection_ref_added", &[("name", name)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.connection_ref_added", &[("name", name)]),
+                    cx,
+                );
                 self.close_overlay();
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 取消项目对某一个连接的引用。row 为全局 app.connections 下标。
-    pub fn detach_connection(&mut self, row: usize) {
+    pub fn detach_connection(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(project) = self.selected.and_then(|i| self.projects.get(i)) else {
             return;
         };
@@ -247,17 +260,21 @@ impl CsmanApp {
         match model::detach_connection_ref(&project_name, &connection_name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = tf(
-                    "app.status.connection_ref_removed",
-                    &[("name", &connection_name)],
+                self.show_toast(
+                    true,
+                    tf(
+                        "app.status.connection_ref_removed",
+                        &[("name", &connection_name)],
+                    ),
+                    cx,
                 );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 删除项目内的命名资源（站点 / 隧道 / 数据库 / 密钥 / 打开方式）。
-    pub fn remove_named_row(&mut self, attr: &str, name: &str) {
+    pub fn remove_named_row(&mut self, attr: &str, name: &str, cx: &mut Context<Self>) {
         let Some(project) = self.selected.and_then(|i| self.projects.get(i)) else {
             return;
         };
@@ -279,14 +296,17 @@ impl CsmanApp {
                         crate::infra::secrets::delete(&service, name);
                     }
                     "databases" => {
-                        crate::infra::secrets::delete(&service, &crate::infra::secrets::db_key(name));
+                        crate::infra::secrets::delete(
+                            &service,
+                            &crate::infra::secrets::db_key(name),
+                        );
                     }
                     _ => {}
                 }
                 self.reload_data();
-                self.status = tf("app.status.deleted", &[("name", name)]);
+                self.show_toast(true, tf("app.status.deleted", &[("name", name)]), cx);
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
@@ -307,7 +327,10 @@ impl CsmanApp {
             .iter()
             .any(|g| g == trimmed && Some(g.as_str()) != exclude)
         {
-            return Err(tf("app.data_ops.group_already_exists", &[("name", trimmed)]));
+            return Err(tf(
+                "app.data_ops.group_already_exists",
+                &[("name", trimmed)],
+            ));
         }
         Ok(())
     }
@@ -347,7 +370,7 @@ impl CsmanApp {
     }
 
     /// 解散分组：成员项目移入未分组，config 里的组名与折叠 / 隐藏状态一并移除。
-    pub fn dissolve_group(&mut self, group: &str) {
+    pub fn dissolve_group(&mut self, group: &str, cx: &mut Context<Self>) {
         match model::dissolve_group_entries(group) {
             Ok(()) => {
                 self.config.groups.retain(|g| g != group);
@@ -356,14 +379,18 @@ impl CsmanApp {
                 self.collapsed.remove(group);
                 self.persist_config();
                 self.reload_data();
-                self.status = tf("app.status.group_dissolved", &[("group", group)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.group_dissolved", &[("group", group)]),
+                    cx,
+                );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 归档项目：进归档分组，原分组记进 YAML 的 archived_from。
-    pub fn archive_project(&mut self, index: usize) {
+    pub fn archive_project(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(index) else {
             return;
         };
@@ -371,14 +398,18 @@ impl CsmanApp {
         match model::archive_project_entry(&name) {
             Ok(()) => {
                 self.reload_data();
-                self.status = tf("app.status.project_archived", &[("name", &name)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.project_archived", &[("name", &name)]),
+                    cx,
+                );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 取消归档：回 archived_from 记录的原分组（原分组已不在则回未分组）。
-    pub fn unarchive_project(&mut self, index: usize) {
+    pub fn unarchive_project(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(index) else {
             return;
         };
@@ -398,52 +429,61 @@ impl CsmanApp {
         match model::unarchive_project_entry(&name, &existing) {
             Ok(()) => {
                 self.reload_data();
-                self.status = tf("app.status.project_unarchived", &[("name", &name)]);
+                self.show_toast(
+                    true,
+                    tf("app.status.project_unarchived", &[("name", &name)]),
+                    cx,
+                );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 切换分组可见性：归档组走 archive_visible，普通组走 hidden_groups。
-    pub fn toggle_group_visibility(&mut self, group: &str) {
+    pub fn toggle_group_visibility(&mut self, group: &str, cx: &mut Context<Self>) {
         if model::is_archive_group(group) {
             self.config.archive_visible = !self.config.archive_visible;
-            self.status = if self.config.archive_visible {
-                t("app.status.archive_group_shown").into()
+            let text = if self.config.archive_visible {
+                t("app.status.archive_group_shown").to_string()
             } else {
-                t("app.status.archive_group_hidden").into()
+                t("app.status.archive_group_hidden").to_string()
             };
+            self.show_toast(true, text, cx);
         } else if let Some(pos) = self.config.hidden_groups.iter().position(|g| g == group) {
             self.config.hidden_groups.remove(pos);
-            self.status = tf("app.status.group_shown", &[("group", group)]);
+            self.show_toast(true, tf("app.status.group_shown", &[("group", group)]), cx);
         } else {
             self.config.hidden_groups.push(group.to_string());
-            self.status = tf("app.status.group_hidden", &[("group", group)]);
+            self.show_toast(true, tf("app.status.group_hidden", &[("group", group)]), cx);
         }
         self.persist_config();
     }
 
     /// 切换项目可见性（按项目名，存 config.hidden_projects）。
-    pub fn toggle_project_visibility(&mut self, index: usize) {
+    pub fn toggle_project_visibility(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(index) else {
             return;
         };
         let name = project.name.clone();
         if let Some(pos) = self.config.hidden_projects.iter().position(|n| n == &name) {
             self.config.hidden_projects.remove(pos);
-            self.status = tf("app.status.project_shown", &[("name", &name)]);
+            self.show_toast(true, tf("app.status.project_shown", &[("name", &name)]), cx);
         } else {
             self.config.hidden_projects.push(name.clone());
-            self.status = tf("app.status.project_hidden", &[("name", &name)]);
+            self.show_toast(
+                true,
+                tf("app.status.project_hidden", &[("name", &name)]),
+                cx,
+            );
         }
         self.persist_config();
     }
 
     /// 确认弹窗点「确认」后执行对应操作。
-    pub fn apply_confirm(&mut self, kind: ConfirmKind) {
+    pub fn apply_confirm(&mut self, kind: ConfirmKind, cx: &mut Context<Self>) {
         match kind {
-            ConfirmKind::RemoveProject => self.remove_selected_project(),
-            ConfirmKind::RemoveConnection(row) => self.detach_connection(row),
+            ConfirmKind::RemoveProject => self.remove_selected_project(cx),
+            ConfirmKind::RemoveConnection(row) => self.detach_connection(row, cx),
             ConfirmKind::DeleteConnection(row) => {
                 let name = self.connections.get(row).map(|c| c.name.clone());
                 if let Some(name) = name {
@@ -451,14 +491,18 @@ impl CsmanApp {
                         .and_then(|_| model::remove_connection(&name));
                     match result {
                         Ok(()) => {
-                            crate::infra::secrets::delete(&crate::infra::secrets::global_service(), &name);
+                            crate::infra::secrets::delete(
+                                &crate::infra::secrets::global_service(),
+                                &name,
+                            );
                             self.reload_data();
-                            self.status = tf(
-                                "app.status.connection_deleted",
-                                &[("name", &name)],
+                            self.show_toast(
+                                true,
+                                tf("app.status.connection_deleted", &[("name", &name)]),
+                                cx,
                             );
                         }
-                        Err(err) => self.status = err,
+                        Err(err) => self.show_toast(false, err, cx),
                     }
                 }
             }
@@ -468,9 +512,13 @@ impl CsmanApp {
                     match model::remove_editor(&name) {
                         Ok(()) => {
                             self.reload_data();
-                            self.status = tf("app.status.editor_removed", &[("name", &name)]);
+                            self.show_toast(
+                                true,
+                                tf("app.status.editor_removed", &[("name", &name)]),
+                                cx,
+                            );
                         }
-                        Err(err) => self.status = err,
+                        Err(err) => self.show_toast(false, err, cx),
                     }
                 }
             }
@@ -480,7 +528,7 @@ impl CsmanApp {
                     .and_then(|p| p.sites.get(row))
                     .map(|site| site.name.clone());
                 if let Some(name) = name {
-                    self.remove_named_row("sites", &name);
+                    self.remove_named_row("sites", &name, cx);
                 }
             }
             ConfirmKind::RemoveTunnel(row) => {
@@ -489,7 +537,7 @@ impl CsmanApp {
                     .and_then(|p| p.tunnels.get(row))
                     .map(|tunnel| tunnel.name.clone());
                 if let Some(name) = name {
-                    self.remove_named_row("tunnels", &name);
+                    self.remove_named_row("tunnels", &name, cx);
                 }
             }
             ConfirmKind::RemoveSecret(row) => {
@@ -498,7 +546,7 @@ impl CsmanApp {
                     .and_then(|p| p.secrets.get(row))
                     .map(|secret| secret.key.clone());
                 if let Some(key) = key {
-                    self.remove_named_row("secrets", &key);
+                    self.remove_named_row("secrets", &key, cx);
                 }
             }
             ConfirmKind::RemoveNote { note } => {
@@ -507,7 +555,7 @@ impl CsmanApp {
                     .and_then(|p| p.notes.get(note))
                     .map(|note| note.title.clone());
                 if let Some(title) = title {
-                    self.remove_named_row("notes", &title);
+                    self.remove_named_row("notes", &title, cx);
                 }
             }
             ConfirmKind::RemoveDatabase(row) => {
@@ -516,7 +564,7 @@ impl CsmanApp {
                     .and_then(|p| p.databases.get(row))
                     .map(|database| database.name.clone());
                 if let Some(name) = name {
-                    self.remove_named_row("databases", &name);
+                    self.remove_named_row("databases", &name, cx);
                 }
             }
             ConfirmKind::RemoveOpen(row) => {
@@ -525,25 +573,29 @@ impl CsmanApp {
                     .and_then(|p| p.opens.get(row))
                     .map(|open| open.name.clone());
                 if let Some(name) = name {
-                    self.remove_named_row("opens", &name);
+                    self.remove_named_row("opens", &name, cx);
                 }
             }
             ConfirmKind::ResetRowActions => self.reset_row_actions(),
-            ConfirmKind::RunScript { script } => self.run_confirmed_script(script),
+            ConfirmKind::RunScript { script } => self.run_confirmed_script(script, cx),
             // 放弃修改不走这里：确认弹窗的「放弃」按钮单独处理（要回上一层表单链），
             // 「取消」由 dismiss_overlay 恢复原表单
             ConfirmKind::RemoveGroup => {
                 let target = self.remove_group_target.take().unwrap_or_default();
                 if !target.is_empty() {
-                    self.dissolve_group(&target);
+                    self.dissolve_group(&target, cx);
                 }
             }
+            // AI 命令确认：放行后 AI 线程执行命令并把输出发回对话
+            ConfirmKind::AiRunCommand => self.allow_ai_tool(),
+            // AI 会话删除：删历史记录（确认弹窗标题里带会话名）
+            ConfirmKind::AiDeleteSession(id) => self.delete_ai_session(id, cx),
             ConfirmKind::DiscardForm => {}
         }
     }
 
     /// 确认运行脚本：参数齐备直接跑，缺必填参数时弹参数弹窗（运行模式）。
-    fn run_confirmed_script(&mut self, script_index: usize) {
+    fn run_confirmed_script(&mut self, script_index: usize, cx: &mut Context<Self>) {
         let Some(project_index) = self.selected else {
             return;
         };
@@ -567,13 +619,19 @@ impl CsmanApp {
                     .unwrap_or(false)
         });
         if script.params.is_empty() || ready {
-            let result = match crate::actions::build_script_cmd(&script, saved) {
-                Ok(cmd) => crate::actions::run_script(&self.config, &project, &script.name, &cmd)
-                    .map(|_| tf("app.status.script_started", &[("script", &script.name)]))
-                    .unwrap_or_else(|err| err),
-                Err(err) => err,
-            };
-            self.status = result;
+            match crate::actions::build_script_cmd(&script, saved) {
+                Ok(cmd) => {
+                    match crate::actions::run_script(&self.config, &project, &script.name, &cmd) {
+                        Ok(()) => self.show_toast(
+                            true,
+                            tf("app.status.script_started", &[("script", &script.name)]),
+                            cx,
+                        ),
+                        Err(err) => self.show_toast(false, err, cx),
+                    }
+                }
+                Err(err) => self.show_toast(false, err, cx),
+            }
         } else {
             self.open_overlay(Overlay::ScriptArgs {
                 script: script_index,
@@ -583,7 +641,12 @@ impl CsmanApp {
     }
 
     /// 设置脚本「运行前确认」开关（脚本右键菜单切换）。
-    pub fn set_script_confirm(&mut self, script_index: usize, confirm: bool) {
+    pub fn set_script_confirm(
+        &mut self,
+        script_index: usize,
+        confirm: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(project_index) = self.selected else {
             return;
         };
@@ -598,21 +661,23 @@ impl CsmanApp {
         match model::set_script_confirm(&project_name, &script_name, confirm) {
             Ok(()) => {
                 if let Some(project) = self.projects.get_mut(project_index)
-                    && let Some(script) = project.scripts.get_mut(script_index) {
-                        script.confirm = confirm;
-                    }
-                self.status = if confirm {
+                    && let Some(script) = project.scripts.get_mut(script_index)
+                {
+                    script.confirm = confirm;
+                }
+                let text = if confirm {
                     tf("app.status.script_confirm_on", &[("script", &script_name)])
                 } else {
                     tf("app.status.script_confirm_off", &[("script", &script_name)])
                 };
+                self.show_toast(true, text, cx);
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
     /// 只刷新单个项目（重读其 YAML 条目并重新扫描 justfile），其它项目与当前配置保持不变。
-    pub fn refresh_project(&mut self, index: usize) {
+    pub fn refresh_project(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(index) else {
             self.status = t("menu.status_no_project").to_string();
             return;
@@ -621,12 +686,20 @@ impl CsmanApp {
         match model::load_project(&name) {
             Ok(Some(fresh)) => {
                 self.projects[index] = fresh;
-                self.status = tf("menu.status_project_refreshed", &[("name", &name)]);
+                self.show_toast(
+                    true,
+                    tf("menu.status_project_refreshed", &[("name", &name)]),
+                    cx,
+                );
             }
             Ok(None) => {
-                self.status = tf("menu.status_project_not_found", &[("name", &name)]);
+                self.show_toast(
+                    false,
+                    tf("menu.status_project_not_found", &[("name", &name)]),
+                    cx,
+                );
             }
-            Err(err) => self.status = err,
+            Err(err) => self.show_toast(false, err, cx),
         }
     }
 
@@ -644,9 +717,7 @@ impl CsmanApp {
                 let index = selected_name
                     .as_deref()
                     .and_then(|name| self.projects.iter().position(|p| p.name == name))
-                    .or(self
-                        .selected
-                        .filter(|index| *index < self.projects.len()))
+                    .or(self.selected.filter(|index| *index < self.projects.len()))
                     .or_else(|| (!self.projects.is_empty()).then_some(0));
                 self.selected = index;
             }

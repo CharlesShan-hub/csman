@@ -223,7 +223,10 @@ pub struct Project {
 }
 
 impl Project {
-    pub(crate) fn from_entry(entry: ProjectEntry, global: &BTreeMap<String, Connection>) -> Option<Self> {
+    pub(crate) fn from_entry(
+        entry: ProjectEntry,
+        global: &BTreeMap<String, Connection>,
+    ) -> Option<Self> {
         if entry.path.trim().is_empty() {
             return None;
         }
@@ -256,10 +259,7 @@ impl Project {
         for (script_name, value) in entry.scripts {
             let (cmd, description) = match value {
                 Value::String(cmd) => (cmd, String::new()),
-                Value::Mapping(map) => (
-                    map_get_str(&map, "cmd"),
-                    map_get_str(&map, "description"),
-                ),
+                Value::Mapping(map) => (map_get_str(&map, "cmd"), map_get_str(&map, "description")),
                 _ => (String::new(), String::new()),
             };
             scripts.push(Script {
@@ -286,11 +286,7 @@ impl Project {
         let connections = entry
             .connections
             .iter()
-            .filter_map(|reference| {
-                global
-                    .get(&reference.to_lowercase())
-                    .cloned()
-            })
+            .filter_map(|reference| global.get(&reference.to_lowercase()).cloned())
             .collect();
 
         let opens = entry

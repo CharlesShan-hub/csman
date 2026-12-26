@@ -8,11 +8,11 @@ use gpui::{
 use crate::actions;
 use crate::app::{ConfirmKind, CsmanApp, MenuKind, NotePage, Overlay};
 use crate::infra::i18n::{t, tf};
-use crate::ui::row_actions;
 use crate::theme::{
     ACCENT, BG, BORDER, CARD, CARD_HOVER, DANGER, DANGER_SOFT, MUTED, SELECTED, TEXT, WARN, alpha,
     color,
 };
+use crate::ui::row_actions;
 use crate::ui::widgets;
 
 mod header;
@@ -23,9 +23,9 @@ mod sections;
 
 use header::*;
 use notes::*;
-use sections::*;
-use scripts::*;
 use row::*;
+use scripts::*;
+use sections::*;
 
 /// 鼠标悬浮在按钮上时把说明写进右下角状态栏，移开时清掉。
 pub(super) fn set_hint(app: &mut CsmanApp, hovered: bool, hint: &str) {
@@ -281,7 +281,12 @@ fn empty_project_guide(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.open_menu(MenuKind::AddMenu, index, event.position.x, event.position.y);
+                        this.open_menu(
+                            MenuKind::AddMenu,
+                            index,
+                            event.position.x,
+                            event.position.y,
+                        );
                         cx.notify();
                     }),
                 )

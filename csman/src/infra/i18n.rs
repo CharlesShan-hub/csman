@@ -161,7 +161,11 @@ mod tests {
             let other = en.messages[key];
             assert!(!text.trim().is_empty(), "zh-CN 文案为空：{key}");
             assert!(!other.trim().is_empty(), "en-US 文案为空：{key}");
-            assert_eq!(placeholders(text), placeholders(other), "占位符不一致：{key}");
+            assert_eq!(
+                placeholders(text),
+                placeholders(other),
+                "占位符不一致：{key}"
+            );
         }
     }
 

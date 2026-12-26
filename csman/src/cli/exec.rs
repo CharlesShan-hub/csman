@@ -8,9 +8,9 @@ use std::process::{Command as ProcessCommand, ExitStatus};
 
 use serde_json::json;
 
+use super::Outcome;
 use super::context::{ensure_project_dir, find_project, load};
 use super::output::{CliError, Response};
-use super::Outcome;
 use crate::actions;
 use crate::infra::i18n::{t, tf};
 use crate::model::{Connection, Project, Script};
@@ -51,7 +51,10 @@ fn script_candidates(project: &Project) -> String {
     )
 }
 
-fn resolve_script<'a>(project: &'a Project, requested: Option<&str>) -> Result<&'a Script, CliError> {
+fn resolve_script<'a>(
+    project: &'a Project,
+    requested: Option<&str>,
+) -> Result<&'a Script, CliError> {
     if let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) {
         return project
             .scripts

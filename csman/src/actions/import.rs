@@ -63,8 +63,12 @@ pub struct ImportPlan {
 
 /// 第一步：解析 YAML 与顶层 `type`。
 pub fn parse_import(raw: &str) -> Result<ParsedImport, String> {
-    let parsed: Value =
-        serde_yaml::from_str(raw).map_err(|err| tf("actions.import.yaml_parse_failed", &[("error", &err.to_string())]))?;
+    let parsed: Value = serde_yaml::from_str(raw).map_err(|err| {
+        tf(
+            "actions.import.yaml_parse_failed",
+            &[("error", &err.to_string())],
+        )
+    })?;
     let Value::Mapping(map) = parsed else {
         return Err(t("actions.import.top_level_mapping_required").into());
     };
@@ -115,7 +119,10 @@ pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<Impor
                     if description.is_empty() {
                         text(&url)
                     } else {
-                        mapping(vec![("url", text(&url)), ("description", text(&description))])
+                        mapping(vec![
+                            ("url", text(&url)),
+                            ("description", text(&description)),
+                        ])
                     }
                 }
                 "tunnel" => text(&str_field(map, "config")),
@@ -152,13 +159,8 @@ pub fn plan_import(parsed: &ParsedImport, project: Option<&str>) -> Result<Impor
             let secret = match parsed.kind {
                 "database" => {
                     let password = str_field(map, "password");
-                    (!password.is_empty()).then(|| {
-                        (
-                            service,
-                            crate::infra::secrets::db_key(&key),
-                            password,
-                        )
-                    })
+                    (!password.is_empty())
+                        .then(|| (service, crate::infra::secrets::db_key(&key), password))
                 }
                 "secret" => {
                     let value = str_field(map, "value");
@@ -197,8 +199,11 @@ pub fn apply_import(plan: &ImportPlan) -> Result<(), String> {
         } => {
             model::put_connection(&plan.name, fields.clone())?;
             if let Some(password) = password {
-                let _ =
-                    crate::infra::secrets::set(&crate::infra::secrets::global_service(), &plan.name, password);
+                let _ = crate::infra::secrets::set(
+                    &crate::infra::secrets::global_service(),
+                    &plan.name,
+                    password,
+                );
             }
             if let Some(project) = attach_to {
                 let _ = model::attach_connection_ref(project, &plan.name);

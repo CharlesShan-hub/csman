@@ -219,7 +219,7 @@ pub(super) fn opens_section(app: &CsmanApp, index: usize, cx: &mut Context<Csman
                     .and_then(|project| project.opens.get(row_index))
                     .map(|open| open.name.clone());
                 if let Some(name) = name {
-                    this.set_default_open(index, &name);
+                    this.set_default_open(index, &name, cx);
                 }
                 cx.notify();
             }))

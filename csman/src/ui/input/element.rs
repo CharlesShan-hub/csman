@@ -5,8 +5,10 @@ pub(super) struct TextElement {
 }
 
 pub(super) struct PrepaintState {
-    lines: Vec<ShapedLine>,
+    lines: Vec<WrappedLine>,
     line_starts: Vec<usize>,
+    /// 每个逻辑行的顶部 y（该行软换行占用的行数累加，相对元素内容区）。
+    line_y: Vec<Pixels>,
     line_height: Pixels,
     cursor: Option<PaintQuad>,
     selections: Vec<PaintQuad>,
@@ -76,6 +78,7 @@ impl Element for TextElement {
             input.marked_range.clone()
         };
 
+        // 逻辑行起始偏移（按 \n 切分；行内软换行由 shape_text 处理）
         let mut line_starts = vec![0usize];
         for (index, byte) in display_text.as_bytes().iter().enumerate() {
             if *byte == b'\n' {
@@ -83,34 +86,39 @@ impl Element for TextElement {
             }
         }
         let text_len = display_text.len();
-        let mut lines = Vec::with_capacity(line_starts.len());
-        for (index, &start) in line_starts.iter().enumerate() {
-            let end = line_end(&line_starts, index, text_len);
-            let line_text: SharedString = display_text[start..end].to_string().into();
-            let runs = line_runs(style.font(), text_color, start, end, marked_range.as_ref());
-            let shaped = window
-                .text_system()
-                .shape_line(line_text, font_size, &runs, None);
-            lines.push(shaped);
+        let runs = text_runs(style.font(), text_color, text_len, marked_range.as_ref());
+        let wrap_width = input.multiline.then_some(bounds.size.width);
+        let lines: Vec<WrappedLine> = window
+            .text_system()
+            .shape_text(display_text, font_size, &runs, wrap_width, None)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        // 每个逻辑行的顶部 y：该行软换行占用的行数逐行累加
+        let mut line_y = Vec::with_capacity(lines.len());
+        let mut y = px(0.);
+        for line in &lines {
+            line_y.push(y);
+            y += line_height * (line.wrap_boundaries().len() + 1) as f32;
         }
 
         let cursor_offset = cursor_offset.min(text_len);
         let cursor_row = row_for_offset(&line_starts, cursor_offset, text_len);
-        let cursor_x = lines[cursor_row].x_for_index(cursor_offset - line_starts[cursor_row]);
-        let cursor = if selected_range.is_empty() {
-            Some(fill(
-                Bounds::new(
-                    point(
-                        bounds.left() + cursor_x,
-                        bounds.top() + line_height * cursor_row as f32,
-                    ),
-                    size(px(1.5), line_height),
-                ),
-                color(ACCENT),
-            ))
-        } else {
-            None
-        };
+        let cursor = lines.get(cursor_row).and_then(|line| {
+            line.position_for_index(cursor_offset - line_starts[cursor_row], line_height)
+                .map(|pos| {
+                    fill(
+                        Bounds::new(
+                            point(
+                                bounds.left() + pos.x,
+                                bounds.top() + line_y[cursor_row] + pos.y,
+                            ),
+                            size(px(1.5), line_height),
+                        ),
+                        color(ACCENT),
+                    )
+                })
+        });
 
         let mut selections = Vec::new();
         if !selected_range.is_empty() {
@@ -122,25 +130,44 @@ impl Element for TextElement {
                 if sel_end <= sel_start {
                     continue;
                 }
-                selections.push(fill(
-                    Bounds::from_corners(
-                        point(
-                            bounds.left() + lines[index].x_for_index(sel_start - start),
-                            bounds.top() + line_height * index as f32,
-                        ),
-                        point(
-                            bounds.left() + lines[index].x_for_index(sel_end - start),
-                            bounds.top() + line_height * (index as f32 + 1.),
-                        ),
-                    ),
-                    alpha(SELECTED, 0.9),
-                ));
+                let Some(line) = lines.get(index) else {
+                    continue;
+                };
+                // 按软换行段逐段画高亮；段边界字节序相对逻辑行自身
+                let mut seg_start = 0usize;
+                let mut seg_ends: Vec<usize> = line
+                    .wrap_boundaries()
+                    .iter()
+                    .map(|boundary| line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix].index)
+                    .collect();
+                seg_ends.push(line.len());
+                for seg_end in seg_ends {
+                    let from = sel_start.max(seg_start).min(seg_end);
+                    let to = sel_end.max(seg_start).min(seg_end);
+                    if to > from
+                        && let (Some(p0), Some(p1)) = (
+                            line.position_for_index(from, line_height),
+                            line.position_for_index(to, line_height),
+                        )
+                    {
+                        let top = bounds.top() + line_y[index] + p0.y;
+                        selections.push(fill(
+                            Bounds::from_corners(
+                                point(bounds.left() + p0.x, top),
+                                point(bounds.left() + p1.x, top + line_height),
+                            ),
+                            alpha(SELECTED, 0.9),
+                        ));
+                    }
+                    seg_start = seg_end;
+                }
             }
         }
 
         PrepaintState {
             lines,
             line_starts,
+            line_y,
             line_height,
             cursor,
             selections,
@@ -168,13 +195,12 @@ impl Element for TextElement {
         }
         let lines = std::mem::take(&mut prepaint.lines);
         let line_starts = std::mem::take(&mut prepaint.line_starts);
+        let line_y = std::mem::take(&mut prepaint.line_y);
         let line_height = prepaint.line_height;
         for (index, line) in lines.iter().enumerate() {
-            let origin = point(
-                bounds.left(),
-                bounds.top() + line_height * index as f32,
-            );
-            line.paint(origin, line_height, TextAlign::Left, None, window, cx).unwrap();
+            let origin = point(bounds.left(), bounds.top() + line_y[index]);
+            line.paint(origin, line_height, TextAlign::Left, None, window, cx)
+                .unwrap();
         }
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()
@@ -184,6 +210,7 @@ impl Element for TextElement {
         self.input.update(cx, |input, _cx| {
             input.last_lines = lines;
             input.last_line_starts = line_starts;
+            input.last_line_y = line_y;
             input.last_line_height = line_height;
             input.last_bounds = Some(bounds);
         });
@@ -206,11 +233,11 @@ fn row_for_offset(line_starts: &[usize], offset: usize, text_len: usize) -> usiz
     line_starts.len().saturating_sub(1)
 }
 
-fn line_runs(
+/// 全文的样式 run（按 IME 标记段切分；覆盖全部字节，含 \n——shape_text 逐行消费）。
+fn text_runs(
     font: gpui::Font,
     text_color: gpui::Hsla,
-    start: usize,
-    end: usize,
+    text_len: usize,
     marked: Option<&std::ops::Range<usize>>,
 ) -> Vec<TextRun> {
     let base = TextRun {
@@ -221,19 +248,19 @@ fn line_runs(
         underline: None,
         strikethrough: None,
     };
-    let marked_range = marked.and_then(|range| {
-        let from = range.start.max(start).min(end);
-        let to = range.end.max(start).min(end);
+    let marked_span = marked.and_then(|range| {
+        let from = range.start.min(text_len);
+        let to = range.end.min(text_len);
         (from < to).then_some((from, to))
     });
     let mut spans = Vec::new();
-    match marked_range {
+    match marked_span {
         Some((from, to)) => {
-            spans.push((start, from, false));
+            spans.push((0, from, false));
             spans.push((from, to, true));
-            spans.push((to, end, false));
+            spans.push((to, text_len, false));
         }
-        None => spans.push((start, end, false)),
+        None => spans.push((0, text_len, false)),
     }
     spans
         .into_iter()

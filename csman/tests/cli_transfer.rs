@@ -132,11 +132,7 @@ fn run_stdin(home: &Path, args: &[&str], input: &str) -> Output {
         .spawn()
         .unwrap();
     // 某些用法错误会在读 stdin 前退出，写管道失败不应让测试本身 panic。
-    let _ = child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes());
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     child.wait_with_output().unwrap()
 }
 
@@ -183,14 +179,7 @@ fn project_entry<'a>(projects: &'a Value, name: &str) -> Option<&'a Value> {
 fn seed_secret(home: &mut TempHome, project: &str, key: &str, value: &str) {
     let out = run_stdin(
         &home.root,
-        &[
-            "secret",
-            "set",
-            project,
-            key,
-            "--value-stdin",
-            "--json",
-        ],
+        &["secret", "set", project, key, "--value-stdin", "--json"],
         value,
     );
     assert_ok(&out, &format!("seed secret {key}"));
@@ -282,7 +271,13 @@ fn backup_create_info_restore_roundtrip() {
     // 缺 --yes 是确认门槛（退出码 3），不执行覆盖
     let missing_yes = run_stdin(
         &home.root,
-        &["backup", "restore", backup_str, "--password-stdin", "--json"],
+        &[
+            "backup",
+            "restore",
+            backup_str,
+            "--password-stdin",
+            "--json",
+        ],
         BACKUP_PASSWORD,
     );
     assert_eq!(missing_yes.status.code(), Some(3));
@@ -399,7 +394,10 @@ fn backup_errors_are_specific() {
     let backup_str = backup_path.to_str().unwrap();
 
     // 缺 --password-stdin：用法错误，不生成文件
-    let missing_flag = run(&home.root, &["backup", "create", "--output", backup_str, "--json"]);
+    let missing_flag = run(
+        &home.root,
+        &["backup", "create", "--output", backup_str, "--json"],
+    );
     assert_eq!(missing_flag.status.code(), Some(2));
     assert_eq!(stdout_json(&missing_flag)["error"]["code"], "usage");
     assert!(!backup_path.exists());
@@ -576,7 +574,10 @@ fn export_respects_password_flag_and_import_roundtrip() {
     assert_eq!(parsed["description"], "项目文档");
 
     // 密钥：默认不读密钥库、不带 value
-    let secret_default = run(&home.root, &["export", &alpha, "secret", "api_key", "--json"]);
+    let secret_default = run(
+        &home.root,
+        &["export", &alpha, "secret", "api_key", "--json"],
+    );
     let value = assert_ok(&secret_default, "export secret default");
     assert_eq!(value["data"]["project"], alpha.as_str());
     assert_eq!(value["data"]["type"], "secret");
@@ -605,7 +606,10 @@ fn export_respects_password_flag_and_import_roundtrip() {
     let value = assert_ok(&secret_with, "export secret with password");
     assert_eq!(value["data"]["with_password"], true);
     let secret_yaml_with_pw = value["data"]["yaml"].as_str().unwrap().to_string();
-    assert_eq!(parse_yaml(&secret_yaml_with_pw)["value"], "alpha-api-secret");
+    assert_eq!(
+        parse_yaml(&secret_yaml_with_pw)["value"],
+        "alpha-api-secret"
+    );
     let secret_text = run(
         &home.root,
         &["export", &alpha, "secret", "api_key", "--with-password"],
@@ -664,10 +668,16 @@ fn export_respects_password_flag_and_import_roundtrip() {
 
     let tunnel = run(&home.root, &["export", &alpha, "tunnel", "内网", "--json"]);
     let value = assert_ok(&tunnel, "export tunnel");
-    assert_eq!(parse_yaml(value["data"]["yaml"].as_str().unwrap())["config"], "~/.ssh/config");
+    assert_eq!(
+        parse_yaml(value["data"]["yaml"].as_str().unwrap())["config"],
+        "~/.ssh/config"
+    );
     let open = run(&home.root, &["export", &alpha, "open", "编辑器", "--json"]);
     let value = assert_ok(&open, "export open");
-    assert_eq!(parse_yaml(value["data"]["yaml"].as_str().unwrap())["editor"], "code");
+    assert_eq!(
+        parse_yaml(value["data"]["yaml"].as_str().unwrap())["editor"],
+        "code"
+    );
 
     // export 报错：非法类型 / 资源不存在 / 项目不存在
     let bad_kind = run(&home.root, &["export", &alpha, "widget", "x", "--json"]);
@@ -677,10 +687,16 @@ fn export_respects_password_flag_and_import_roundtrip() {
     assert_eq!(missing_site.status.code(), Some(1));
     assert_eq!(stdout_json(&missing_site)["error"]["code"], "not_found");
     assert!(stderr_text(&missing_site).contains("可用：文档"));
-    let missing_conn = run(&home.root, &["export", &alpha, "connection", "nope", "--json"]);
+    let missing_conn = run(
+        &home.root,
+        &["export", &alpha, "connection", "nope", "--json"],
+    );
     assert_eq!(missing_conn.status.code(), Some(1));
     assert!(stderr_text(&missing_conn).contains("可用连接：shared"));
-    let missing_project = run(&home.root, &["export", "no-such-project", "site", "文档", "--json"]);
+    let missing_project = run(
+        &home.root,
+        &["export", "no-such-project", "site", "文档", "--json"],
+    );
     assert_eq!(missing_project.status.code(), Some(1));
     assert_eq!(stdout_json(&missing_project)["error"]["code"], "not_found");
 
@@ -731,10 +747,16 @@ fn export_respects_password_flag_and_import_roundtrip() {
     assert_eq!(value["data"]["needs_confirmation"], false);
     let projects = read_yaml(&projects_path);
     let beta_entry = project_entry(&projects, &beta).unwrap();
-    assert_eq!(beta_entry["sites"]["文档"]["url"], "https://docs.example.com");
+    assert_eq!(
+        beta_entry["sites"]["文档"]["url"],
+        "https://docs.example.com"
+    );
     assert_eq!(beta_entry["sites"]["文档"]["description"], "项目文档");
 
-    let applied_text = run(&home.root, &["import", &beta, "--file", site_file_str, "--yes"]);
+    let applied_text = run(
+        &home.root,
+        &["import", &beta, "--file", site_file_str, "--yes"],
+    );
     assert!(applied_text.status.success());
     assert!(stdout_text(&applied_text).contains("已导入：文档"));
 
@@ -853,8 +875,7 @@ fn export_respects_password_flag_and_import_roundtrip() {
     let connections = read_yaml(&home.root.join("connections.yaml"));
     assert_eq!(connections["connections"]["shared"]["host"], "10.0.0.5");
     let projects = read_yaml(&projects_path);
-    let refs: Vec<&str> = project_entry(&projects, &alpha)
-        .unwrap()["connections"]
+    let refs: Vec<&str> = project_entry(&projects, &alpha).unwrap()["connections"]
         .as_array()
         .unwrap()
         .iter()
@@ -869,7 +890,10 @@ fn export_respects_password_flag_and_import_roundtrip() {
         "type: widget\nname: x\n",
     );
     assert_eq!(unknown_type.status.code(), Some(1));
-    assert_eq!(stdout_json(&unknown_type)["error"]["code"], "invalid_import");
+    assert_eq!(
+        stdout_json(&unknown_type)["error"]["code"],
+        "invalid_import"
+    );
     assert!(stderr_text(&unknown_type).contains("无法识别 type"));
 
     let malformed = run_stdin(

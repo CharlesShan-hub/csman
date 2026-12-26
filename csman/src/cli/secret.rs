@@ -36,10 +36,7 @@ fn project_secret(project_name: &str, key: &str) -> Result<Response, CliError> {
             "not_found",
             tf(
                 "cli.secret.secret_not_found",
-                &[
-                    ("project", project.name.as_str()),
-                    ("key", key),
-                ],
+                &[("project", project.name.as_str()), ("key", key)],
             ),
         )
     })?;

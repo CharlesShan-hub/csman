@@ -74,8 +74,7 @@ mod tests {
         assert_eq!(legacy.distro, "Ubuntu-22.04");
         assert_eq!(legacy.linux_path, "/home/charles");
 
-        let verbatim =
-            parse_wsl_unc(r"\\?\UNC\WSL.LOCALHOST\Ubuntu\home\Charles\Case").unwrap();
+        let verbatim = parse_wsl_unc(r"\\?\UNC\WSL.LOCALHOST\Ubuntu\home\Charles\Case").unwrap();
         assert_eq!(verbatim.distro, "Ubuntu");
         assert_eq!(verbatim.linux_path, "/home/Charles/Case");
 

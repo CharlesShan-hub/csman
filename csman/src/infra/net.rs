@@ -271,8 +271,10 @@ mod tests {
             Some("http://127.0.0.1:7897")
         );
         assert_eq!(
-            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:1080")
-                .as_deref(),
+            parse_windows_proxy_server(
+                "http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:1080"
+            )
+            .as_deref(),
             Some("http://127.0.0.1:7891")
         );
         assert_eq!(

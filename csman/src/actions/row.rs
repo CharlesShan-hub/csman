@@ -32,7 +32,7 @@ pub fn row_action(
                 export_row_yaml(app.current_project(), &app.connections, kind, row)
             {
                 copy_text(cx, &yaml);
-                app.status = tf("actions.row.yaml_copied", &[("name", &name)]);
+                app.show_toast(true, tf("actions.row.yaml_copied", &[("name", &name)]), cx);
             }
         }
         "copy_password" => {
@@ -43,12 +43,9 @@ pub fn row_action(
             let service = crate::infra::secrets::service(&project_name);
             let password = match kind {
                 // 连接行的 row 是全局 app.connections 下标（见 detail::connections_section）
-                "connection" => app
-                    .connections
-                    .get(row)
-                    .and_then(|c| {
-                        crate::infra::secrets::get(&crate::infra::secrets::global_service(), &c.name)
-                    }),
+                "connection" => app.connections.get(row).and_then(|c| {
+                    crate::infra::secrets::get(&crate::infra::secrets::global_service(), &c.name)
+                }),
                 "secret" => app
                     .current_project()
                     .and_then(|p| p.secrets.get(row))
@@ -57,26 +54,33 @@ pub fn row_action(
                     .current_project()
                     .and_then(|p| p.databases.get(row))
                     .and_then(|d| {
-                        crate::infra::secrets::get(&service, &crate::infra::secrets::db_key(&d.name))
+                        crate::infra::secrets::get(
+                            &service,
+                            &crate::infra::secrets::db_key(&d.name),
+                        )
                     }),
                 _ => None,
             };
             match password {
                 Some(password) => {
                     copy_text(cx, &password);
-                    app.status = t("actions.row.password_copied").into();
+                    app.show_toast(true, t("actions.row.password_copied"), cx);
                 }
-                None => app.status = t("actions.row.no_saved_password").into(),
+                None => app.show_toast(false, t("actions.row.no_saved_password"), cx),
             }
         }
         "copy_address" => {
-            if let Some(database) = app
-                .current_project()
-                .and_then(|p| p.databases.get(row))
-            {
+            if let Some(database) = app.current_project().and_then(|p| p.databases.get(row)) {
                 let address = database.address();
                 copy_text(cx, &address);
-                app.status = tf("actions.row.database_address_copied", &[("address", &address)]);
+                app.show_toast(
+                    true,
+                    tf(
+                        "actions.row.database_address_copied",
+                        &[("address", &address)],
+                    ),
+                    cx,
+                );
             }
         }
         "copy_command" => {
@@ -88,17 +92,28 @@ pub fn row_action(
                     false,
                 );
                 copy_text(cx, &command);
-                app.status = tf("actions.row.ssh_command_copied", &[("command", &command)]);
+                app.show_toast(
+                    true,
+                    tf("actions.row.ssh_command_copied", &[("command", &command)]),
+                    cx,
+                );
             }
         }
         "connect" => {
             let connection = app.connections.get(row).cloned();
             let project = app.current_project().cloned();
             if let (Some(connection), Some(project)) = (connection, project) {
-                app.status = match connect_ssh(&app.config, &project, &connection) {
-                    Ok(()) => tf("actions.row.connection_started", &[("name", &connection.name)]),
-                    Err(err) => err,
+                let (ok, text) = match connect_ssh(&app.config, &project, &connection) {
+                    Ok(()) => (
+                        true,
+                        tf(
+                            "actions.row.connection_started",
+                            &[("name", &connection.name)],
+                        ),
+                    ),
+                    Err(err) => (false, err),
                 };
+                app.show_toast(ok, text, cx);
             }
         }
         "play" => {
@@ -108,19 +123,28 @@ pub fn row_action(
                 .cloned();
             let project = app.current_project().cloned();
             if let (Some(tunnel), Some(project)) = (tunnel, project) {
-                app.status = match start_tunnel(&app.config, &project, &tunnel) {
-                    Ok(()) => tf("actions.row.tunnel_started", &[("name", &tunnel.name)]),
-                    Err(err) => err,
+                let (ok, text) = match start_tunnel(&app.config, &project, &tunnel) {
+                    Ok(()) => (
+                        true,
+                        tf("actions.row.tunnel_started", &[("name", &tunnel.name)]),
+                    ),
+                    Err(err) => (false, err),
                 };
+                app.show_toast(ok, text, cx);
             }
         }
         "open" => match kind {
             "site" => {
-                if let Some(site) = app.current_project().and_then(|p| p.sites.get(row)).cloned() {
-                    app.status = match open_url(cx, &site.url) {
-                        Ok(()) => tf("actions.row.site_opened", &[("name", &site.name)]),
-                        Err(err) => err,
+                if let Some(site) = app
+                    .current_project()
+                    .and_then(|p| p.sites.get(row))
+                    .cloned()
+                {
+                    let (ok, text) = match open_url(cx, &site.url) {
+                        Ok(()) => (true, tf("actions.row.site_opened", &[("name", &site.name)])),
+                        Err(err) => (false, err),
                     };
+                    app.show_toast(ok, text, cx);
                 }
             }
             "open" => {
@@ -133,13 +157,17 @@ pub fn row_action(
                         target.editor.clone()
                     };
                     let dir = open_target_path(&project, &target);
-                    app.status = match open_editor(&dir, &editor, &app.editors) {
-                        Ok(()) => tf(
-                            "actions.row.editor_opened",
-                            &[("editor", &editor), ("name", &target.name)],
+                    let (ok, text) = match open_editor(&dir, &editor, &app.editors) {
+                        Ok(()) => (
+                            true,
+                            tf(
+                                "actions.row.editor_opened",
+                                &[("editor", &editor), ("name", &target.name)],
+                            ),
                         ),
-                        Err(err) => err,
+                        Err(err) => (false, err),
                     };
+                    app.show_toast(ok, text, cx);
                 }
             }
             _ => {}
@@ -148,7 +176,11 @@ pub fn row_action(
             let label = crate::ui::row_actions::find(kind, other)
                 .map(|a| a.hint)
                 .unwrap_or(other);
-            app.status = tf("actions.row.action_not_wired", &[("label", label)]);
+            app.show_toast(
+                false,
+                tf("actions.row.action_not_wired", &[("label", label)]),
+                cx,
+            );
         }
     }
     app.close_menu();

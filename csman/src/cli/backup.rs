@@ -69,8 +69,8 @@ pub fn create(
         None => model::home_dir().join(backup::default_name()),
     };
     let password = read_stdin_value(t("cli.backup.what_password"))?;
-    let result = backup::create_backup(&dest, &password, hint.unwrap_or(""))
-        .map_err(backup_failure)?;
+    let result =
+        backup::create_backup(&dest, &password, hint.unwrap_or("")).map_err(backup_failure)?;
     let text = tf(
         "cli.backup.create_summary",
         &[

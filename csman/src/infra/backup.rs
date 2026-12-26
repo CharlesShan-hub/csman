@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
 use crate::infra::i18n::{t, tf};
-use crate::model;
 use crate::infra::secrets;
+use crate::model;
 
 const FORMAT: &str = "csman-backup";
 const FORMAT_VERSION: i64 = 1;
@@ -195,9 +195,10 @@ fn restore_passwords(data: &Value) -> usize {
             let service = secrets::service(project);
             for (key, value) in items {
                 if let Some(value) = value.as_str().filter(|v| !v.is_empty())
-                    && secrets::set(&service, key, value).is_ok() {
-                        count += 1;
-                    }
+                    && secrets::set(&service, key, value).is_ok()
+                {
+                    count += 1;
+                }
             }
         }
     }
@@ -205,9 +206,10 @@ fn restore_passwords(data: &Value) -> usize {
         let service = secrets::global_service();
         for (name, value) in connections {
             if let Some(value) = value.as_str().filter(|v| !v.is_empty())
-                && secrets::set(&service, name, value).is_ok() {
-                    count += 1;
-                }
+                && secrets::set(&service, name, value).is_ok()
+            {
+                count += 1;
+            }
         }
     }
     count
@@ -256,12 +258,8 @@ pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupRe
     rand::thread_rng().fill_bytes(&mut salt);
     rand::thread_rng().fill_bytes(&mut nonce);
     let cipher = create_cipher(password, &salt)?;
-    let plain = serde_json::to_vec(&payload).map_err(|e| {
-        tf(
-            "backup.prepare_failed",
-            &[("error", &e.to_string())],
-        )
-    })?;
+    let plain = serde_json::to_vec(&payload)
+        .map_err(|e| tf("backup.prepare_failed", &[("error", &e.to_string())]))?;
     let encrypted = cipher
         .encrypt(Nonce::from_slice(&nonce), plain.as_slice())
         .map_err(|_| t("backup.encrypt_failed").to_string())?;
@@ -281,19 +279,20 @@ pub fn create_backup(dest: &Path, password: &str, hint: &str) -> Result<BackupRe
         "nonce": B64.encode(nonce),
         "payload": B64.encode(encrypted),
     });
-    let text = serde_json::to_string_pretty(&wrapper).map_err(|e| {
-        tf(
-            "backup.generate_failed",
-            &[("error", &e.to_string())],
-        )
-    })?;
+    let text = serde_json::to_string_pretty(&wrapper)
+        .map_err(|e| tf("backup.generate_failed", &[("error", &e.to_string())]))?;
     atomic_write(dest, &text)?;
 
     let passwords = payload.get("passwords").cloned().unwrap_or(Value::Null);
     let projects = passwords
         .get("projects")
         .and_then(Value::as_object)
-        .map(|map| map.values().filter_map(Value::as_object).map(Map::len).sum())
+        .map(|map| {
+            map.values()
+                .filter_map(Value::as_object)
+                .map(Map::len)
+                .sum()
+        })
         .unwrap_or(0);
     let connections = passwords
         .get("connections")
@@ -337,8 +336,8 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
     let plain = cipher
         .decrypt(Nonce::from_slice(&nonce), blob.as_slice())
         .map_err(|_| t("backup.bad_password").to_string())?;
-    let payload: Value = serde_json::from_slice(&plain)
-        .map_err(|_| t("backup.bad_password").to_string())?;
+    let payload: Value =
+        serde_json::from_slice(&plain).map_err(|_| t("backup.bad_password").to_string())?;
 
     let mut files = Map::new();
     if let Some(items) = payload.get("files").and_then(Value::as_object) {
@@ -396,10 +395,7 @@ pub fn restore_backup(src: &Path, password: &str) -> Result<RestoreResult, Strin
         }
     }
 
-    let passwords = payload
-        .get("passwords")
-        .map(restore_passwords)
-        .unwrap_or(0);
+    let passwords = payload.get("passwords").map(restore_passwords).unwrap_or(0);
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.sort();
 
@@ -417,8 +413,7 @@ fn load_wrapper(src: &Path) -> Result<Value, String> {
             &[("path", &src.display().to_string())],
         ));
     }
-    let text = fs::read_to_string(src)
-        .map_err(|_| t("backup.invalid_file").to_string())?;
+    let text = fs::read_to_string(src).map_err(|_| t("backup.invalid_file").to_string())?;
     let wrapper: Value =
         serde_json::from_str(&text).map_err(|_| t("backup.invalid_file").to_string())?;
     if wrapper.get("format").and_then(Value::as_str) != Some(FORMAT) {
@@ -428,7 +423,11 @@ fn load_wrapper(src: &Path) -> Result<Value, String> {
     if version > FORMAT_VERSION {
         return Err(t("backup.version_too_new").into());
     }
-    if !wrapper.get("payload").map(Value::is_string).unwrap_or(false) {
+    if !wrapper
+        .get("payload")
+        .map(Value::is_string)
+        .unwrap_or(false)
+    {
         return Err(t("backup.missing_payload").into());
     }
     Ok(wrapper)

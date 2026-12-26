@@ -12,10 +12,7 @@ pub fn render(_app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(page(
-            t("settings.backup.title"),
-            t("settings.backup.desc"),
-        ))
+        .child(page(t("settings.backup.title"), t("settings.backup.desc")))
         .child(
             div()
                 .flex()

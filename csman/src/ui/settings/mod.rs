@@ -9,17 +9,19 @@ mod pages;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, Context, Div, FontWeight, ParentElement, Stateful, Styled, div,
-    ease_in_out, prelude::*, px, radians, svg, Transformation,
+    Animation, AnimationExt, Context, Div, FontWeight, ParentElement, Stateful, Styled,
+    Transformation, div, ease_in_out, prelude::*, px, radians, svg,
 };
 
 use crate::app::{CsmanApp, SETTINGS_GROUPS, SETTINGS_PAGES};
 use crate::infra::i18n::t;
 use crate::theme;
-use crate::theme::{ACCENT, BG, BORDER, CARD_HOVER, MUTED, SELECTED, SIDEBAR, TEXT, alpha, color};
+use crate::theme::{
+    ACCENT, BG, BORDER, CARD_HOVER, DANGER, MUTED, SELECTED, SIDEBAR, TEXT, alpha, color,
+};
 use crate::ui::widgets;
 
-const PAGE_ICONS: [&str; 10] = [
+const PAGE_ICONS: [&str; 11] = [
     "cable",
     "square-code",
     "layers",
@@ -29,11 +31,12 @@ const PAGE_ICONS: [&str; 10] = [
     "terminal",
     "package",
     "database",
+    "sparkles",
     "info",
 ];
 
 /// 侧栏页面标题键，按 `SETTINGS_PAGES` 下标排列（与各页标题复用同键）。
-const PAGE_TITLE_KEYS: [&str; 10] = [
+const PAGE_TITLE_KEYS: [&str; 11] = [
     "settings.connections.title",
     "settings.editors.title",
     "settings.row_actions.title",
@@ -43,6 +46,7 @@ const PAGE_TITLE_KEYS: [&str; 10] = [
     "settings.nav.page_command",
     "settings.backup.title",
     "settings.storage.title",
+    "settings.ai.title",
     "settings.nav.page_about",
 ];
 
@@ -61,11 +65,7 @@ const NAV_ITEMS_TOP: f32 = 2.;
 const CHEVRON_COLLAPSE_ANGLE: f32 = -std::f32::consts::FRAC_PI_2;
 
 pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
-    let active = app
-        .settings
-        .as_ref()
-        .map(|state| state.active)
-        .unwrap_or(0);
+    let active = app.settings.as_ref().map(|state| state.active).unwrap_or(0);
 
     div()
         .size_full()
@@ -78,29 +78,72 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .w(px(780.))
                 .h(px(660.))
                 .flex()
+                .flex_col()
                 .rounded(px(14.))
                 .border_1()
                 .border_color(alpha(ACCENT, 0.18))
                 .overflow_hidden()
                 .bg(color(BG))
-                .child(nav(app, active, cx))
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(0.))
-                        .h_full()
-                        .pl(px(14.))
-                        .pr(px(10.))
-                        .pt(px(10.))
+                        .min_h(px(0.))
+                        .flex()
+                        .child(nav(app, active, cx))
                         .child(
                             div()
-                                .id("settings-scroll")
-                                .size_full()
-                                .overflow_y_scroll()
-                                .pb(px(14.))
-                                .child(pages::render(active, app, cx)),
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h_full()
+                                .pl(px(14.))
+                                .pr(px(10.))
+                                .pt(px(10.))
+                                .child(
+                                    div()
+                                        .id("settings-scroll")
+                                        .size_full()
+                                        .overflow_y_scroll()
+                                        .pb(px(14.))
+                                        .child(pages::render(active, app, cx)),
+                                ),
                         ),
-                ),
+                )
+                // 面板是覆盖层，主窗口状态栏被盖住：面板内的保存类操作写
+                // status，由底部状态条承接反馈
+                .child(status_line(app)),
+        )
+}
+
+/// 设置面板底部状态条：与主窗口状态栏同一数据源（`status` / `error`）。
+fn status_line(app: &CsmanApp) -> Div {
+    let error = app.error.is_some();
+    div()
+        .h(px(26.))
+        .flex_shrink_0()
+        .pl(px(14.))
+        .pr(px(14.))
+        .flex()
+        .items_center()
+        .border_t_1()
+        .border_color(color(BORDER))
+        .bg(color(SIDEBAR))
+        .child(
+            div()
+                .w(px(8.))
+                .h(px(8.))
+                .flex_shrink_0()
+                .mr(px(5.))
+                .rounded(px(99.))
+                .bg(color(if error { DANGER } else { MUTED })),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(px(11.))
+                .text_color(widgets::text_color(if error { DANGER } else { MUTED }))
+                .child(app.status.clone()),
         )
 }
 

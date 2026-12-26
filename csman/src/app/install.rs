@@ -22,9 +22,8 @@ impl CsmanApp {
             }));
         }
         if self.install_data_dir_input.is_none() {
-            self.install_data_dir_input = Some(cx.new(|cx| {
-                TextInput::new(t("app.install.data_dir_placeholder"), "", cx)
-            }));
+            self.install_data_dir_input =
+                Some(cx.new(|cx| TextInput::new(t("app.install.data_dir_placeholder"), "", cx)));
         }
     }
 
@@ -76,7 +75,9 @@ impl CsmanApp {
     pub fn pick_install_dir(&mut self, cx: &mut Context<Self>) {
         self.pick_directory(cx, |app, path, cx| {
             if let Some(input) = &app.install_dir_input {
-                input.update(cx, |input, cx| input.set_content(&path.display().to_string(), cx));
+                input.update(cx, |input, cx| {
+                    input.set_content(&path.display().to_string(), cx)
+                });
             }
         });
     }
@@ -85,7 +86,9 @@ impl CsmanApp {
         self.pick_directory(cx, |app, path, cx| {
             app.install_use_default_data = false;
             if let Some(input) = &app.install_data_dir_input {
-                input.update(cx, |input, cx| input.set_content(&path.display().to_string(), cx));
+                input.update(cx, |input, cx| {
+                    input.set_content(&path.display().to_string(), cx)
+                });
             }
         });
     }
@@ -140,13 +143,18 @@ impl CsmanApp {
         match (|| -> Result<(), String> {
             crate::infra::install::install_into(
                 &install_dir,
-                data_dir.as_deref().map(|p| p.display().to_string()).as_deref(),
+                data_dir
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .as_deref(),
                 add_path,
             )?;
             if let Some(target) = &data_dir
-                && copy_data && legacy_has_data {
-                    crate::infra::install::copy_data_files(&legacy_dir, target)?;
-                }
+                && copy_data
+                && legacy_has_data
+            {
+                crate::infra::install::copy_data_files(&legacy_dir, target)?;
+            }
             Ok(())
         })() {
             Ok(()) => {
@@ -205,7 +213,10 @@ impl CsmanApp {
         }
         let outcome = (|| -> Result<usize, String> {
             std::fs::create_dir_all(&target).map_err(|e| {
-                tf("app.install.create_dir_failed", &[("error", &e.to_string())])
+                tf(
+                    "app.install.create_dir_failed",
+                    &[("error", &e.to_string())],
+                )
             })?;
             let mut copied = 0;
             if self.storage_copy_data && old.join("projects.yaml").is_file() {
@@ -216,20 +227,27 @@ impl CsmanApp {
             crate::infra::install::write_marker(&crate::infra::install::exe_dir(), &marker)?;
             Ok(copied)
         })();
-        self.status = match outcome {
-            Ok(0) => tf(
-                "app.install.data_dir_changed",
-                &[("path", &target.display().to_string())],
+        let (ok, text) = match outcome {
+            Ok(0) => (
+                true,
+                tf(
+                    "app.install.data_dir_changed",
+                    &[("path", &target.display().to_string())],
+                ),
             ),
-            Ok(copied) => tf(
-                "app.install.data_dir_changed_with_copy",
-                &[
-                    ("path", &target.display().to_string()),
-                    ("count", &copied.to_string()),
-                ],
+            Ok(copied) => (
+                true,
+                tf(
+                    "app.install.data_dir_changed_with_copy",
+                    &[
+                        ("path", &target.display().to_string()),
+                        ("count", &copied.to_string()),
+                    ],
+                ),
             ),
-            Err(err) => err,
+            Err(err) => (false, err),
         };
+        self.show_toast(ok, text, cx);
         cx.notify();
     }
 
@@ -264,27 +282,31 @@ impl CsmanApp {
                     match crate::infra::install::move_and_replace(&old, &target.join("csman.exe")) {
                         Ok(()) => {}
                         Err(err) => {
-                            self.status =
+                            self.show_toast(
+                                false,
                                 tf(
                                     "app.install.moved_but_cleanup_failed",
-                                    &[
-                                        ("path", &target.display().to_string()),
-                                        ("error", &err),
-                                    ],
-                                );
+                                    &[("path", &target.display().to_string()), ("error", &err)],
+                                ),
+                                cx,
+                            );
                             cx.notify();
                         }
                     }
                     return;
                 }
-                self.status = tf(
-                    "app.install.moved_manual_start",
-                    &[("path", &target.display().to_string())],
+                self.show_toast(
+                    true,
+                    tf(
+                        "app.install.moved_manual_start",
+                        &[("path", &target.display().to_string())],
+                    ),
+                    cx,
                 );
                 cx.notify();
             }
             Err(err) => {
-                self.status = err;
+                self.show_toast(false, err, cx);
                 cx.notify();
             }
         }
@@ -299,26 +321,34 @@ impl CsmanApp {
     /// 设置 · 存储：在文件管理器中打开当前安装目录。
     pub fn open_install_dir(&mut self, cx: &mut Context<Self>) {
         let dir = crate::infra::install::exe_dir();
-        self.status = match crate::infra::install::open_in_file_manager(&dir) {
-            Ok(()) => tf(
-                "app.install.install_dir_opened",
-                &[("path", &dir.display().to_string())],
+        let (ok, text) = match crate::infra::install::open_in_file_manager(&dir) {
+            Ok(()) => (
+                true,
+                tf(
+                    "app.install.install_dir_opened",
+                    &[("path", &dir.display().to_string())],
+                ),
             ),
-            Err(err) => err,
+            Err(err) => (false, err),
         };
+        self.show_toast(ok, text, cx);
         cx.notify();
     }
 
     /// 设置 · 存储：在文件管理器中打开当前数据目录。
     pub fn open_data_dir(&mut self, cx: &mut Context<Self>) {
         let dir = crate::infra::install::current_data_dir();
-        self.status = match crate::infra::install::open_in_file_manager(&dir) {
-            Ok(()) => tf(
-                "app.install.data_dir_opened",
-                &[("path", &dir.display().to_string())],
+        let (ok, text) = match crate::infra::install::open_in_file_manager(&dir) {
+            Ok(()) => (
+                true,
+                tf(
+                    "app.install.data_dir_opened",
+                    &[("path", &dir.display().to_string())],
+                ),
             ),
-            Err(err) => err,
+            Err(err) => (false, err),
         };
+        self.show_toast(ok, text, cx);
         cx.notify();
     }
 

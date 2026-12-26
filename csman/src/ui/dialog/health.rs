@@ -25,7 +25,11 @@ pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static st
                         .rounded(px(99.))
                         .bg(color(if clean { ADD_SOFT } else { DANGER_SOFT }))
                         .child(widgets::icon(
-                            if clean { "shield-check" } else { "triangle-alert" },
+                            if clean {
+                                "shield-check"
+                            } else {
+                                "triangle-alert"
+                            },
                             16.,
                             0.9,
                         )),
@@ -75,7 +79,10 @@ pub(super) fn health(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> (&'static st
                     let row = div()
                         .id((
                             "health",
-                            widgets::hash_id("health", &format!("{}{}", item.project, item.message)),
+                            widgets::hash_id(
+                                "health",
+                                &format!("{}{}", item.project, item.message),
+                            ),
                         ))
                         .min_h(px(28.))
                         .py(px(2.))

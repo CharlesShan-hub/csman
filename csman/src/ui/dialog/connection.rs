@@ -12,14 +12,26 @@ pub(super) fn connection_form(
     let has_password = connection.map(|c| c.has_password).unwrap_or(false);
 
     let mut body = div()
-        .child(input_field(app, "name", t("dialog.shared.field_connection_name")))
+        .child(input_field(
+            app,
+            "name",
+            t("dialog.shared.field_connection_name"),
+        ))
         .child(two_col(
             input_field(app, "user", t("dialog.shared.field_username")),
             input_field(app, "port", t("dialog.shared.field_port_optional")),
         ))
         .child(input_field(app, "host", t("dialog.shared.field_address")))
-        .child(input_field(app, "url", t("dialog.shared.field_url_optional")))
-        .child(input_field(app, "password", t("dialog.shared.field_password_keep")))
+        .child(input_field(
+            app,
+            "url",
+            t("dialog.shared.field_url_optional"),
+        ))
+        .child(input_field(
+            app,
+            "password",
+            t("dialog.shared.field_password_keep"),
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -31,7 +43,12 @@ pub(super) fn connection_form(
                 }),
         );
     if index.is_some() {
-        body = body.child(check_field(app, "clear_password", t("dialog.shared.clear_saved_password"), cx));
+        body = body.child(check_field(
+            app,
+            "clear_password",
+            t("dialog.shared.clear_saved_password"),
+            cx,
+        ));
     }
 
     let footer = div()
@@ -58,9 +75,8 @@ pub(super) fn connection_picker(
     cx: &mut Context<CsmanApp>,
 ) -> (&'static str, f32, Div, Div) {
     if app.picker_search.is_none() {
-        app.picker_search = Some(cx.new(|cx| {
-            TextInput::new(t("dialog.connection.search_placeholder"), "", cx)
-        }));
+        app.picker_search =
+            Some(cx.new(|cx| TextInput::new(t("dialog.connection.search_placeholder"), "", cx)));
     }
     let search = app.picker_search.clone().expect("picker search");
     let query = search.read(cx).content().trim().to_lowercase();
@@ -114,7 +130,7 @@ pub(super) fn connection_picker(
                         .child(address),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.attach_connection(&name);
+                    this.attach_connection(&name, cx);
                     cx.notify();
                 })),
         );

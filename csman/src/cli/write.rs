@@ -14,8 +14,8 @@ use serde_json::json;
 use super::context::{find_project, load};
 use super::output::{CliError, Response};
 use crate::infra::i18n::{t, tf};
-use crate::model::{self, ProjectDraft};
 use crate::infra::secrets;
+use crate::model::{self, ProjectDraft};
 
 pub(super) fn write_failure(err: String) -> CliError {
     CliError::failure("write_error", err)
@@ -47,7 +47,11 @@ fn resolve_language(input: &str, available: &[&'static str]) -> Option<&'static 
             .unwrap_or(false)
     });
     let first = prefix.next().copied()?;
-    if prefix.next().is_none() { Some(first) } else { None }
+    if prefix.next().is_none() {
+        Some(first)
+    } else {
+        None
+    }
 }
 
 /// `language set <代码>`：校验语言存在后写入 config.yaml，并立即切换本进程输出语言。
@@ -68,7 +72,10 @@ pub fn language_set(input: &str) -> Result<Response, CliError> {
     let name = crate::infra::i18n::locale_native_name(code);
     Ok(Response::new(
         json!({ "code": code, "native_name": name, "saved": true }),
-        tf("cli.read.language_set_done", &[("code", code), ("name", &name)]),
+        tf(
+            "cli.read.language_set_done",
+            &[("code", code), ("name", &name)],
+        ),
     ))
 }
 
@@ -195,10 +202,7 @@ pub fn note_set(
     });
     let text = tf(
         "cli.write.note_saved",
-        &[
-            ("project", found.name.as_str()),
-            ("title", title.as_str()),
-        ],
+        &[("project", found.name.as_str()), ("title", title.as_str())],
     );
     Ok(Response::new(data, text))
 }
@@ -234,10 +238,7 @@ pub fn note_remove(
         let data = json!({ "project": found.name, "title": title, "dry_run": true });
         let text = tf(
             "cli.write.dry_run_note_remove",
-            &[
-                ("project", found.name.as_str()),
-                ("title", title.as_str()),
-            ],
+            &[("project", found.name.as_str()), ("title", title.as_str())],
         );
         return Ok(Response::new(data, text));
     }
@@ -246,10 +247,7 @@ pub fn note_remove(
     let data = json!({ "project": found.name, "title": title, "dry_run": false });
     let text = tf(
         "cli.write.note_removed",
-        &[
-            ("project", found.name.as_str()),
-            ("title", title.as_str()),
-        ],
+        &[("project", found.name.as_str()), ("title", title.as_str())],
     );
     Ok(Response::new(data, text))
 }
@@ -336,7 +334,10 @@ pub fn project_add(
     });
     let mut text = tf(
         "cli.write.dry_run_project_add",
-        &[("project", resolved_name.as_str()), ("path", &resolved_path)],
+        &[
+            ("project", resolved_name.as_str()),
+            ("path", &resolved_path),
+        ],
     );
     if group_registered {
         text.push_str(&tf(
@@ -435,10 +436,7 @@ pub fn project_edit(
                                 "not_found",
                                 tf(
                                     "cli.write.err_no_scripts",
-                                    &[
-                                        ("project", old.name.as_str()),
-                                        ("script", trimmed),
-                                    ],
+                                    &[("project", old.name.as_str()), ("script", trimmed)],
                                 ),
                             )
                         } else {
@@ -517,10 +515,7 @@ pub fn project_edit(
         if renamed {
             tf(
                 "cli.write.dry_run_project_update_renamed",
-                &[
-                    ("old", old.name.as_str()),
-                    ("new", resolved_name.as_str()),
-                ],
+                &[("old", old.name.as_str()), ("new", resolved_name.as_str())],
             )
         } else {
             tf(
@@ -531,10 +526,7 @@ pub fn project_edit(
     } else if renamed {
         tf(
             "cli.write.project_updated_renamed",
-            &[
-                ("old", old.name.as_str()),
-                ("new", resolved_name.as_str()),
-            ],
+            &[("old", old.name.as_str()), ("new", resolved_name.as_str())],
         )
     } else {
         tf(
@@ -650,7 +642,10 @@ pub fn secret_set(
         secrets::set(&service, &secret_key, &value).map_err(|err| {
             CliError::failure(
                 "secret_error",
-                tf("cli.write.err_save_db_password", &[("error", &err.to_string())]),
+                tf(
+                    "cli.write.err_save_db_password",
+                    &[("error", &err.to_string())],
+                ),
             )
         })?;
         let data = json!({
@@ -670,7 +665,9 @@ pub fn secret_set(
     let entry = found.secrets.iter().find(|secret| secret.key == key);
     let description_value = match description {
         Some(value) => value.trim().to_string(),
-        None => entry.map(|secret| secret.description.clone()).unwrap_or_default(),
+        None => entry
+            .map(|secret| secret.description.clone())
+            .unwrap_or_default(),
     };
     if dry_run {
         let data = json!({

@@ -14,9 +14,9 @@ use crate::app::CsmanApp;
 use crate::infra::i18n::{t, tf};
 #[cfg(windows)]
 use crate::infra::path_env;
+use crate::theme::{ACCENT, MUTED, SELECTED, TEXT};
 #[cfg(windows)]
 use crate::theme::{BORDER, color};
-use crate::theme::{ACCENT, MUTED, SELECTED, TEXT};
 use crate::ui::widgets;
 
 #[cfg(target_os = "macos")]
@@ -124,6 +124,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                                 this.set_terminal_path(
                                     &terminal_key,
                                     Some(path.display().to_string()),
+                                    cx,
                                 );
                                 cx.notify();
                             })
@@ -138,7 +139,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 super::tool("x", true)
                     .id(("terminal-clear", widgets::hash_id("terminal-clear", key)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_terminal_path(key, None);
+                        this.set_terminal_path(key, None, cx);
                         cx.notify();
                     })),
             );
@@ -152,7 +153,10 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .gap(px(9.))
                 .child(
                     div()
-                        .id(("terminal-default", widgets::hash_id("terminal-default", key)))
+                        .id((
+                            "terminal-default",
+                            widgets::hash_id("terminal-default", key),
+                        ))
                         .cursor_pointer()
                         .child(widgets::checkbox(selected))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -308,10 +312,13 @@ fn terminal_path(app: &CsmanApp, key: &str) -> Option<String> {
     // Terminal.app 不是 PATH 里的可执行文件，按固定位置探测
     #[cfg(target_os = "macos")]
     if key == "Terminal" {
-        return ["/System/Applications/Utilities/Terminal.app", "/Applications/Utilities/Terminal.app"]
-            .into_iter()
-            .find(|p| Path::new(p).is_dir())
-            .map(str::to_string);
+        return [
+            "/System/Applications/Utilities/Terminal.app",
+            "/Applications/Utilities/Terminal.app",
+        ]
+        .into_iter()
+        .find(|p| Path::new(p).is_dir())
+        .map(str::to_string);
     }
     crate::actions::which(key).map(|p| p.display().to_string())
 }

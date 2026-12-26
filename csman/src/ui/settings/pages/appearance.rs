@@ -66,7 +66,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             item = item.text_color(widgets::text_color(TEXT));
         }
         segmented = segmented.child(item.on_click(cx.listener(move |this, _, _, cx| {
-            this.apply_appearance(key);
+            this.apply_appearance(key, cx);
             cx.notify();
         })));
     }
@@ -101,7 +101,10 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         let selected_bg = if is_light { SELECTED } else { ACCENT_DEEP };
         let selected_fg = if is_light { TEXT } else { ON_ACCENT };
         let mut item = div()
-            .id(("appearance-language", widgets::hash_id("appearance-language", code)))
+            .id((
+                "appearance-language",
+                widgets::hash_id("appearance-language", code),
+            ))
             .flex_1()
             .h(px(30.))
             .flex()
@@ -149,11 +152,11 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                     .child(t("settings.appearance.custom_themes_hint")),
             )
             .child(
-                theme_action_pill(t("settings.appearance.open_theme_folder")).on_click(cx.listener(
-                    |this, _, _, cx| {
+                theme_action_pill(t("settings.appearance.open_theme_folder")).on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.open_theme_folder(cx);
-                    },
-                )),
+                    }),
+                ),
             )
             .child(
                 theme_action_pill(t("settings.appearance.rescan_themes")).on_click(cx.listener(
@@ -218,7 +221,13 @@ fn theme_card(
         .border_1()
         .border_color(color(palette.border))
         .bg(color(palette.bg))
-        .child(div().w(px(38.)).h_full().rounded(px(5.)).bg(color(palette.sidebar)))
+        .child(
+            div()
+                .w(px(38.))
+                .h_full()
+                .rounded(px(5.))
+                .bg(color(palette.sidebar)),
+        )
         .child(
             div()
                 .flex_1()
@@ -242,17 +251,47 @@ fn theme_card(
                                 .text_color(widgets::text_color(palette.text))
                                 .child("Aa"),
                         )
-                        .child(div().w(px(14.)).h(px(3.)).rounded(px(2.)).bg(color(palette.muted)))
-                        .child(div().w(px(10.)).h(px(6.)).rounded(px(3.)).bg(color(palette.selected))),
+                        .child(
+                            div()
+                                .w(px(14.))
+                                .h(px(3.))
+                                .rounded(px(2.))
+                                .bg(color(palette.muted)),
+                        )
+                        .child(
+                            div()
+                                .w(px(10.))
+                                .h(px(6.))
+                                .rounded(px(3.))
+                                .bg(color(palette.selected)),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(3.))
-                        .child(div().w(px(5.)).h(px(5.)).rounded(px(99.)).bg(color(palette.card_hover)))
-                        .child(div().w(px(9.)).h(px(5.)).rounded(px(2.)).bg(color(palette.accent_hover)))
-                        .child(div().w(px(18.)).h(px(7.)).rounded(px(4.)).bg(color(palette.accent))),
+                        .child(
+                            div()
+                                .w(px(5.))
+                                .h(px(5.))
+                                .rounded(px(99.))
+                                .bg(color(palette.card_hover)),
+                        )
+                        .child(
+                            div()
+                                .w(px(9.))
+                                .h(px(5.))
+                                .rounded(px(2.))
+                                .bg(color(palette.accent_hover)),
+                        )
+                        .child(
+                            div()
+                                .w(px(18.))
+                                .h(px(7.))
+                                .rounded(px(4.))
+                                .bg(color(palette.accent)),
+                        ),
                 ),
         );
 
@@ -299,7 +338,7 @@ fn theme_card(
         .child(preview)
         .child(foot)
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.apply_theme(name, mode);
+            this.apply_theme(name, mode, cx);
             cx.notify();
         }))
 }

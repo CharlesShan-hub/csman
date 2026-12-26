@@ -148,16 +148,12 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             RowButton {
                 id: "storage-data-confirm",
                 label: t("settings.storage.confirm_change"),
-                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| {
-                    app.confirm_data_dir(cx)
-                },
+                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| app.confirm_data_dir(cx),
             },
             RowButton {
                 id: "storage-data-cancel",
                 label: t("common.cancel"),
-                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| {
-                    app.cancel_data_dir(cx)
-                },
+                on_click: |app: &mut CsmanApp, cx: &mut Context<CsmanApp>| app.cancel_data_dir(cx),
             },
         ));
     }
@@ -316,7 +312,12 @@ where
                         .child(note.to_string()),
                 ),
         )
-        .child(confirm_button(cx, confirm.id, confirm.label, confirm.on_click))
+        .child(confirm_button(
+            cx,
+            confirm.id,
+            confirm.label,
+            confirm.on_click,
+        ))
         .child(action_button(cx, cancel.id, cancel.label, cancel.on_click))
 }
 

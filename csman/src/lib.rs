@@ -140,7 +140,10 @@ mod linux {
                     .env_remove("WAYLAND_DISPLAY")
                     .exec();
                 // exec 成功不会返回到这里；失败才走打印并恢复 panic
-                eprintln!("{}", tf("lib.x11_fallback_failed", &[("error", &err.to_string())]));
+                eprintln!(
+                    "{}",
+                    tf("lib.x11_fallback_failed", &[("error", &err.to_string())])
+                );
             }
             panic::resume_unwind(payload);
         }

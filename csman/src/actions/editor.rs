@@ -21,15 +21,18 @@ fn expand_path(raw: &str) -> PathBuf {
 #[cfg(windows)]
 fn resolve_lnk(path: &Path) -> Option<String> {
     let escaped = path.display().to_string().replace('\'', "''");
-    let script = format!(
-        "(New-Object -ComObject WScript.Shell).CreateShortcut('{escaped}').TargetPath"
-    );
+    let script =
+        format!("(New-Object -ComObject WScript.Shell).CreateShortcut('{escaped}').TargetPath");
     let output = Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])
         .output()
         .ok()?;
     let target = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if target.is_empty() { None } else { Some(target) }
+    if target.is_empty() {
+        None
+    } else {
+        Some(target)
+    }
 }
 
 #[cfg(not(windows))]
@@ -59,7 +62,12 @@ pub fn resolve_editor_path(raw: &str) -> Result<String, String> {
     }
     if path.is_dir() {
         let mut shortcuts: Vec<PathBuf> = fs::read_dir(&path)
-            .map_err(|e| tf("actions.editor.read_dir_failed", &[("error", &e.to_string())]))?
+            .map_err(|e| {
+                tf(
+                    "actions.editor.read_dir_failed",
+                    &[("error", &e.to_string())],
+                )
+            })?
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|p| {
@@ -71,12 +79,19 @@ pub fn resolve_editor_path(raw: &str) -> Result<String, String> {
         shortcuts.sort();
         for shortcut in shortcuts {
             if let Some(target) = resolve_lnk(&shortcut)
-                && target.to_ascii_lowercase().ends_with(".exe") && Path::new(&target).is_file() {
-                    return Ok(target);
-                }
+                && target.to_ascii_lowercase().ends_with(".exe")
+                && Path::new(&target).is_file()
+            {
+                return Ok(target);
+            }
         }
         let mut executables: Vec<PathBuf> = fs::read_dir(&path)
-            .map_err(|e| tf("actions.editor.read_dir_failed", &[("error", &e.to_string())]))?
+            .map_err(|e| {
+                tf(
+                    "actions.editor.read_dir_failed",
+                    &[("error", &e.to_string())],
+                )
+            })?
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|p| {
@@ -117,12 +132,13 @@ fn editor_candidates() -> [&'static str; 4] {
 
 /// 把编辑器名字解析成（可执行文件，附加参数）。
 pub fn resolve_editor(name: &str, editors: &[Editor]) -> Result<(String, Vec<String>), String> {
-    if let Some(editor) = editors
-        .iter()
-        .find(|e| e.name.eq_ignore_ascii_case(name))
-    {
-        let path = resolve_editor_path(&editor.path)
-            .map_err(|e| tf("actions.editor.editor_unavailable", &[("name", name), ("error", &e)]))?;
+    if let Some(editor) = editors.iter().find(|e| e.name.eq_ignore_ascii_case(name)) {
+        let path = resolve_editor_path(&editor.path).map_err(|e| {
+            tf(
+                "actions.editor.editor_unavailable",
+                &[("name", name), ("error", &e)],
+            )
+        })?;
         return Ok((path, split_args(&editor.args)));
     }
     if let Some(found) = which(name) {
@@ -157,11 +173,7 @@ fn supports_wsl_remote(exe: &str) -> bool {
     )
 }
 
-pub fn open_editor(
-    path: &Path,
-    editor: &str,
-    editors: &[Editor],
-) -> Result<(), String> {
+pub fn open_editor(path: &Path, editor: &str, editors: &[Editor]) -> Result<(), String> {
     let (exe, args) = resolve_editor(editor, editors)?;
     let mut command = Command::new(&exe);
     command.args(args);
@@ -193,16 +205,21 @@ pub(crate) fn open_target_path(project: &Project, target: &OpenTarget) -> PathBu
     }
 }
 
-#[cfg(test)]
+// WSL 远程打开只存在于 Windows，非 Windows 平台不编译
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
     #[test]
     fn recognizes_vscode_family_editors() {
-        assert!(supports_wsl_remote(r"C:\Program Files\Microsoft VS Code\Code.exe"));
+        assert!(supports_wsl_remote(
+            r"C:\Program Files\Microsoft VS Code\Code.exe"
+        ));
         assert!(supports_wsl_remote("code"));
         assert!(supports_wsl_remote("code.cmd"));
-        assert!(supports_wsl_remote(r"C:\Users\me\AppData\Local\Programs\cursor\Cursor.exe"));
+        assert!(supports_wsl_remote(
+            r"C:\Users\me\AppData\Local\Programs\cursor\Cursor.exe"
+        ));
         assert!(!supports_wsl_remote("notepad++.exe"));
         assert!(!supports_wsl_remote("sublime_text.exe"));
     }

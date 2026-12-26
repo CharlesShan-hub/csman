@@ -71,6 +71,7 @@ just package   # 打包当前平台到 dist/csman-v{版本}-*.zip
 - 运行 WSL UNC 项目的终端 / 脚本时，不要把 UNC 路径设为子进程 `current_dir`（`CreateProcess` 不接受）；按终端分别用 `wt wsl.exe -d ... --cd ...`、`wsl -d ... --cd ...`、`cmd` 的 `pushd`、PowerShell / pwsh 的 `Set-Location`。相关回归测试在 `actions/terminal.rs`、`actions/wsl.rs` 与 `actions/editor.rs`。
 - PowerShell 5.1 不支持 `&&`，justfile 与脚本用 `;` 连接命令；PowerShell 路径含单引号时按 `'` → `''` 转义。
 - 写入配置文件保持现有原子替换 / 临时文件约定与写锁；改数据层时不要引入 GUI 与 CLI 并发覆盖风险。
+- macOS 钥匙串（`infra/secrets.rs`）全部走 `security` CLI 子进程（读 `find-generic-password -w`、写 `add-generic-password -A`、删 `delete-generic-password`），不要用 Security.framework：Login 钥匙串按二进制签名记录授权，framework 直写每次 `cargo run` 重编译后都弹授权窗，且实测 framework 直读 `-A` 条目仍会被 securityd 拦下弹窗，只有 Apple 签名的 security 工具能静默访问（`-A` 放宽 ACL 是用户知情选择）。存储值统一 `b16:` 前缀编码——工具会把非 ASCII 的 `-w` 值静默 hex 编码存储、读取无从还原；子进程输出必须捕获（不污染 `--json`），`-w` 必须带值、禁止交互提示读 `/dev/tty`（GUI 会卡死）。读取 `decode_stored` 兼容历史 `b16:` 与无前缀条目。
 - 版本号不止一处：`csman/Cargo.toml`、`csman/Cargo.lock` 中 `csman` 包的 `version`、`theme/mod.rs::APP_VERSION`，以及 `CHANGELOG.md` 的版本标题与底部链接。`Cargo.lock` 里第三方依赖的相同版本号不要误改。
 
 ## 工作流程与完成标准
@@ -81,3 +82,9 @@ just package   # 打包当前平台到 dist/csman-v{版本}-*.zip
 - 逻辑改动补对应测试；新增测试不依赖网络或真实凭据，不把测试写到仓库外或用户主目录。
 - 收尾向用户说明：改了什么、跑了哪些验证、哪些只能在真实 GUI / 系统中手动复测、以及是否尚未提交。
 - 不创建无关文件或文档，不提交构建产物（`target/`、`dist/` 等）。
+
+## 进度速览
+
+- 0.14.0 已发布：i18n 中英双语、网络代理、窗口标题合并、单项目刷新、源码目录整理（`infra/`）、WSL UNC 支持。
+- 0.15.0 已发布（2026-12-26）：AI 助手（Agent / Chat 双模式、多会话、工具调用 `infra/ai_tools.rs` + 只读白名单免确认、确认通道保活、工具块折叠、IME 修复）、toast 横幅、面板宽度拖拽；key 只进系统凭据库。
+- 0.16.0 待规划：暂无既定方向。

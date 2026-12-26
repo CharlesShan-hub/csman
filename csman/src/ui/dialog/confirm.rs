@@ -39,10 +39,10 @@ pub(super) fn confirm(
             ),
     );
     // 「只影响记录」的提示只对移出 / 删除类确认有意义；运行脚本是真实执行命令，
-    // 放弃修改是丢输入，都不显示
+    // 放弃修改是丢输入，AI 命令确认自带说明，都不显示
     if !matches!(
         kind,
-        ConfirmKind::RunScript { .. } | ConfirmKind::DiscardForm
+        ConfirmKind::RunScript { .. } | ConfirmKind::DiscardForm | ConfirmKind::AiRunCommand
     ) {
         body = body.child(
             div()
@@ -82,7 +82,7 @@ pub(super) fn confirm(
                             Some(back) => this.open_overlay(back),
                             None => this.close_overlay(),
                         }
-                        this.status = t("dialog.confirm.discard_status").into();
+                        this.show_toast(true, t("dialog.confirm.discard_status"), cx);
                         cx.notify();
                     })),
             ),
@@ -108,7 +108,7 @@ pub(super) fn confirm(
                     .text_color(widgets::text_color(0x00ff_ffff_u32))
                     .child(t("common.confirm"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_confirm(kind);
+                        this.apply_confirm(kind, cx);
                         this.close_overlay();
                         cx.notify();
                     })),
@@ -153,7 +153,11 @@ fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
             tf("dialog.confirm.delete_connection", &[("name", name)])
         }
         ConfirmKind::RemoveEditor(index) => {
-            let name = app.editors.get(index).map(|e| e.name.as_str()).unwrap_or("");
+            let name = app
+                .editors
+                .get(index)
+                .map(|e| e.name.as_str())
+                .unwrap_or("");
             tf("dialog.confirm.remove_editor", &[("name", name)])
         }
         ConfirmKind::RemoveSite(index) => {
@@ -218,6 +222,21 @@ fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
                 "dialog.confirm.remove_group",
                 &[("group", target), ("count", &count)],
             )
+        }
+        ConfirmKind::AiRunCommand => {
+            let command = app.ai_confirm_command.as_deref().unwrap_or("");
+            tf("dialog.confirm.ai_run", &[("command", command)])
+        }
+        ConfirmKind::AiDeleteSession(id) => {
+            let name = app
+                .ai_sessions
+                .sessions
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.title.clone())
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| t("ai.panel.new_session").to_string());
+            tf("dialog.confirm.ai_delete_session", &[("name", &name)])
         }
         ConfirmKind::DiscardForm => t("dialog.confirm.discard_form").into(),
     }

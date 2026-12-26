@@ -7,10 +7,12 @@
 //! - `install` 安装引导交互；
 //! - `data_ops` 项目 / 连接 / 脚本等数据增删改。
 
+mod ai;
 mod data_ops;
 mod install;
 mod ops;
 mod state;
+mod toast;
 mod update;
 
 pub use state::*;
@@ -18,15 +20,13 @@ pub use state::*;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use gpui::{
-    AppContext, Context, Entity, IntoElement, PathPromptOptions, Pixels, Render, Window,
-};
+use gpui::{AppContext, Context, Entity, IntoElement, PathPromptOptions, Pixels, Render, Window};
 
 use crate::infra::i18n::{t, tf};
 use crate::model::{self, ConfigFile, Connection, Editor, Project};
-use crate::ui::row_actions;
 use crate::theme;
 use crate::ui::input::{InputEvent, TextInput};
+use crate::ui::row_actions;
 
 /// 图标搜索的后台预取状态：搜索结果的未缓存图标悄悄下载进本地缓存。
 #[derive(Default)]
@@ -38,7 +38,6 @@ pub struct IconPrefetch {
     /// 后台在途数量（最多并发 4 个）
     pub in_flight: usize,
 }
-
 
 pub struct CsmanApp {
     pub projects: Vec<Project>,
@@ -112,6 +111,30 @@ pub struct CsmanApp {
     pub storage_remove_old: bool,
     pub confirm_move_install: Option<PathBuf>,
     pub confirm_data_dir: Option<PathBuf>,
+    /// 右侧 AI 面板是否展开（会话内记忆，不持久化）。
+    pub ai_open: bool,
+    /// 左侧栏宽度（px，拖拽分隔条调整，写回 config）。
+    pub sidebar_width: f32,
+    /// AI 面板宽度（px，拖拽分隔条调整，写回 config）。
+    pub ai_width: f32,
+    /// 进行中的分隔条拖拽（拖拽中更新宽度，松开时写回 config）。
+    pub pane_drag: Option<crate::app::state::PaneDrag>,
+    /// AI 面板会话状态（首次打开时懒创建）。
+    pub ai_chat: Option<AiChat>,
+    /// AI 历史会话（ai_sessions.yaml 的内存视图；多会话切换 / 落盘）。
+    pub ai_sessions: crate::model::AiSessionsFile,
+    /// 当前 AI 会话 id（0 = 尚未创建，首次打开面板时补建）。
+    pub ai_active: i64,
+    /// 设置页 AI 卡片的输入框（进入该页时懒创建，关设置页时清理）。
+    pub ai_settings_inputs: Option<AiSettingsInputs>,
+    /// 设置页「测试连接」的探测状态。
+    pub ai_probe: AiProbe,
+    /// AI run_command 确认弹窗在途的命令文本（ConfirmKind::AiRunCommand 展示用）。
+    pub ai_confirm_command: Option<String>,
+    /// 右上角 toast 横幅（即时反馈，自动过期；最多同时 4 条）。
+    pub toasts: Vec<Toast>,
+    /// toast 自增 id（去重 / 定点关闭用）。
+    pub toast_seq: u64,
 }
 
 impl Default for CsmanApp {
@@ -171,6 +194,18 @@ impl Default for CsmanApp {
             storage_remove_old: true,
             confirm_move_install: None,
             confirm_data_dir: None,
+            ai_open: false,
+            sidebar_width: crate::theme::SIDEBAR_WIDTH,
+            ai_width: crate::ui::ai::PANEL_WIDTH,
+            pane_drag: None,
+            ai_chat: None,
+            ai_sessions: crate::model::AiSessionsFile::default(),
+            ai_active: 0,
+            ai_settings_inputs: None,
+            ai_probe: AiProbe::default(),
+            ai_confirm_command: None,
+            toasts: Vec::new(),
+            toast_seq: 0,
         }
     }
 }
@@ -191,6 +226,14 @@ impl CsmanApp {
                 app.connections = connections;
                 app.editors = editors;
                 app.config = config;
+                app.sidebar_width = app
+                    .config
+                    .layout_sidebar_width
+                    .unwrap_or(crate::theme::SIDEBAR_WIDTH);
+                app.ai_width = app
+                    .config
+                    .layout_ai_width
+                    .unwrap_or(crate::ui::ai::PANEL_WIDTH);
                 theme::apply(&app.config.theme_name());
                 app.status = tf(
                     "app.status.loaded_summary",
@@ -206,6 +249,15 @@ impl CsmanApp {
             }
         }
         app.components = crate::infra::updater::inspect_components();
+        // 读历史会话；活动会话选最近更新的一个（0 = 无会话，首次打开面板时补建）
+        app.ai_sessions = model::load_ai_sessions();
+        app.ai_active = app
+            .ai_sessions
+            .sessions
+            .iter()
+            .max_by_key(|session| session.updated_at)
+            .map(|session| session.id)
+            .unwrap_or(0);
         app
     }
 
@@ -275,9 +327,14 @@ impl CsmanApp {
     }
 
     pub fn open_settings(&mut self) {
+        self.open_settings_page(10); // 默认打开「介绍」页（SETTINGS_PAGES 下标）
+    }
+
+    /// 打开指定下标的设置页（SETTINGS_PAGES 下标）。
+    pub fn open_settings_page(&mut self, page: usize) {
         self.components = crate::infra::updater::inspect_components();
         self.settings = Some(SettingsState {
-            active: 9, // 默认打开「介绍」页（SETTINGS_PAGES 下标）
+            active: page,
             search: None,
         });
         self.menu = None;
@@ -285,6 +342,9 @@ impl CsmanApp {
 
     pub fn close_settings(&mut self) {
         self.settings = None;
+        self.ai_settings_inputs = None;
+        // 丢弃在途探测：Receiver 释放后后台线程在结束时收尾
+        self.ai_probe = AiProbe::default();
         self.menu = None;
     }
 
@@ -335,6 +395,13 @@ impl CsmanApp {
             self.overlay_back = self.dismiss_back.take();
             self.menu = None;
             return;
+        }
+        // AI 命令确认的取消 / 遮罩 / × = 拒绝执行，AI 线程收到决定后继续收尾
+        if matches!(
+            self.overlay,
+            Some(Overlay::Confirm(ConfirmKind::AiRunCommand))
+        ) {
+            self.deny_ai_tool();
         }
         let dirty = self
             .form
@@ -420,7 +487,7 @@ impl CsmanApp {
                         this.backup_info = Some(info);
                         this.open_overlay(Overlay::BackupRestore);
                     }
-                    Err(err) => this.status = err,
+                    Err(err) => this.show_toast(false, err, cx),
                 }
                 cx.notify();
             })

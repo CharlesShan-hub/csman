@@ -1,4 +1,4 @@
-﻿//! Lucide 图标全量名单（由 gen_icon_names.ps1 自动生成，勿手改）。
+//! Lucide 图标全量名单（由 gen_icon_names.ps1 自动生成，勿手改）。
 //! 来源：jsDelivr data API / npm/lucide-static@1.91.0 的 icons/*.svg 名单
 //! 与仓库 assets/icons/svg 本地图标名的并集，按字母排序。
 
@@ -2517,4 +2517,3 @@ pub const ICON_NAMES: &[&str] = &[
     "zoom-in",
     "zoom-out",
 ];
-

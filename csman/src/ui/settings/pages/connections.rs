@@ -24,14 +24,13 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
         .as_mut()
         .and_then(|settings| settings.search.clone())
         .unwrap_or_else(|| {
-            cx.new(|cx| {
-                TextInput::new(t("settings.connections.search_placeholder"), "", cx)
-            })
+            cx.new(|cx| TextInput::new(t("settings.connections.search_placeholder"), "", cx))
         });
     if let Some(settings) = app.settings.as_mut()
-        && settings.search.is_none() {
-            settings.search = Some(search.clone());
-        }
+        && settings.search.is_none()
+    {
+        settings.search = Some(search.clone());
+    }
     let query = search.read(cx).content().trim().to_lowercase();
     page = page.child(div().mt(px(6.)).mb(px(6.)).child(search));
 

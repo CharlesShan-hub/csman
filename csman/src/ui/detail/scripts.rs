@@ -29,7 +29,10 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
 
     if hidden_count > 0 {
         head = head.child(div().child(widgets::pill(
-            tf("detail.scripts.hidden", &[("count", &hidden_count.to_string())]),
+            tf(
+                "detail.scripts.hidden",
+                &[("count", &hidden_count.to_string())],
+            ),
             MUTED,
             CARD_HOVER,
         )));
@@ -37,7 +40,10 @@ pub(super) fn scripts_section(app: &CsmanApp, index: usize, cx: &mut Context<Csm
     // 豁免名单可见性：计数一眼看总量，行内闪电图标标出具体是哪些
     if exempt_count > 0 {
         head = head.child(div().child(widgets::pill(
-            tf("detail.scripts.exempt", &[("count", &exempt_count.to_string())]),
+            tf(
+                "detail.scripts.exempt",
+                &[("count", &exempt_count.to_string())],
+            ),
             MUTED,
             CARD_HOVER,
         )));
@@ -198,15 +204,12 @@ fn script_button(
                 .child(name),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            let found = this
-                .projects
-                .get(project_index)
-                .and_then(|project| {
-                    project
-                        .scripts
-                        .get(script_index)
-                        .map(|script| (project.clone(), script.clone()))
-                });
+            let found = this.projects.get(project_index).and_then(|project| {
+                project
+                    .scripts
+                    .get(script_index)
+                    .map(|script| (project.clone(), script.clone()))
+            });
             let Some((project, script)) = found else {
                 this.status = t("detail.scripts.not_found").into();
                 cx.notify();
@@ -231,15 +234,20 @@ fn script_button(
                         .unwrap_or(false)
             });
             if script.params.is_empty() || ready {
-                let result = match crate::actions::build_script_cmd(&script, saved) {
+                let (ok, text) = match crate::actions::build_script_cmd(&script, saved) {
                     Ok(cmd) => {
-                        crate::actions::run_script(&this.config, &project, &script.name, &cmd)
-                            .map(|_| tf("detail.scripts.started", &[("name", &script.name)]))
-                            .unwrap_or_else(|err| err)
+                        match crate::actions::run_script(&this.config, &project, &script.name, &cmd)
+                        {
+                            Ok(()) => (
+                                true,
+                                tf("detail.scripts.started", &[("name", &script.name)]),
+                            ),
+                            Err(err) => (false, err),
+                        }
                     }
-                    Err(err) => err,
+                    Err(err) => (false, err),
                 };
-                this.status = result;
+                this.show_toast(ok, text, cx);
             } else {
                 this.open_overlay(Overlay::ScriptArgs {
                     script: script_index,

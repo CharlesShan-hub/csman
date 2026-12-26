@@ -252,14 +252,16 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                                         .and_then(|form| form.field("group"))
                                         .cloned()
                                     {
-                                        input.update(cx, |input, cx| {
-                                            input.set_content(&name, cx)
-                                        });
+                                        input.update(cx, |input, cx| input.set_content(&name, cx));
                                     }
                                     this.group_new_input = None;
-                                    this.status = tf(
-                                        "dialog.project.group_created",
-                                        &[("name", name.as_str())],
+                                    this.show_toast(
+                                        true,
+                                        tf(
+                                            "dialog.project.group_created",
+                                            &[("name", name.as_str())],
+                                        ),
+                                        cx,
                                     );
                                 }
                                 Err(err) => this.status = err,
@@ -308,7 +310,11 @@ fn group_selector(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 })
                 .cursor_pointer()
                 .hover(|style| style.bg(color(CARD_HOVER)))
-                .child(widgets::icon("folder", 13., if selected { 0.8 } else { 0.5 }))
+                .child(widgets::icon(
+                    "folder",
+                    13.,
+                    if selected { 0.8 } else { 0.5 },
+                ))
                 .child(
                     div()
                         .flex_1()
@@ -418,8 +424,13 @@ fn color_swatches(
 
 /// 颜色行右侧的当前值视图：色块 + （hex），代替输入框。
 fn color_value_view(app: &CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
-    let raw = form_value(app, "color", cx).trim().trim_start_matches('#').to_string();
-    let tint = u32::from_str_radix(&raw, 16).ok().filter(|_| raw.len() == 6);
+    let raw = form_value(app, "color", cx)
+        .trim()
+        .trim_start_matches('#')
+        .to_string();
+    let tint = u32::from_str_radix(&raw, 16)
+        .ok()
+        .filter(|_| raw.len() == 6);
     let mut row = div().flex().items_center().gap(px(6.));
     row = row.child(
         div()
@@ -527,7 +538,11 @@ fn spawn_prefetch_batch(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) {
 /// 后台按最多 4 个并发预取进本地缓存，完成后图标自动出现。
 /// 列表不自设滚动区，随弹窗整体滚动，避免双层滚动条打架。
 fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
-    let icon_input = app.form.as_ref().and_then(|form| form.field("icon")).cloned();
+    let icon_input = app
+        .form
+        .as_ref()
+        .and_then(|form| form.field("icon"))
+        .cloned();
     let query = form_value(app, "icon_search", cx).trim().to_lowercase();
     let icon_value = form_value(app, "icon", cx).trim().to_string();
     let names: Vec<String> = if query.is_empty() {
@@ -578,7 +593,11 @@ fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .cursor_pointer()
                 .bg(color(if selected { CARD_HOVER } else { CARD }))
                 .border_1()
-                .border_color(if selected { color(ACCENT) } else { color(BORDER) })
+                .border_color(if selected {
+                    color(ACCENT)
+                } else {
+                    color(BORDER)
+                })
                 .hover(|style| style.bg(color(CARD_HOVER)))
                 .child(
                     div()
@@ -607,9 +626,13 @@ fn icon_grid(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                             if let Some(input) = target.as_ref() {
                                 input.update(cx, |input, cx| input.set_content(&download_name, cx));
                             }
-                            this.status = tf(
-                                "dialog.project.icon_downloaded",
-                                &[("name", download_name.as_str())],
+                            this.show_toast(
+                                true,
+                                tf(
+                                    "dialog.project.icon_downloaded",
+                                    &[("name", download_name.as_str())],
+                                ),
+                                cx,
                             );
                         }
                         Err(err) => this.status = err,

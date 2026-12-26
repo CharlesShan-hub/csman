@@ -4,27 +4,24 @@ use crate::infra::i18n::{t, tf};
 
 pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -> Div {
     let project = &app.projects[index];
-    let mut title_row = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            div()
-                .text_size(px(22.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(widgets::text_color(TEXT))
-                .child(project.name.clone()),
-        );
+    let mut title_row = div().flex().items_center().gap(px(8.)).child(
+        div()
+            .text_size(px(22.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(widgets::text_color(TEXT))
+            .child(project.name.clone()),
+    );
 
     if !project.group.trim().is_empty() {
-        title_row = title_row.child(div().child(widgets::pill(
-            project.group.clone(),
-            ACCENT,
-            SELECTED,
-        )));
+        title_row =
+            title_row.child(div().child(widgets::pill(project.group.clone(), ACCENT, SELECTED)));
     }
     if !project.path_exists {
-        title_row = title_row.child(div().child(widgets::pill(t("detail.header.path_missing"), DANGER, DANGER_SOFT)));
+        title_row = title_row.child(div().child(widgets::pill(
+            t("detail.header.path_missing"),
+            DANGER,
+            DANGER_SOFT,
+        )));
     }
     if let Some(default_script) = app
         .projects
@@ -41,12 +38,12 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
     title_row = title_row
         .child(div().flex_1())
         .child(with_hint(
-            action_button("x", DANGER, true).id("project-remove").on_click(
-                cx.listener(|this, _, _, cx| {
+            action_button("x", DANGER, true)
+                .id("project-remove")
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.open_overlay(Overlay::Confirm(ConfirmKind::RemoveProject));
                     cx.notify();
-                }),
-            ),
+                })),
             t("detail.header.hint.remove_project"),
             cx,
         ))
@@ -69,7 +66,10 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                             .map(|_| tf("detail.header.opened_dir", &[("path", &project.path)])),
                         None => Err(t("detail.header.no_project").into()),
                     };
-                    this.status = result.unwrap_or_else(|err| err);
+                    match result {
+                        Ok(text) => this.show_toast(true, text, cx),
+                        Err(err) => this.show_toast(false, err, cx),
+                    }
                     cx.notify();
                 })),
             t("detail.header.hint.open_folder"),
@@ -96,7 +96,10 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                         }
                         None => Err(t("detail.header.no_project").into()),
                     };
-                    this.status = result.unwrap_or_else(|err| err);
+                    match result {
+                        Ok(text) => this.show_toast(true, text, cx),
+                        Err(err) => this.show_toast(false, err, cx),
+                    }
                     cx.notify();
                 })),
             t("detail.header.hint.open_editor"),
@@ -108,7 +111,12 @@ pub(super) fn header(app: &CsmanApp, index: usize, cx: &mut Context<CsmanApp>) -
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.open_menu(MenuKind::AddMenu, index, event.position.x, event.position.y);
+                        this.open_menu(
+                            MenuKind::AddMenu,
+                            index,
+                            event.position.x,
+                            event.position.y,
+                        );
                         cx.notify();
                     }),
                 ),
@@ -191,6 +199,10 @@ fn action_button(icon_name: &'static str, fg: impl Into<u32>, danger: bool) -> D
         .border_color(color(BORDER))
         .cursor_pointer()
         .hover(move |style| style.bg(color(hover)))
-        .child(widgets::icon(icon_name, 15., if danger { 0.95 } else { 0.7 }))
+        .child(widgets::icon(
+            icon_name,
+            15.,
+            if danger { 0.95 } else { 0.7 },
+        ))
         .when(danger, |el| el.text_color(widgets::text_color(fg)))
 }

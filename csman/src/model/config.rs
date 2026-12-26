@@ -49,10 +49,25 @@ pub struct ConfigFile {
     /// env 只看环境变量；system 只看系统代理；未设置自动（env > Windows 系统代理）。
     #[serde(default)]
     pub proxy: Option<String>,
+    /// AI 侧边栏：服务商标识（openai / anthropic / gemini / deepseek / kimi / moonshot / ollama）。
+    #[serde(default)]
+    pub ai_provider: Option<String>,
+    /// AI 侧边栏：自定义 API 地址（OpenAI 兼容网关用，缺省走服务商标准地址）。
+    #[serde(default)]
+    pub ai_base_url: Option<String>,
+    /// AI 侧边栏：模型名（如 gpt-4o-mini、deepseek-chat）。
+    #[serde(default)]
+    pub ai_model: Option<String>,
     #[serde(default)]
     pub row_actions: BTreeMap<String, bool>,
     #[serde(default)]
     pub row_action_order: BTreeMap<String, Vec<String>>,
+    /// 主界面布局：左侧栏宽度（px），缺省用内置默认。
+    #[serde(default)]
+    pub layout_sidebar_width: Option<f32>,
+    /// 主界面布局：AI 面板宽度（px），缺省用内置默认。
+    #[serde(default)]
+    pub layout_ai_width: Option<f32>,
 }
 
 impl ConfigFile {
@@ -64,8 +79,7 @@ impl ConfigFile {
     }
 
     pub fn theme_name(&self) -> String {
-        crate::theme::resolve(&self.appearance(), self.theme.as_deref().unwrap_or(""))
-            .to_string()
+        crate::theme::resolve(&self.appearance(), self.theme.as_deref().unwrap_or("")).to_string()
     }
 
     pub fn language(&self) -> String {
@@ -182,8 +196,8 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     })?;
     let path = config_path();
     let text = fs::read_to_string(&path).unwrap_or_default();
-    let mut value: Value = serde_yaml::from_str(&text)
-        .unwrap_or_else(|_| Value::Mapping(Default::default()));
+    let mut value: Value =
+        serde_yaml::from_str(&text).unwrap_or_else(|_| Value::Mapping(Default::default()));
     if !value.is_mapping() {
         value = Value::Mapping(Default::default());
     }
@@ -199,6 +213,9 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     set_string(map, "theme", &config.theme);
     set_string(map, "language", &config.language);
     set_string(map, "proxy", &config.proxy);
+    set_string(map, "ai_provider", &config.ai_provider);
+    set_string(map, "ai_base_url", &config.ai_base_url);
+    set_string(map, "ai_model", &config.ai_model);
     set_string(map, "logo", &config.logo);
     set_string(map, "editor", &config.editor);
     set_string(map, "terminal", &config.terminal);
@@ -238,6 +255,8 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
         "row_action_order",
         (!config.row_action_order.is_empty()).then(|| list_mapping(&config.row_action_order)),
     );
+    set_number(map, "layout_sidebar_width", config.layout_sidebar_width);
+    set_number(map, "layout_ai_width", config.layout_ai_width);
 
     let yaml = serde_yaml::to_string(&value).map_err(|e| {
         tf(
@@ -258,10 +277,7 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
 
 fn set_string(map: &mut serde_yaml::Mapping, key: &str, value: &Option<String>) {
     if let Some(text) = value {
-        map.insert(
-            Value::String(key.to_string()),
-            Value::String(text.clone()),
-        );
+        map.insert(Value::String(key.to_string()), Value::String(text.clone()));
     }
 }
 
@@ -277,6 +293,15 @@ fn set_or_remove(map: &mut serde_yaml::Mapping, key: &str, value: Option<Value>)
     }
 }
 
+fn set_number(map: &mut serde_yaml::Mapping, key: &str, value: Option<f32>) {
+    if let Some(number) = value.filter(|n| *n > 0.0) {
+        map.insert(
+            Value::String(key.to_string()),
+            Value::Number(f64::from(number).into()),
+        );
+    }
+}
+
 fn string_sequence(items: &[String]) -> Value {
     Value::Sequence(items.iter().cloned().map(Value::String).collect())
 }
@@ -284,10 +309,7 @@ fn string_sequence(items: &[String]) -> Value {
 fn string_mapping(items: &BTreeMap<String, String>) -> Value {
     let mut map = serde_yaml::Mapping::new();
     for (key, value) in items {
-        map.insert(
-            Value::String(key.clone()),
-            Value::String(value.clone()),
-        );
+        map.insert(Value::String(key.clone()), Value::String(value.clone()));
     }
     Value::Mapping(map)
 }
@@ -310,7 +332,11 @@ fn list_mapping(items: &BTreeMap<String, Vec<String>>) -> Value {
 
 /// 平台默认终端：Windows 用 Windows Terminal，macOS 用系统自带 Terminal.app。
 pub fn default_terminal() -> &'static str {
-    if cfg!(target_os = "macos") { "Terminal" } else { "wt" }
+    if cfg!(target_os = "macos") {
+        "Terminal"
+    } else {
+        "wt"
+    }
 }
 
 /// 内置终端类型名。

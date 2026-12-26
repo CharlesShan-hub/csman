@@ -55,14 +55,12 @@ fn validate_project_entries(
     resolved: &ResolvedDraft,
 ) -> Result<Option<usize>, String> {
     let index = match original {
-        Some(original) => Some(
-            find_entry_index(entries, original).ok_or_else(|| {
-                tf(
-                    "model.write.project_not_registered",
-                    &[("project", original)],
-                )
-            })?,
-        ),
+        Some(original) => Some(find_entry_index(entries, original).ok_or_else(|| {
+            tf(
+                "model.write.project_not_registered",
+                &[("project", original)],
+            )
+        })?),
         None => None,
     };
     for (position, entry) in entries.iter().enumerate() {
@@ -76,12 +74,13 @@ fn validate_project_entries(
             ));
         }
         if let Some(existing) = entry.get("path").and_then(Value::as_str)
-            && same_path(existing, &resolved.dir) {
-                return Err(tf(
-                    "model.write_project.path_exists",
-                    &[("path", &resolved.dir.display().to_string())],
-                ));
-            }
+            && same_path(existing, &resolved.dir)
+        {
+            return Err(tf(
+                "model.write_project.path_exists",
+                &[("path", &resolved.dir.display().to_string())],
+            ));
+        }
     }
     Ok(index)
 }
@@ -263,7 +262,10 @@ pub fn set_script_note(project: &str, script: &str, note: &str) -> Result<(), St
         if note.is_empty() {
             notes.remove(Value::String(script.to_string()));
         } else {
-            notes.insert(Value::String(script.to_string()), Value::String(note.into()));
+            notes.insert(
+                Value::String(script.to_string()),
+                Value::String(note.into()),
+            );
         }
         if notes.is_empty() {
             entry.remove(&key);
@@ -327,14 +329,15 @@ pub fn migrate_script(
         if notes {
             let key = Value::String("script_notes".into());
             if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned()
-                && let Some(value) = mapping.remove(&from_key) {
-                    mapping.insert(to_key.clone(), value);
-                    if mapping.is_empty() {
-                        entry.remove(&key);
-                    } else {
-                        entry.insert(key, Value::Mapping(mapping));
-                    }
+                && let Some(value) = mapping.remove(&from_key)
+            {
+                mapping.insert(to_key.clone(), value);
+                if mapping.is_empty() {
+                    entry.remove(&key);
+                } else {
+                    entry.insert(key, Value::Mapping(mapping));
                 }
+            }
         }
 
         if hidden {
@@ -363,14 +366,15 @@ pub fn migrate_script(
         if args {
             let key = Value::String("script_args".into());
             if let Some(mut mapping) = entry.get(&key).and_then(Value::as_mapping).cloned()
-                && let Some(value) = mapping.remove(&from_key) {
-                    mapping.insert(to_key.clone(), value);
-                    if mapping.is_empty() {
-                        entry.remove(&key);
-                    } else {
-                        entry.insert(key, Value::Mapping(mapping));
-                    }
+                && let Some(value) = mapping.remove(&from_key)
+            {
+                mapping.insert(to_key.clone(), value);
+                if mapping.is_empty() {
+                    entry.remove(&key);
+                } else {
+                    entry.insert(key, Value::Mapping(mapping));
                 }
+            }
         }
     })
 }
@@ -478,10 +482,11 @@ pub fn attach_connection_ref(project: &str, name: &str) -> Result<(), String> {
             .and_then(Value::as_sequence)
             .cloned()
             .unwrap_or_default();
-        if !items
-            .iter()
-            .any(|item| item.as_str().map(|s| s.eq_ignore_ascii_case(name)).unwrap_or(false))
-        {
+        if !items.iter().any(|item| {
+            item.as_str()
+                .map(|s| s.eq_ignore_ascii_case(name))
+                .unwrap_or(false)
+        }) {
             items.push(Value::String(name.to_string()));
         }
         entry.insert(key, Value::Sequence(items));
@@ -524,7 +529,12 @@ pub fn named_section(attr: &str) -> &'static str {
 }
 
 /// 给项目添加 / 覆盖一个命名条目。
-pub fn project_put_named(project: &str, attr: &str, name: &str, value: Value) -> Result<(), String> {
+pub fn project_put_named(
+    project: &str,
+    attr: &str,
+    name: &str,
+    value: Value,
+) -> Result<(), String> {
     let attr = named_section(attr).to_string();
     mutate_project(project, |entry| {
         let key = Value::String(attr);
@@ -625,18 +635,20 @@ pub fn migrate_project_secrets(old: &Project, new_name: &str) -> usize {
     let mut moved = 0;
     for secret in &old.secrets {
         if let Some(value) = crate::infra::secrets::get(&old_service, &secret.key)
-            && crate::infra::secrets::set(&new_service, &secret.key, &value).is_ok() {
-                let _ = crate::infra::secrets::delete(&old_service, &secret.key);
-                moved += 1;
-            }
+            && crate::infra::secrets::set(&new_service, &secret.key, &value).is_ok()
+        {
+            let _ = crate::infra::secrets::delete(&old_service, &secret.key);
+            moved += 1;
+        }
     }
     for database in &old.databases {
         let key = crate::infra::secrets::db_key(&database.name);
         if let Some(value) = crate::infra::secrets::get(&old_service, &key)
-            && crate::infra::secrets::set(&new_service, &key, &value).is_ok() {
-                let _ = crate::infra::secrets::delete(&old_service, &key);
-                moved += 1;
-            }
+            && crate::infra::secrets::set(&new_service, &key, &value).is_ok()
+        {
+            let _ = crate::infra::secrets::delete(&old_service, &key);
+            moved += 1;
+        }
     }
     moved
 }

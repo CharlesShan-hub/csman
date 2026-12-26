@@ -1,4 +1,12 @@
-//! 密码存取：Windows 凭据管理器 / macOS 钥匙串（security CLI）。
+//! 密码存取：Windows 凭据管理器 / macOS 钥匙串。
+//!
+//! macOS 全部走 `security` CLI 子进程（读取 `find-generic-password`、写入 / 删除
+//! `add-generic-password -A` / `delete-generic-password`）：Login 钥匙串按二进制签名
+//! 记录授权，framework 直写的条目每次 `cargo run` 重编译后都会弹授权窗，且实测
+//! framework 直读 `-A` 条目仍会被 securityd 拦下弹窗；只有 Apple 签名的 security
+//! 工具能静默访问。子进程输出全部捕获，`-w` 必须带值、禁止交互提示读 `/dev/tty`
+//! （GUI 调用会卡死）。存储值统一 `b16:` 前缀编码（工具会把非 ASCII 的 `-w` 值
+//! 静默 hex 编码，读取无从还原），读取解码并兼容历史条目。
 //!
 //! 沿用稳定的命名，保证旧版保存的凭据仍可读取，GUI 与 CLI 共用同一套：
 //! - 全局连接：service = `csman/_connections`，key = 连接名
@@ -43,7 +51,11 @@ mod platform {
         }
         let units = (cred.CredentialBlobSize as usize) / 2;
         let slice = unsafe { std::slice::from_raw_parts(cred.CredentialBlob as *const u16, units) };
-        Some(String::from_utf16_lossy(slice).trim_end_matches('\0').to_string())
+        Some(
+            String::from_utf16_lossy(slice)
+                .trim_end_matches('\0')
+                .to_string(),
+        )
     }
 
     fn read_target(target: &str, key: &str) -> Option<String> {
@@ -127,93 +139,142 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use std::process::{Command, Stdio};
-
     /// 钥匙串条目的 service 标签，与 Windows 的 target 同构：`key@service`。
     fn modern_target(service: &str, key: &str) -> String {
         format!("{key}@{service}")
     }
 
-    /// 同步执行 security 子命令；返回 stdout（trim 过），非 0 退出返回 Err。
-    fn run(args: &[&str], stdin_text: Option<&str>) -> Result<String, String> {
-        let mut command = Command::new("security");
-        command.args(args);
-        if stdin_text.is_some() {
-            command.stdin(Stdio::piped());
-        }
-        let mut child = command
-            .spawn()
-            .map_err(|err| {
-                crate::infra::i18n::tf(
-                    "secrets.security_start_failed",
-                    &[("error", &err.to_string())],
-                )
-            })?;
-        if let Some(text) = stdin_text {
-            use std::io::Write;
-            let mut stdin = child.stdin.take().ok_or_else(|| {
-                crate::infra::i18n::t("secrets.security_stdin_failed").to_string()
-            })?;
-            stdin.write_all(text.as_bytes()).map_err(|err| {
-                crate::infra::i18n::tf("secrets.write_failed", &[("error", &err.to_string())])
-            })?;
-        }
-        let output = child.wait_with_output().map_err(|err| {
-            crate::infra::i18n::tf(
-                "secrets.security_exec_failed",
-                &[("error", &err.to_string())],
-            )
-        })?;
-        if !output.status.success() {
-            let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(crate::infra::i18n::tf(
-                "secrets.security_command_failed",
-                &[("detail", detail.trim())],
-            ));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    fn keychain_error(code: i32) -> String {
+        crate::infra::i18n::tf("secrets.keychain_failed", &[("code", &code.to_string())])
     }
 
-    fn read_target(target: &str, key: &str) -> Option<String> {
-        run(
-            &["find-generic-password", "-s", target, "-a", key, "-w"],
-            None,
-        )
-        .ok()
+    /// 运行 security 子命令并捕获全部输出（诊断不进终端 / --json 信封），返回退出码。
+    fn run_security(args: &[&str]) -> i32 {
+        std::process::Command::new("security")
+            .args(args)
+            .output()
+            .map(|out| out.status.code().unwrap_or(-1))
+            .unwrap_or(-1)
     }
 
     pub fn get(service: &str, key: &str) -> Option<String> {
-        read_target(&modern_target(service, key), key)
-            .or_else(|| read_target(service, key))
+        // 读取也走 security CLI：实测 framework 直读 security 建立的条目仍会被 securityd
+        // 拦下弹授权框，只有 Apple 签名的 security 工具能静默访问（条目创建者被信任）。
+        let read = |target: &str| -> Option<String> {
+            let out = std::process::Command::new("security")
+                .args(["find-generic-password", "-s", target, "-a", key, "-w"])
+                .output()
+                .ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let raw = String::from_utf8_lossy(&out.stdout);
+            // find -w 在值后补一个换行
+            Some(raw.trim_end_matches(['\r', '\n']).to_string())
+        };
+        read(&modern_target(service, key))
+            .or_else(|| read(service))
+            .map(decode_stored)
     }
 
     pub fn exists(service: &str, key: &str) -> bool {
         get(service, key).is_some()
     }
 
+    /// 存储编码：值 hex 化并加 `b16:` 前缀，保证经 security CLI 全程 ASCII。
+    /// 工具会把非 ASCII 的 `-w` 值静默 hex 编码存储（读取无从还原），先编码规避。
+    fn encode_stored(value: &str) -> String {
+        let mut encoded = String::with_capacity(4 + value.len() * 2);
+        encoded.push_str("b16:");
+        for byte in value.as_bytes() {
+            encoded.push_str(&format!("{byte:02x}"));
+        }
+        encoded
+    }
+
     pub fn set(service: &str, key: &str, value: &str) -> Result<(), String> {
-        // 密码走 stdin（-w 不带值时 security 从标准输入读两遍），避免出现在进程列表里。
-        run(
-            &[
-                "add-generic-password",
-                "-s",
-                &modern_target(service, key),
-                "-a",
-                key,
-                "-U",
-                "-w",
-            ],
-            Some(&format!("{value}\n{value}\n")),
-        )
-        .map(|_| ())
+        // 写入走 security CLI 并带 -A（条目 ACL = 允许所有应用）；csman 二进制不经
+        // Security.framework 访问钥匙串，避免按二进制签名记录 ACL 导致每次
+        // cargo run 重编译后反复弹授权窗。-w 必须带值：security 的交互式密码提示
+        // 读 /dev/tty，GUI 调用会永久卡死。
+        let target = modern_target(service, key);
+        let encoded = encode_stored(value);
+        let add = [
+            "add-generic-password",
+            "-A",
+            "-s",
+            &target,
+            "-a",
+            key,
+            "-w",
+            &encoded,
+        ];
+        let mut code = run_security(&add);
+        if code != 0 {
+            // security 不覆盖已存在条目：先删后写。旧 ACL 条目删除时可能弹最后一次授权，
+            // 确认后新条目即为 -A，之后读写删除全部静默。
+            run_security(&["delete-generic-password", "-s", &target, "-a", key]);
+            code = run_security(&add);
+        }
+        if code != 0 {
+            return Err(keychain_error(code));
+        }
+        Ok(())
     }
 
     pub fn delete(service: &str, key: &str) -> bool {
         let mut removed = false;
         for target in [modern_target(service, key), service.to_string()] {
-            removed |= run(&["delete-generic-password", "-s", &target, "-a", key], None).is_ok();
+            removed |= run_security(&["delete-generic-password", "-s", &target, "-a", key]) == 0;
         }
         removed
+    }
+
+    /// 读取值解码：`b16:` 前缀 + 合法 hex 才解码；其余原样返回（兼容旧的无前缀条目）。
+    fn decode_stored(raw: String) -> String {
+        let Some(hex) = raw.strip_prefix("b16:") else {
+            return raw;
+        };
+        let bytes = hex.as_bytes();
+        if hex.len() % 2 != 0 || !bytes.iter().all(u8::is_ascii_hexdigit) {
+            return raw;
+        }
+        (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()
+            .and_then(|decoded| String::from_utf8(decoded).ok())
+            .unwrap_or(raw)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn hex_encode(bytes: &[u8]) -> String {
+            let mut out = String::with_capacity(bytes.len() * 2);
+            for byte in bytes {
+                out.push_str(&format!("{byte:02x}"));
+            }
+            out
+        }
+
+        #[test]
+        fn decode_stored_round_trips_prefixed_hex() {
+            let value = "迁移秘密";
+            let encoded = format!("b16:{}", hex_encode(value.as_bytes()));
+            assert_eq!(decode_stored(encoded), value);
+            // encode → decode 回环：中文、ASCII、含换行的值都无损
+            for value in ["sk-abc123", "密钥值&\n带符号", ""] {
+                assert_eq!(decode_stored(encode_stored(value)), value);
+            }
+            // 无前缀的旧条目原样返回
+            assert_eq!(decode_stored("plain-ascii".into()), "plain-ascii");
+            // 前缀后不是合法 hex / 奇数长度 / 解不出合法 UTF-8：原样返回
+            assert_eq!(decode_stored("b16:zz".into()), "b16:zz");
+            assert_eq!(decode_stored("b16:abc".into()), "b16:abc");
+            assert_eq!(decode_stored("b16:ff".into()), "b16:ff");
+        }
     }
 }
 

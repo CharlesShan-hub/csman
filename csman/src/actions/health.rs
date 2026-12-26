@@ -46,10 +46,7 @@ impl HealthReport {
             if item.project.is_empty() {
                 lines.push(tf(
                     "actions.health.item_line_message",
-                    &[
-                        ("level", level),
-                        ("message", item.message.as_str()),
-                    ],
+                    &[("level", level), ("message", item.message.as_str())],
                 ));
             } else {
                 lines.push(tf(
@@ -80,9 +77,10 @@ fn expand_tilde(raw: &str) -> PathBuf {
         return crate::model::home_dir();
     }
     if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
-        && let Some(home) = crate::model::home_dir_opt() {
-            return home.join(rest);
-        }
+        && let Some(home) = crate::model::home_dir_opt()
+    {
+        return home.join(rest);
+    }
     PathBuf::from(raw)
 }
 
@@ -107,12 +105,14 @@ fn editor_usable(value: &str, editors: &[Editor]) -> bool {
     if resolve_editor_path(value).is_ok() {
         return true;
     }
-    ["%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
+    [
+        "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
         "%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe",
         "%LOCALAPPDATA%\\Programs\\Sublime Text\\sublime_text.exe",
-        "%ProgramFiles%\\Notepad++\\notepad++.exe"]
-        .iter()
-        .any(|raw| expand_vars(raw).is_file())
+        "%ProgramFiles%\\Notepad++\\notepad++.exe",
+    ]
+    .iter()
+    .any(|raw| expand_vars(raw).is_file())
 }
 
 fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
@@ -124,13 +124,19 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
         items.push(item(
             Level::Error,
             name,
-            tf("actions.health.err_project_missing", &[("path", project.path.as_str())]),
+            tf(
+                "actions.health.err_project_missing",
+                &[("path", project.path.as_str())],
+            ),
         ));
     } else if !root.is_dir() {
         items.push(item(
             Level::Error,
             name,
-            tf("actions.health.err_project_not_dir", &[("path", project.path.as_str())]),
+            tf(
+                "actions.health.err_project_not_dir",
+                &[("path", project.path.as_str())],
+            ),
         ));
     } else {
         if !has_justfile(root) {
@@ -145,7 +151,11 @@ fn check_project(project: &Project, editors: &[Editor]) -> Vec<HealthItem> {
                 root.to_path_buf()
             } else {
                 let dir = expand_tilde(&target.dir);
-                if dir.is_absolute() { dir } else { root.join(dir) }
+                if dir.is_absolute() {
+                    dir
+                } else {
+                    root.join(dir)
+                }
             };
             if !folder.is_dir() {
                 let folder_path = folder.display().to_string();
@@ -229,16 +239,17 @@ pub fn check_all(projects: &[Project], editors: &[Editor], config: &ConfigFile) 
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        && !editor_usable(default, editors) {
-            items.push(item(
-                Level::Warn,
-                "",
-                tf(
-                    "actions.health.warn_default_editor_unavailable",
-                    &[("editor", default)],
-                ),
-            ));
-        }
+        && !editor_usable(default, editors)
+    {
+        items.push(item(
+            Level::Warn,
+            "",
+            tf(
+                "actions.health.warn_default_editor_unavailable",
+                &[("editor", default)],
+            ),
+        ));
+    }
 
     HealthReport {
         projects: projects.len(),
