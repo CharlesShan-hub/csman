@@ -406,6 +406,25 @@ fn items(app: &CsmanApp, kind: MenuKind, target: usize) -> Vec<Item> {
                 })
                 .collect()
         }
+        MenuKind::AiProfiles => {
+            let active_id = app.config.active_ai_profile().id;
+            app.config
+                .effective_ai_profiles()
+                .into_iter()
+                .enumerate()
+                .map(|(index, profile)| Item {
+                    label: CsmanApp::ai_profile_name(&profile),
+                    icon: if profile.id == active_id {
+                        "check"
+                    } else {
+                        "settings"
+                    },
+                    id: "ai_profile",
+                    danger: false,
+                    id_num: index as i64,
+                })
+                .collect()
+        }
         MenuKind::AiMode => {
             let mode = app.ai_mode();
             vec![
@@ -474,6 +493,14 @@ fn handle(
         app.close_menu();
         if action == "ai_session" {
             app.switch_ai_session(item.id_num, cx);
+        }
+        return;
+    }
+    // AI 配置菜单：菜单项携带配置下标，点击切换当前生效配置
+    if matches!(kind, MenuKind::AiProfiles) {
+        app.close_menu();
+        if action == "ai_profile" {
+            app.switch_ai_profile(item.id_num as usize, cx);
         }
         return;
     }

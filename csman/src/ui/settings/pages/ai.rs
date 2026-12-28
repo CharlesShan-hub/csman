@@ -6,7 +6,7 @@
 use gpui::{Context, Div, FontWeight, ParentElement, Styled, div, prelude::*, px};
 
 use super::{card, page, section_label, tool};
-use crate::app::CsmanApp;
+use crate::app::{ConfirmKind, CsmanApp, Overlay};
 use crate::infra::ai::{AiConfig, PROVIDERS};
 use crate::infra::i18n::t;
 use crate::theme::{ACCENT, BORDER, DANGER, MUTED, SELECTED, color};
@@ -17,6 +17,77 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
     let cfg = AiConfig::from_config(&app.config);
 
     let mut root = page(t("settings.ai.title"), t("settings.ai.subtitle"));
+
+    // 配置列表：可保存多套服务商 / 模型 / key，随时切换
+    let profiles = app.config.effective_ai_profiles();
+    let active_id = app.config.active_ai_profile().id;
+    let active_index = profiles
+        .iter()
+        .position(|profile| profile.id == active_id)
+        .unwrap_or(0);
+    let mut profile_chips = div().flex().flex_wrap().items_center().gap(px(6.));
+    for (index, profile) in profiles.iter().enumerate() {
+        let selected = profile.id == active_id;
+        let label = CsmanApp::ai_profile_name(profile);
+        let mut chip = div()
+            .id(("ai-profile", widgets::hash_id("ai-profile", &profile.id)))
+            .h(px(26.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(color(if selected { ACCENT } else { BORDER }))
+            .cursor_pointer()
+            .hover(|style| style.bg(color(crate::theme::CARD_HOVER)))
+            .text_size(px(12.))
+            .font_weight(if selected {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::NORMAL
+            })
+            .text_color(widgets::text_color(if selected { ACCENT } else { MUTED }))
+            .child(label)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.switch_ai_profile(index, cx);
+            }));
+        if selected {
+            chip = chip.bg(color(SELECTED));
+        }
+        profile_chips = profile_chips.child(chip);
+    }
+    profile_chips = profile_chips.child(
+        widgets::pill_button("ai-profile-new", t("settings.ai.profile_new"), false).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.create_ai_profile(cx);
+            }),
+        ),
+    );
+    let delete_button = (profiles.len() > 1).then(|| {
+        widgets::pill_button("ai-profile-delete", t("settings.ai.profile_delete"), false).on_click(
+            cx.listener(move |this, _, _, cx| {
+                this.open_overlay(Overlay::Confirm(ConfirmKind::AiDeleteProfile(active_index)));
+                cx.notify();
+            }),
+        )
+    });
+    let mut profile_footer = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(div().flex_1().min_w(px(0.)).child(hint_line(t("settings.ai.profiles_hint"))));
+    if let Some(button) = delete_button {
+        profile_footer = profile_footer.child(button);
+    }
+    root = root.child(
+        card()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(section_label(t("settings.ai.profiles")))
+            .child(profile_chips)
+            .child(profile_footer),
+    );
 
     // 服务商（即点即存）
     root = root.child(
@@ -29,17 +100,25 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
             .child(hint_line(t("settings.ai.provider_hint"))),
     );
 
-    // 模型名与自定义地址
-    let (model_input, base_url_input) = app
+    // 配置名、模型名与自定义地址
+    let (name_input, model_input, base_url_input) = app
         .ai_settings_inputs
         .as_ref()
-        .map(|inputs| (inputs.model.clone(), inputs.base_url.clone()))
+        .map(|inputs| {
+            (
+                inputs.name.clone(),
+                inputs.model.clone(),
+                inputs.base_url.clone(),
+            )
+        })
         .expect("ai settings inputs ensured");
     root = root.child(
         card()
             .flex()
             .flex_col()
             .gap(px(8.))
+            .child(section_label(t("settings.ai.profile_name")))
+            .child(div().child(name_input))
             .child(section_label(t("settings.ai.model")))
             .child(div().child(model_input))
             .child(section_label(t("settings.ai.base_url")))
@@ -176,10 +255,7 @@ fn provider_row(cfg: &AiConfig, cx: &mut Context<CsmanApp>) -> Div {
             .text_color(widgets::text_color(if selected { ACCENT } else { MUTED }))
             .child((*provider).to_string())
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.config.ai_provider = Some((*provider).to_string());
-                this.persist_config();
-                this.show_toast(true, t("settings.ai.saved"), cx);
-                cx.notify();
+                this.set_ai_provider(provider, cx);
             }));
         if selected {
             chip = chip.bg(color(SELECTED));

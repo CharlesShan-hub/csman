@@ -22,7 +22,8 @@ use clap::Parser;
 use clap::error::ErrorKind;
 
 use args::{
-    BackupCommand, Cli, Command, LanguageCommand, NoteCommand, ProjectCommand, SecretCommand,
+    BackupCommand, Cli, Command, GroupCommand, LanguageCommand, NoteCommand, ProjectCommand,
+    ResourceCommand, SecretCommand, SettingCommand,
 };
 use output::{CliError, EXIT_OK, EXIT_USAGE, Response};
 
@@ -159,6 +160,66 @@ fn execute(command: Command, json_mode: bool) -> Result<Outcome, CliError> {
             print,
             remote,
         } => exec::ssh(&project, connection.as_deref(), &remote, print, json_mode),
+        Command::Setting { command } => match command {
+            SettingCommand::List => Ok(Outcome::Output(read::setting_list()?)),
+            SettingCommand::Set {
+                key,
+                value,
+                dry_run,
+            } => write::setting_set(&key, &value, dry_run).map(Outcome::Output),
+        },
+        Command::Group { command } => match command {
+            GroupCommand::List => Ok(Outcome::Output(read::group_list()?)),
+            GroupCommand::Add { name } => write::group_add(&name).map(Outcome::Output),
+            GroupCommand::Rename {
+                name,
+                new_name,
+                dry_run,
+            } => write::group_rename(&name, &new_name, dry_run).map(Outcome::Output),
+            GroupCommand::Remove {
+                name,
+                yes,
+                dry_run,
+            } => write::group_remove(&name, yes, dry_run).map(Outcome::Output),
+        },
+        Command::Resource { command } => match *command {
+            ResourceCommand::List { project, kind } => Ok(Outcome::Output(read::resource_list(
+                project.as_deref(),
+                kind.as_deref(),
+            )?)),
+            ResourceCommand::Add {
+                kind,
+                name,
+                project,
+                fields,
+                dry_run,
+            } => write::resource_add(&kind, &name, project.as_deref(), &fields, dry_run)
+                .map(Outcome::Output),
+            ResourceCommand::Edit {
+                kind,
+                name,
+                project,
+                new_name,
+                fields,
+                dry_run,
+            } => write::resource_edit(
+                &kind,
+                &name,
+                project.as_deref(),
+                new_name.as_deref(),
+                &fields,
+                dry_run,
+            )
+            .map(Outcome::Output),
+            ResourceCommand::Remove {
+                kind,
+                name,
+                project,
+                yes,
+                dry_run,
+            } => write::resource_remove(&kind, &name, project.as_deref(), yes, dry_run)
+                .map(Outcome::Output),
+        },
         Command::Secret { command } => match command {
             SecretCommand::Get {
                 project,
@@ -169,17 +230,33 @@ fn execute(command: Command, json_mode: bool) -> Result<Outcome, CliError> {
             SecretCommand::Set {
                 project,
                 key,
+                connection,
                 value_stdin,
                 description,
                 dry_run,
-            } => write::secret_set(&project, &key, value_stdin, description.as_deref(), dry_run)
-                .map(Outcome::Output),
+            } => write::secret_set(
+                project.as_deref(),
+                key.as_deref(),
+                connection.as_deref(),
+                value_stdin,
+                description.as_deref(),
+                dry_run,
+            )
+            .map(Outcome::Output),
             SecretCommand::Remove {
                 project,
                 key,
+                connection,
                 yes,
                 dry_run,
-            } => write::secret_remove(&project, &key, yes, dry_run).map(Outcome::Output),
+            } => write::secret_remove(
+                project.as_deref(),
+                key.as_deref(),
+                connection.as_deref(),
+                yes,
+                dry_run,
+            )
+            .map(Outcome::Output),
         },
         Command::Backup { command } => match command {
             BackupCommand::Create {

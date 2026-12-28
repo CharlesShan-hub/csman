@@ -93,7 +93,7 @@ pub const WARN: ThemeColor = ThemeColor::new(17);
 
 pub const SIDEBAR_WIDTH: f32 = 300.0;
 
-pub const APP_VERSION: &str = "0.15.0";
+pub const APP_VERSION: &str = "0.15.1";
 pub const DEFAULT_LOGO: &str = "牛奶猫";
 pub const GITHUB_URL: &str = "https://github.com/CharlesShan-hub/csman";
 pub const ICON_URL: &str = "https://www.iconfont.cn/collections/detail?spm=a313x.user_detail.i1.dc64b3430.4f813a815amtmt&cid=53057";

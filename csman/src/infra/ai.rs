@@ -1,8 +1,8 @@
 //! AI 侧边栏基础设施：服务商配置、系统凭据存取与 genai 流式对话封装。
 //!
 //! 约定：
-//! - 服务商 / 模型 / 自定义地址存 config.yaml；API key 只进系统凭据库
-//!   （service = `csman/_ai`，key = `api-key`），任何输出前先脱敏。
+//! - 多套服务商 / 模型 / 自定义地址存 config.yaml；API key 按配置 id 只进系统凭据库
+//!   （service = `csman/_ai`，默认配置沿用 `api-key`，其余为 `api-key-<id>`），任何输出前先脱敏。
 //! - 对话在专用线程内自建 tokio runtime 跑 genai 流式请求，
 //!   事件经 `std::sync::mpsc` 回传 GUI；UI 丢弃 Receiver 后线程自动收尾。
 
@@ -16,7 +16,7 @@ use genai::chat::{ChatMessage, ChatRequest, ChatStreamEvent};
 use genai::resolver::{AuthData, Endpoint};
 
 use crate::infra::i18n::t;
-use crate::model::ConfigFile;
+use crate::model::{ConfigFile, DEFAULT_AI_PROFILE_ID};
 
 /// 可选服务商标识（配置里保存的就是这些字符串，不翻译）。
 pub const PROVIDERS: &[&str] = &[
@@ -39,21 +39,31 @@ fn key_service() -> String {
     crate::infra::secrets::service(SERVICE_ID)
 }
 
-/// 读取 AI API key（明文，仅在发起请求 / 保存表单时使用）。
-pub fn get_key() -> Option<String> {
-    crate::infra::secrets::get(&key_service(), KEY_ID)
+/// 默认配置沿用旧版 `api-key`，其余配置各自独立，避免切换时互相覆盖。
+fn key_id(profile_id: &str) -> String {
+    let id = profile_id.trim();
+    if id.is_empty() || id == DEFAULT_AI_PROFILE_ID {
+        KEY_ID.to_string()
+    } else {
+        format!("{KEY_ID}-{id}")
+    }
 }
 
-pub fn has_key() -> bool {
-    crate::infra::secrets::exists(&key_service(), KEY_ID)
+/// 读取指定配置的 AI API key（明文，仅在发起请求 / 保存表单时使用）。
+pub fn get_key(profile_id: &str) -> Option<String> {
+    crate::infra::secrets::get(&key_service(), &key_id(profile_id))
 }
 
-pub fn set_key(value: &str) -> Result<(), String> {
-    crate::infra::secrets::set(&key_service(), KEY_ID, value)
+pub fn has_key(profile_id: &str) -> bool {
+    crate::infra::secrets::exists(&key_service(), &key_id(profile_id))
 }
 
-pub fn delete_key() -> bool {
-    crate::infra::secrets::delete(&key_service(), KEY_ID)
+pub fn set_key(profile_id: &str, value: &str) -> Result<(), String> {
+    crate::infra::secrets::set(&key_service(), &key_id(profile_id), value)
+}
+
+pub fn delete_key(profile_id: &str) -> bool {
+    crate::infra::secrets::delete(&key_service(), &key_id(profile_id))
 }
 
 // ---------- 配置 ----------
@@ -61,24 +71,26 @@ pub fn delete_key() -> bool {
 /// 侧边栏对话需要的服务商配置（不含凭据值，发送前从凭据库现取）。
 #[derive(Clone, Debug)]
 pub struct AiConfig {
+    /// 对应当前 AI 配置的 id，用于定位凭据库里的 API key。
+    pub profile_id: String,
     pub provider: String,
     pub base_url: Option<String>,
     pub model: String,
 }
 
 impl AiConfig {
-    /// 从 config.yaml 读取；provider 未配置时按 openai（OpenAI 兼容协议）处理。
+    /// 从 config.yaml 的当前配置读取；provider 未配置时按 openai（OpenAI 兼容协议）处理。
     pub fn from_config(config: &ConfigFile) -> Self {
+        let profile = config.active_ai_profile();
         Self {
-            provider: config
-                .ai_provider
-                .clone()
+            profile_id: profile.id,
+            provider: profile
+                .provider
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "openai".into()),
-            base_url: config.ai_base_url.clone().filter(|s| !s.trim().is_empty()),
-            model: config
-                .ai_model
-                .clone()
+            base_url: profile.base_url.filter(|s| !s.trim().is_empty()),
+            model: profile
+                .model
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default(),
         }
@@ -261,7 +273,7 @@ pub fn spawn_chat(
     let conn = AiConn {
         provider: cfg.provider.clone(),
         base_url: cfg.base_url.clone(),
-        key: get_key(),
+        key: get_key(&cfg.profile_id),
     };
     let model = cfg.model.clone();
     let cwd = cwd.to_string();
@@ -342,7 +354,7 @@ pub fn spawn_probe(cfg: &AiConfig) -> Receiver<ProbeEvent> {
     let provider = cfg.provider.clone();
     let base_url = cfg.base_url.clone();
     let model = cfg.model.clone();
-    let key = get_key();
+    let key = get_key(&cfg.profile_id);
     let spawned = std::thread::Builder::new()
         .name("csman-ai-probe".into())
         .spawn(move || {
@@ -669,7 +681,9 @@ mod tests {
         assert!(cfg.base_url.is_none());
         // 没模型名不就绪
         assert!(!cfg.ready(true));
+        assert_eq!(cfg.profile_id, DEFAULT_AI_PROFILE_ID);
         let cfg = AiConfig {
+            profile_id: "p2".into(),
             provider: "openai".into(),
             base_url: None,
             model: "gpt-4o-mini".into(),
@@ -678,11 +692,19 @@ mod tests {
         assert!(cfg.ready(true));
         // ollama 不需要 key
         let cfg = AiConfig {
+            profile_id: "p3".into(),
             provider: "ollama".into(),
             base_url: None,
             model: "qwen3".into(),
         };
         assert!(cfg.ready(false));
+    }
+
+    #[test]
+    fn profile_keys_use_isolated_ids() {
+        assert_eq!(key_id(""), "api-key");
+        assert_eq!(key_id(DEFAULT_AI_PROFILE_ID), "api-key");
+        assert_eq!(key_id("p2"), "api-key-p2");
     }
 
     #[test]

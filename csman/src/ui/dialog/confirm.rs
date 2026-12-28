@@ -42,7 +42,10 @@ pub(super) fn confirm(
     // 放弃修改是丢输入，AI 命令确认自带说明，都不显示
     if !matches!(
         kind,
-        ConfirmKind::RunScript { .. } | ConfirmKind::DiscardForm | ConfirmKind::AiRunCommand
+        ConfirmKind::RunScript { .. }
+            | ConfirmKind::DiscardForm
+            | ConfirmKind::AiRunCommand
+            | ConfirmKind::AiDeleteProfile(_)
     ) {
         body = body.child(
             div()
@@ -237,6 +240,15 @@ fn confirm_message(app: &CsmanApp, kind: ConfirmKind) -> String {
                 .filter(|title| !title.trim().is_empty())
                 .unwrap_or_else(|| t("ai.panel.new_session").to_string());
             tf("dialog.confirm.ai_delete_session", &[("name", &name)])
+        }
+        ConfirmKind::AiDeleteProfile(index) => {
+            let name = app
+                .config
+                .effective_ai_profiles()
+                .get(index)
+                .map(CsmanApp::ai_profile_name)
+                .unwrap_or_else(|| t("settings.ai.profile_unnamed").to_string());
+            tf("dialog.confirm.ai_delete_profile", &[("name", &name)])
         }
         ConfirmKind::DiscardForm => t("dialog.confirm.discard_form").into(),
     }

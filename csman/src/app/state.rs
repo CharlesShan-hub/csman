@@ -108,6 +108,8 @@ pub enum ConfirmKind {
     AiRunCommand,
     /// 删除 AI 会话（目标会话 id）。
     AiDeleteSession(i64),
+    /// 删除 AI 配置（目标配置下标）。
+    AiDeleteProfile(usize),
 }
 
 /// 备忘录子页面状态：阅读某条，或编辑（Some = 改已有，None = 新建）。
@@ -131,6 +133,8 @@ pub enum MenuKind {
     AiSessions,
     /// AI 面板输入区的 Agent / Chat 模式切换菜单。
     AiMode,
+    /// AI 面板输入区的配置切换菜单（行尾对应当前生效配置）。
+    AiProfiles,
 }
 
 pub struct MenuState {
@@ -170,6 +174,7 @@ pub struct AiChat {
 
 /// 设置页 AI 卡片的输入框（进入该页时按当前配置懒创建）。
 pub struct AiSettingsInputs {
+    pub name: Entity<TextInput>,
     pub model: Entity<TextInput>,
     pub base_url: Entity<TextInput>,
     pub key: Entity<TextInput>,

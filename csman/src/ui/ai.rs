@@ -354,8 +354,16 @@ fn assistant_actions(
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, _, _, cx| {
-                crate::actions::copy_text(cx, &text);
-                this.show_toast(true, t("common.copied"), cx);
+                let ok = crate::actions::copy_text(cx, &text);
+                this.show_toast(
+                    ok,
+                    t(if ok {
+                        "common.copied"
+                    } else {
+                        "ai.panel.copy_failed"
+                    }),
+                    cx,
+                );
             })),
     )
     .child(
@@ -420,8 +428,16 @@ fn error_line(message: &str, cx: &Context<CsmanApp>) -> Stateful<Div> {
         .on_click(cx.listener({
             let value = message.clone();
             move |this, _, _, cx| {
-                crate::actions::copy_text(cx, &value);
-                this.show_toast(true, t("common.copied"), cx);
+                let ok = crate::actions::copy_text(cx, &value);
+                this.show_toast(
+                    ok,
+                    t(if ok {
+                        "common.copied"
+                    } else {
+                        "ai.panel.copy_failed"
+                    }),
+                    cx,
+                );
             }
         }))
         .child(
@@ -471,6 +487,10 @@ fn input_bar(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> Div {
                 .pb(px(6.))
                 .pt(px(2.))
                 .child(mode_pill(mode, cx))
+                .child(profile_pill(
+                    CsmanApp::ai_profile_name(&app.config.active_ai_profile()),
+                    cx,
+                ))
                 .child(div().flex_1())
                 .child(
                     div()
@@ -542,6 +562,46 @@ fn mode_pill(mode: AiMode, cx: &mut Context<CsmanApp>) -> impl IntoElement {
             MouseButton::Left,
             cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 this.open_menu(MenuKind::AiMode, 0, event.position.x, event.position.y);
+                cx.notify();
+            }),
+        )
+}
+
+/// 配置切换 pill：显示当前 AI 配置名，点击弹出配置切换菜单。
+fn profile_pill(name: String, cx: &mut Context<CsmanApp>) -> impl IntoElement {
+    div()
+        .id("ai-profile-pill")
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(24.))
+        .px(px(7.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .hover(|style| style.bg(color(CARD_HOVER)))
+        .child(widgets::icon("settings", 12., 0.6))
+        .child(
+            div()
+                .max_w(px(110.))
+                .truncate()
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(widgets::text_color(TEXT))
+                .child(name),
+        )
+        .child(widgets::icon("chevron-down", 10., 0.4))
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            this.hint = if *hovered {
+                t("ai.panel.profile_hint").to_string()
+            } else {
+                String::new()
+            };
+            cx.notify();
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                this.open_menu(MenuKind::AiProfiles, 0, event.position.x, event.position.y);
                 cx.notify();
             }),
         )

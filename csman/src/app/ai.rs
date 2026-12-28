@@ -6,8 +6,8 @@ use std::time::Duration;
 use gpui::{AppContext, Context, px};
 
 use crate::infra::ai::{self, AiConfig, AiEvent, AiMessage, AiMode, AiRole, ProbeEvent};
-use crate::infra::i18n::t;
-use crate::model::{AiMessageRecord, AiSessionRecord};
+use crate::infra::i18n::{t, tf};
+use crate::model::{AiMessageRecord, AiProfile, AiSessionRecord};
 use crate::ui::input::{InputSubmit, TextInput};
 
 use super::{AiChat, AiSettingsInputs, ConfirmKind, CsmanApp, Overlay};
@@ -203,20 +203,123 @@ impl CsmanApp {
         self.refresh_ai_input_placeholder(cx);
         cx.notify();
     }
+    /// 配置的展示名：自定义名称 → 模型名 → 「未命名配置」。
+    pub fn ai_profile_name(profile: &AiProfile) -> String {
+        let name = profile.name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+        if let Some(model) = profile
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+        {
+            return model.to_string();
+        }
+        t("settings.ai.profile_unnamed").to_string()
+    }
+
+    /// 切换当前生效的 AI 配置（在途请求不受影响，下一次发送生效）。
+    pub fn switch_ai_profile(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(profile) = self.config.effective_ai_profiles().get(index).cloned() else {
+            return;
+        };
+        if self.config.active_ai_profile().id == profile.id {
+            return;
+        }
+        self.config.ensure_ai_profiles();
+        self.config.ai_active_profile = Some(profile.id);
+        self.config.sync_legacy_ai_fields();
+        self.persist_config();
+        self.ai_settings_inputs = None;
+        self.ai_probe.running = false;
+        self.ai_probe.result = None;
+        cx.notify();
+    }
+
+    /// 设置页：新建一套 AI 配置并立即切为当前配置。
+    pub fn create_ai_profile(&mut self, cx: &mut Context<Self>) {
+        self.config.ensure_ai_profiles();
+        let mut number = self.config.ai_profiles.len() + 1;
+        let id = loop {
+            let candidate = format!("p{number}");
+            if !self.config.ai_profiles.iter().any(|profile| profile.id == candidate) {
+                break candidate;
+            }
+            number += 1;
+        };
+        let name_index = (self.config.ai_profiles.len() + 1).to_string();
+        let name = tf("settings.ai.new_profile_name", &[("index", &name_index)]);
+        self.config.ai_profiles.push(AiProfile {
+            id: id.clone(),
+            name,
+            provider: Some("openai".into()),
+            base_url: None,
+            model: None,
+        });
+        self.config.ai_active_profile = Some(id);
+        self.config.sync_legacy_ai_fields();
+        self.persist_config();
+        self.ai_settings_inputs = None;
+        self.ai_probe.running = false;
+        self.ai_probe.result = None;
+        self.show_toast(true, t("settings.ai.profile_created"), cx);
+        cx.notify();
+    }
+
+    /// 设置页：更新当前配置的服务商。
+    pub fn set_ai_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
+        self.config.ensure_ai_profiles();
+        let index = self.config.active_ai_profile_index();
+        self.config.ai_profiles[index].provider = Some(provider.to_string());
+        self.config.sync_legacy_ai_fields();
+        self.ai_probe.running = false;
+        self.ai_probe.result = None;
+        self.persist_config();
+        self.show_toast(true, t("settings.ai.saved"), cx);
+        cx.notify();
+    }
+
+    /// 设置页：删除指定 AI 配置及其凭据库 API key（至少保留一套）。
+    pub fn delete_ai_profile(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.config.ensure_ai_profiles();
+        if self.config.ai_profiles.len() <= 1 || index >= self.config.ai_profiles.len() {
+            return;
+        }
+        let removed = self.config.ai_profiles.remove(index);
+        ai::delete_key(&removed.id);
+        if self.config.ai_active_profile.as_deref() == Some(removed.id.as_str()) {
+            self.config.ai_active_profile =
+                self.config.ai_profiles.first().map(|profile| profile.id.clone());
+        }
+        self.config.sync_legacy_ai_fields();
+        self.persist_config();
+        self.ai_settings_inputs = None;
+        self.ai_probe.running = false;
+        self.ai_probe.result = None;
+        self.show_toast(true, t("settings.ai.profile_deleted"), cx);
+        cx.notify();
+    }
+
     /// 懒创建设置页 AI 卡片的输入框（按当前配置填充；key 不回填明文，只记存在快照）。
     pub fn ensure_ai_settings_inputs(&mut self, cx: &mut Context<Self>) {
         if self.ai_settings_inputs.is_some() {
             return;
         }
-        let model = self.config.ai_model.clone().unwrap_or_default();
-        let base_url = self.config.ai_base_url.clone().unwrap_or_default();
-        let has_key = ai::has_key();
+        let profile = self.config.active_ai_profile();
+        let name = profile.name.clone();
+        let model = profile.model.clone().unwrap_or_default();
+        let base_url = profile.base_url.clone().unwrap_or_default();
+        let has_key = ai::has_key(&profile.id);
+        let name_input = cx.new(|cx| TextInput::new(t("settings.ai.name_placeholder"), name, cx));
         let model_input =
             cx.new(|cx| TextInput::new(t("ai.settings.model_placeholder"), model, cx));
         let base_url_input =
             cx.new(|cx| TextInput::new(t("ai.settings.base_url_placeholder"), base_url, cx));
         let key_input = cx.new(|cx| TextInput::new(t("ai.settings.key_placeholder"), "", cx));
         self.ai_settings_inputs = Some(AiSettingsInputs {
+            name: name_input,
             model: model_input,
             base_url: base_url_input,
             key: key_input,
@@ -224,11 +327,12 @@ impl CsmanApp {
         });
     }
 
-    /// 设置页 AI 卡片：保存模型名与自定义地址（留空字段 = 清除）。
+    /// 设置页 AI 卡片：保存配置名、模型名与自定义地址（留空字段 = 清除）。
     pub fn save_ai_model_settings(&mut self, cx: &mut Context<Self>) {
         let Some(inputs) = self.ai_settings_inputs.as_ref() else {
             return;
         };
+        let name = inputs.name.read(cx).content().trim().to_string();
         let model = inputs.model.read(cx).content().trim().to_string();
         let base_url = inputs.base_url.read(cx).content().trim().to_string();
         // 两栏填反自动纠正（URL 填进模型栏 / 模型填进地址栏）；非法地址拒绝保存
@@ -237,13 +341,18 @@ impl CsmanApp {
             self.show_toast(false, t("settings.ai.bad_base_url"), cx);
             return;
         }
-        self.config.ai_model = (!model.is_empty()).then_some(model);
-        self.config.ai_base_url = (!base_url.is_empty()).then_some(base_url);
+        self.config.ensure_ai_profiles();
+        let index = self.config.active_ai_profile_index();
+        let profile = &mut self.config.ai_profiles[index];
+        profile.name = name;
+        profile.model = (!model.is_empty()).then_some(model);
+        profile.base_url = (!base_url.is_empty()).then_some(base_url);
+        self.config.sync_legacy_ai_fields();
         self.persist_config();
         self.show_toast(true, t("settings.ai.saved"), cx);
     }
 
-    /// 设置页 AI 卡片：保存 API key（只写系统凭据库，保存后清空输入框）。
+    /// 设置页 AI 卡片：保存当前配置的 API key（只写系统凭据库，保存后清空输入框）。
     pub fn save_ai_key(&mut self, cx: &mut Context<Self>) {
         let Some(value) = self.ai_settings_inputs.as_ref().and_then(|inputs| {
             let text = inputs.key.read(cx).content().trim().to_string();
@@ -252,7 +361,8 @@ impl CsmanApp {
             self.show_toast(false, t("settings.ai.key_empty"), cx);
             return;
         };
-        if let Err(message) = ai::set_key(&value) {
+        let profile_id = AiConfig::from_config(&self.config).profile_id;
+        if let Err(message) = ai::set_key(&profile_id, &value) {
             self.show_toast(false, message, cx);
             return;
         }
@@ -264,9 +374,12 @@ impl CsmanApp {
         self.show_toast(true, t("settings.ai.key_saved"), cx);
     }
 
-    /// 设置页 AI 卡片：从系统凭据库删除 API key。
+    /// 设置页 AI 卡片：从系统凭据库删除当前配置的 API key。
     pub fn clear_ai_key(&mut self, cx: &mut Context<Self>) {
-        ai::delete_key();
+        let profile_id = AiConfig::from_config(&self.config).profile_id;
+        ai::delete_key(&profile_id);
+        self.ai_probe.running = false;
+        self.ai_probe.result = None;
         if let Some(inputs) = self.ai_settings_inputs.as_mut() {
             inputs.has_key = false;
         }
@@ -281,7 +394,7 @@ impl CsmanApp {
         // 输入框里的模型 / 地址先保存，保证测试的是界面上的最新值
         self.save_ai_model_settings(cx);
         let cfg = AiConfig::from_config(&self.config);
-        if !cfg.ready(ai::has_key()) {
+        if !cfg.ready(ai::has_key(&cfg.profile_id)) {
             self.ai_probe.running = false;
             self.ai_probe.result = Some((false, t("ai.panel.not_ready").to_string()));
             cx.notify();
@@ -407,7 +520,7 @@ impl CsmanApp {
             return;
         }
         let cfg = AiConfig::from_config(&self.config);
-        if !cfg.ready(ai::has_key()) {
+        if !cfg.ready(ai::has_key(&cfg.profile_id)) {
             chat.error = Some(t("ai.panel.not_ready").to_string());
             cx.notify();
             return;

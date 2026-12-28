@@ -3,8 +3,9 @@
 //! 三个工具，权限分级：
 //! - `read_file` / `list_dir`：只读，自动执行；
 //! - `run_command`：经系统 shell 真实执行命令，只读白名单命令（ls / cat / git status 等
-//!   查看类）自动执行，其余必须经 GUI 确认弹窗放行后才会运行，
-//!   工作目录固定为当前选中项目（AI 线程内执行，输出截断后回传模型）。
+//!   查看类）自动执行，其余或涉及 `.env` / 私钥 / 凭据 / token 等敏感文件的命令必须经
+//!   GUI 确认弹窗放行后才会运行，工作目录固定为当前选中项目（AI 线程内执行，输出截断后
+//!   回传模型）。
 //!
 //! 凭据红线：工具输出不做任何密钥解引用，`secret get` 类命令的产物会原样进入
 //! 对话上下文——由系统提示词约束模型不要主动请求此类命令。
@@ -33,6 +34,11 @@ const LISTING_CAP: usize = 500;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 /// 二进制嗅探的采样长度。
 const SNIFF_LEN: usize = 8192;
+/// 与 GUI 同目录的 CLI 文件名。
+#[cfg(windows)]
+const CLI_BIN_NAME: &str = "csman-cli.exe";
+#[cfg(not(windows))]
+const CLI_BIN_NAME: &str = "csman-cli";
 
 /// 一次工具执行的产物：`content` 回传模型，`display` 给聊天面板（已截断）。
 pub struct ToolOutcome {
@@ -206,6 +212,14 @@ pub fn run_shell(command: &str, cwd: &str) -> (bool, String) {
         return (false, tf("ai.tool.bad_cwd", &[("path", cwd)]).to_string());
     }
     let mut cmd = shell_command(command);
+    let inherited_path = std::env::var_os("PATH");
+    let exe = std::env::current_exe().ok();
+    if let Some(path) = path_with_sibling_cli(
+        exe.as_deref().and_then(Path::parent),
+        inherited_path.as_deref(),
+    ) {
+        cmd.env("PATH", path);
+    }
     cmd.current_dir(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -304,6 +318,54 @@ const FIND_DANGEROUS_ARGS: &[&str] = &[
 /// fd 的执行类参数。
 const FD_DANGEROUS_ARGS: &[&str] = &["-x", "--exec", "-X", "--exec-batch"];
 
+/// 敏感目录：只读命令指向其中内容或目录本身都要回退确认。
+const SENSITIVE_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure"];
+/// 敏感文件名（小写精确匹配）。
+const SENSITIVE_FILES: &[&str] = &[
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "_netrc",
+    ".git-credentials",
+    ".htpasswd",
+    ".pgpass",
+    ".my.cnf",
+    ".dockercfg",
+    ".vault-token",
+    ".terraformrc",
+    ".credentials",
+    ".credentials.json",
+    ".secrets",
+    ".token",
+    "credentials.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "secrets.json",
+    "auth.json",
+    "token.txt",
+    "token.json",
+    "access_token",
+    "access_token.txt",
+    "access_token.json",
+    "refresh_token",
+    "refresh_token.txt",
+    "refresh_token.json",
+    "auth_token",
+    "auth_token.txt",
+    "auth_token.json",
+];
+/// 敏感扩展名（私钥 / 证书库 / token 文件，含通配符写法如 `"*.pem"`）。
+const SENSITIVE_SUFFIXES: &[&str] = &[
+    ".pem", ".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore", ".kdbx", ".p8", ".token",
+];
+/// 常见 SSH 私钥文件名前缀（`id_rsa`、`id_rsa.pub`、`id_ed25519_old` 等）。
+const SENSITIVE_KEY_PREFIXES: &[&str] = &["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"];
+/// 不读取文件的只读命令：`echo .env` 之类的纯文本输出不做敏感路径检查。
+const NON_FILE_COMMANDS: &[&str] = &[
+    "echo", "printf", "date", "cal", "env", "printenv", "whoami", "id", "groups", "hostname",
+    "uname", "uptime", "ps", "tasklist", "which", "where", "whereis", "pwd", "ver", "vol",
+];
+
 /// run_command 的免确认判定：整条命令（含管道、多段）全部落在只读白名单内才免确认。
 /// 保守取向：重定向到普通文件、命令替换（$() / 反引号 / 进程替换）、sudo 前缀、
 /// find / fd 的执行类参数、sort -o、git 与 csman-cli 的非只读子命令，一律回退弹窗确认。
@@ -372,6 +434,13 @@ fn segment_is_readonly(segment: &str) -> bool {
         return false;
     }
     let name = command_name(tokens[0]);
+    if !NON_FILE_COMMANDS.contains(&name)
+        && tokens[1..]
+            .iter()
+            .any(|token| token_touches_sensitive_path(token))
+    {
+        return false;
+    }
     match name {
         "git" => git_readonly(&tokens[1..]),
         "csman-cli" => csman_cli_readonly(&tokens[1..]),
@@ -402,6 +471,53 @@ fn command_name(token: &str) -> &str {
     token.rsplit(['/', '\\']).next().unwrap_or(token)
 }
 
+/// 命令参数是否指向敏感文件 / 目录（`.env`、私钥、凭据、token 等）。
+/// 保守识别：命中即放弃免确认，交由弹窗让用户决定；搜索关键词（如 `grep token`）不误伤。
+fn token_touches_sensitive_path(token: &str) -> bool {
+    let normalized = token.replace('\\', "/").to_ascii_lowercase();
+    normalized.split(['/', ':', '=', ',']).any(|fragment| {
+        let fragment = fragment.trim_matches(|ch: char| {
+            !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '*' | '?'))
+        });
+        is_sensitive_fragment(fragment)
+    })
+}
+
+/// 单个路径片段是否为敏感文件名 / 目录名。
+fn is_sensitive_fragment(fragment: &str) -> bool {
+    if fragment.is_empty() {
+        return false;
+    }
+    if SENSITIVE_DIRS.contains(&fragment) || SENSITIVE_FILES.contains(&fragment) {
+        return true;
+    }
+    // .env / .env.local / .env.production / prod.env / foo.env.local
+    if fragment.starts_with(".env") || fragment.ends_with(".env") || fragment.contains(".env.") {
+        return true;
+    }
+    // `.*`、`.e*` 这类点文件通配可能扫到隐藏的敏感文件
+    if fragment.starts_with('.') && (fragment.contains('*') || fragment.contains('?')) {
+        return true;
+    }
+    if SENSITIVE_SUFFIXES
+        .iter()
+        .any(|suffix| fragment.ends_with(suffix))
+    {
+        return true;
+    }
+    if SENSITIVE_KEY_PREFIXES.iter().any(|prefix| {
+        fragment
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    }) {
+        return true;
+    }
+    // foo_token / foo_token.txt / foo_token.json；避免误伤 token.rs、tokenizer.md
+    fragment.ends_with("_token")
+        || fragment.ends_with("_token.txt")
+        || fragment.ends_with("_token.json")
+}
+
 /// git 只读子命令判断；裸 `git` 进交互模式不放行，`stash list` 只读、其余 stash 子命令写状态。
 fn git_readonly(args: &[&str]) -> bool {
     let Some(sub) = args.first() else {
@@ -420,6 +536,7 @@ fn csman_cli_readonly(args: &[&str]) -> bool {
         "project" => matches!(args.get(1).copied(), Some("list" | "show")),
         "note" => matches!(args.get(1).copied(), Some("list" | "show")),
         "language" => args.get(1) == Some(&"list"),
+        "setting" | "group" | "resource" => args.get(1) == Some(&"list"),
         "backup" => args.get(1) == Some(&"info"),
         _ => false,
     }
@@ -526,6 +643,22 @@ fn format_bytes(size: u64) -> String {
     }
 }
 
+/// 若 GUI 同目录存在 `csman-cli`，把该目录放到 PATH 最前，避免命中 PATH 中的旧版 CLI。
+fn path_with_sibling_cli(
+    cli_dir: Option<&Path>,
+    current: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
+    let dir = cli_dir?;
+    if !dir.join(CLI_BIN_NAME).is_file() {
+        return None;
+    }
+    let mut entries = vec![dir.to_path_buf()];
+    if let Some(current) = current {
+        entries.extend(std::env::split_paths(current));
+    }
+    std::env::join_paths(entries).ok()
+}
+
 /// 平台 shell：类 Unix 走 sh -c，Windows 走 cmd /C。
 #[cfg(unix)]
 fn shell_command(command: &str) -> Command {
@@ -563,6 +696,22 @@ mod tests {
     }
 
     #[test]
+    fn sibling_cli_dir_is_prepended_to_path() {
+        let dir = std::env::temp_dir().join(format!("csman-ai-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(CLI_BIN_NAME), b"").unwrap();
+        let existing = std::env::join_paths([std::env::temp_dir()]).unwrap();
+        let joined = path_with_sibling_cli(Some(&dir), Some(&existing)).expect("应注入同目录 CLI");
+        assert_eq!(std::env::split_paths(&joined).next().unwrap(), dir);
+        assert!(path_with_sibling_cli(None, Some(&existing)).is_none());
+        let empty_dir = dir.join("empty");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        assert!(path_with_sibling_cli(Some(&empty_dir), Some(&existing)).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn readonly_shell_commands_run_without_confirmation() {
         let commands = [
             "ls",
@@ -589,6 +738,9 @@ mod tests {
             "csman-cli --version",
             "csman-cli project list",
             "csman-cli note show pkm 标题",
+            "csman-cli setting list",
+            "csman-cli group list",
+            "csman-cli resource list --project pkm",
             "dir /b",      // windows cmd 只读内置
             "/bin/ls -la", // 带路径取 basename
         ];
@@ -614,6 +766,9 @@ mod tests {
             "git stash pop",
             "csman-cli project add",
             "csman-cli secret get db",
+            "csman-cli setting set language en-US",
+            "csman-cli group remove demo --yes",
+            "csman-cli resource add site docs --project demo --url https://example.com",
             "csman-cli backup create",
             "find . -delete",
             "find . -name \"*.tmp\" -exec rm {} \\;",
@@ -632,6 +787,75 @@ mod tests {
         ];
         for command in commands {
             assert!(!is_readonly_shell_command(command), "应弹确认：{command}");
+        }
+    }
+
+    #[test]
+    fn sensitive_file_commands_require_confirmation() {
+        let commands = [
+            "cat .env",
+            "cat .env.local",
+            "cat .env.example",
+            "cat prod.env",
+            "cat foo.env.local",
+            "head -n 20 ./config/.env.production",
+            "type .env",
+            "ls .env*",
+            "cat .env*",
+            "cat .*", // 通配可能扫到隐藏敏感文件
+            "cat \"my project/.env\"",
+            "grep -rn API_KEY .env",
+            "git diff -- .env",
+            "git show HEAD:.env",
+            "cat ~/.ssh/id_rsa",
+            "cat \"/home/me/.ssh/config\"",
+            "ls .ssh",
+            "cat id_rsa",
+            "cat id_ed25519.pub",
+            "cat .aws/credentials",
+            "cat /home/me/.aws/credentials",
+            "cat \".aws/config\"",
+            "cat .kube/config",
+            "cat .docker/config.json",
+            "cat server.pem",
+            "cat cert.key",
+            "cat keystore.p12",
+            "cat fullchain.pfx",
+            "type %USERPROFILE%\\.ssh\\id_ed25519",
+            "cat C:\\Users\\me\\.aws\\credentials",
+            "find . -name \"*.pem\"",
+            "cat .npmrc",
+            "cat .netrc",
+            "cat .git-credentials",
+            "cat .vault-token",
+            "cat credentials.json",
+            "cat secrets.yaml",
+            "cat token.txt",
+            "cat access_token.json",
+            "cat api_token",
+            "cat .token",
+        ];
+        for command in commands {
+            assert!(!is_readonly_shell_command(command), "应弹确认：{command}");
+        }
+    }
+
+    #[test]
+    fn ordinary_readonly_commands_not_blocked_by_sensitive_check() {
+        let commands = [
+            "cat README.md",
+            "cat src/token.rs",
+            "cat src/credentials.rs",
+            "cat docs/environment.md",
+            "grep -rn token src/",
+            "grep -rn API_KEY src/",
+            "echo .env",
+            "printf .env",
+            "git log --oneline -5",
+            "find . -name \"*.md\"",
+        ];
+        for command in commands {
+            assert!(is_readonly_shell_command(command), "应免确认：{command}");
         }
     }
 

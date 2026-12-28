@@ -15,6 +15,24 @@ pub fn is_archive_group(name: &str) -> bool {
 
 // ---------- 配置 ----------
 
+/// 默认 AI 配置 id；兼容旧版单配置，其 API key 沿用凭据库里的 `api-key`。
+pub const DEFAULT_AI_PROFILE_ID: &str = "default";
+
+/// 一套 AI 接口配置（服务商 / 模型 / 自定义地址）；API key 按 id 单独存系统凭据库。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct AiProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
 #[derive(Default, Clone, Deserialize)]
 pub struct ConfigFile {
     #[serde(default)]
@@ -58,6 +76,12 @@ pub struct ConfigFile {
     /// AI 侧边栏：模型名（如 gpt-4o-mini、deepseek-chat）。
     #[serde(default)]
     pub ai_model: Option<String>,
+    /// AI 多套配置列表；为空时按旧版 ai_provider / ai_model / ai_base_url 视为默认配置。
+    #[serde(default)]
+    pub ai_profiles: Vec<AiProfile>,
+    /// 当前生效的 AI 配置 id（缺省取第一套）。
+    #[serde(default)]
+    pub ai_active_profile: Option<String>,
     #[serde(default)]
     pub row_actions: BTreeMap<String, bool>,
     #[serde(default)]
@@ -71,6 +95,71 @@ pub struct ConfigFile {
 }
 
 impl ConfigFile {
+    /// 有效的 AI 配置列表：显式列表优先，否则把旧版单配置视为默认配置。
+    pub fn effective_ai_profiles(&self) -> Vec<AiProfile> {
+        let source: Vec<AiProfile> = if self.ai_profiles.is_empty() {
+            vec![AiProfile {
+                id: DEFAULT_AI_PROFILE_ID.to_string(),
+                name: String::new(),
+                provider: self.ai_provider.clone(),
+                base_url: self.ai_base_url.clone(),
+                model: self.ai_model.clone(),
+            }]
+        } else {
+            self.ai_profiles.clone()
+        };
+        normalize_ai_profiles(source)
+    }
+
+    /// 把生效的配置列表落实到 `ai_profiles`（首次编辑 / 保存前调用）。
+    pub fn ensure_ai_profiles(&mut self) {
+        self.ai_profiles = self.effective_ai_profiles();
+        let active_exists = self.ai_active_profile.as_deref().is_some_and(|id| {
+            let id = id.trim();
+            self.ai_profiles.iter().any(|profile| profile.id == id)
+        });
+        if !active_exists {
+            self.ai_active_profile = self.ai_profiles.first().map(|profile| profile.id.clone());
+        }
+    }
+
+    /// 当前生效的 AI 配置（未设置 / id 失效时回退到第一套）。
+    pub fn active_ai_profile(&self) -> AiProfile {
+        let profiles = self.effective_ai_profiles();
+        let active_id = self.active_ai_profile_id(&profiles);
+        profiles
+            .into_iter()
+            .find(|profile| profile.id == active_id)
+            .expect("ai profiles is never empty")
+    }
+
+    /// 当前生效配置在 `ai_profiles` 中的下标；调用前需先 `ensure_ai_profiles`。
+    pub fn active_ai_profile_index(&self) -> usize {
+        let active_id = self.ai_active_profile.as_deref().map(str::trim).unwrap_or("");
+        self.ai_profiles
+            .iter()
+            .position(|profile| profile.id == active_id)
+            .unwrap_or(0)
+    }
+
+    /// 把当前生效配置同步回旧版单配置字段，保持旧版本 / 旧逻辑可读。
+    pub fn sync_legacy_ai_fields(&mut self) {
+        let active = self.active_ai_profile();
+        self.ai_provider = active.provider;
+        self.ai_base_url = active.base_url;
+        self.ai_model = active.model;
+    }
+
+    fn active_ai_profile_id(&self, profiles: &[AiProfile]) -> String {
+        let wanted = self.ai_active_profile.as_deref().map(str::trim).unwrap_or("");
+        profiles
+            .iter()
+            .find(|profile| profile.id == wanted)
+            .or_else(|| profiles.first())
+            .map(|profile| profile.id.clone())
+            .unwrap_or_else(|| DEFAULT_AI_PROFILE_ID.to_string())
+    }
+
     pub fn appearance(&self) -> String {
         match self.appearance.as_deref().unwrap_or("dark") {
             mode @ ("light" | "system" | "dark") => mode.to_string(),
@@ -183,6 +272,78 @@ pub fn rename_hidden_project(old_name: &str, new_name: &str) -> Result<bool, Str
     Ok(true)
 }
 
+fn nonempty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// 读改写 config.yaml 的公共入口（内有写锁，保留未知字段）。
+fn update_config(mut change: impl FnMut(&mut ConfigFile)) -> Result<(), String> {
+    let _lock = super::write::lock_writes()?;
+    let path = config_path();
+    let mut config: ConfigFile = super::files::read_yaml(&path)?;
+    change(&mut config);
+    save_config_unlocked(&config)
+}
+
+/// 保存界面语言；None 清除（回落默认语言）。
+pub fn save_language_setting(code: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.language = nonempty(code))
+}
+
+/// 保存外观模式（dark / light / system）；空值清除。
+pub fn save_appearance(mode: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.appearance = nonempty(mode))
+}
+
+/// 保存主题名（具体主题名查表由调用方校验）；空值清除。
+pub fn save_theme(name: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.theme = nonempty(name))
+}
+
+/// 保存网络代理设置；空值清除（恢复自动探测）。
+pub fn save_proxy(value: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.proxy = nonempty(value))
+}
+
+/// 保存默认编辑器名；空值清除（回落默认）。
+pub fn save_default_editor(name: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.editor = nonempty(name))
+}
+
+/// 保存默认终端名；空值清除（回落平台默认）。
+pub fn save_default_terminal(name: Option<&str>) -> Result<(), String> {
+    update_config(|config| config.terminal = nonempty(name))
+}
+
+/// 分组改名：同步 config.yaml 的 groups / collapsed_groups / hidden_groups。
+pub fn rename_group_config(old: &str, new: &str) -> Result<(), String> {
+    update_config(|config| {
+        for list in [
+            &mut config.groups,
+            &mut config.collapsed_groups,
+            &mut config.hidden_groups,
+        ] {
+            for group in list.iter_mut() {
+                if group == old {
+                    *group = new.to_string();
+                }
+            }
+        }
+    })
+}
+
+/// 解散分组：从 config.yaml 移除该组及折叠 / 隐藏标记。
+pub fn remove_group_config(group: &str) -> Result<(), String> {
+    update_config(|config| {
+        config.groups.retain(|g| g != group);
+        config.collapsed_groups.retain(|g| g != group);
+        config.hidden_groups.retain(|g| g != group);
+    })
+}
+
 fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     let dir = config_dir();
     fs::create_dir_all(&dir).map_err(|e| {
@@ -209,16 +370,22 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
         Value::String("groups".into()),
         string_sequence(&config.groups),
     );
-    set_string(map, "appearance", &config.appearance);
-    set_string(map, "theme", &config.theme);
-    set_string(map, "language", &config.language);
-    set_string(map, "proxy", &config.proxy);
-    set_string(map, "ai_provider", &config.ai_provider);
-    set_string(map, "ai_base_url", &config.ai_base_url);
-    set_string(map, "ai_model", &config.ai_model);
-    set_string(map, "logo", &config.logo);
-    set_string(map, "editor", &config.editor);
-    set_string(map, "terminal", &config.terminal);
+    set_optional_string(map, "appearance", &config.appearance);
+    set_optional_string(map, "theme", &config.theme);
+    set_optional_string(map, "language", &config.language);
+    set_optional_string(map, "proxy", &config.proxy);
+    set_optional_string(map, "ai_provider", &config.ai_provider);
+    set_optional_string(map, "ai_base_url", &config.ai_base_url);
+    set_optional_string(map, "ai_model", &config.ai_model);
+    set_or_remove(
+        map,
+        "ai_profiles",
+        (!config.ai_profiles.is_empty()).then(|| ai_profiles_value(&config.ai_profiles)),
+    );
+    set_optional_string(map, "ai_active_profile", &config.ai_active_profile);
+    set_optional_string(map, "logo", &config.logo);
+    set_optional_string(map, "editor", &config.editor);
+    set_optional_string(map, "terminal", &config.terminal);
 
     set_or_remove(
         map,
@@ -275,10 +442,80 @@ fn save_config_unlocked(config: &ConfigFile) -> Result<(), String> {
     })
 }
 
-fn set_string(map: &mut serde_yaml::Mapping, key: &str, value: &Option<String>) {
-    if let Some(text) = value {
-        map.insert(Value::String(key.to_string()), Value::String(text.clone()));
-    }
+/// None 会删掉旧键，保证清空字段 / 删除配置后不会残留旧值。
+fn set_optional_string(map: &mut serde_yaml::Mapping, key: &str, value: &Option<String>) {
+    set_or_remove(
+        map,
+        key,
+        value.as_ref().map(|text| Value::String(text.clone())),
+    );
+}
+
+fn ai_profiles_value(profiles: &[AiProfile]) -> Value {
+    Value::Sequence(
+        profiles
+            .iter()
+            .map(|profile| {
+                let mut item = serde_yaml::Mapping::new();
+                item.insert(
+                    Value::String("id".into()),
+                    Value::String(profile.id.clone()),
+                );
+                if !profile.name.is_empty() {
+                    item.insert(
+                        Value::String("name".into()),
+                        Value::String(profile.name.clone()),
+                    );
+                }
+                for (key, value) in [
+                    ("provider", &profile.provider),
+                    ("base_url", &profile.base_url),
+                    ("model", &profile.model),
+                ] {
+                    if let Some(text) = value {
+                        item.insert(
+                            Value::String(key.into()),
+                            Value::String(text.clone()),
+                        );
+                    }
+                }
+                Value::Mapping(item)
+            })
+            .collect(),
+    )
+}
+
+/// 规整配置列表：补齐缺失 id、去重、裁剪空白，并把空字段视为未设置。
+fn normalize_ai_profiles(profiles: Vec<AiProfile>) -> Vec<AiProfile> {
+    let mut used = BTreeSet::new();
+    profiles
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut profile)| {
+            let mut base = profile.id.trim().to_string();
+            if base.is_empty() {
+                base = format!("p{}", index + 1);
+            }
+            let mut id = base.clone();
+            let mut suffix = 1;
+            while !used.insert(id.clone()) {
+                suffix += 1;
+                id = format!("{base}-{suffix}");
+            }
+            profile.id = id;
+            profile.name = profile.name.trim().to_string();
+            profile.provider = trim_nonempty(profile.provider);
+            profile.base_url = trim_nonempty(profile.base_url);
+            profile.model = trim_nonempty(profile.model);
+            profile
+        })
+        .collect()
+}
+
+fn trim_nonempty(value: Option<String>) -> Option<String> {
+    value
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
 }
 
 fn set_or_remove(map: &mut serde_yaml::Mapping, key: &str, value: Option<Value>) {
@@ -339,6 +576,15 @@ pub fn default_terminal() -> &'static str {
     }
 }
 
+/// 可写入配置的内置默认终端名（`setting set terminal` 校验与目录展示用）。
+pub fn terminal_choices() -> &'static [&'static str] {
+    if cfg!(target_os = "macos") {
+        &["Terminal"]
+    } else {
+        &["wt", "pwsh", "powershell", "wsl", "cmd"]
+    }
+}
+
 /// 内置终端类型名。
 pub fn terminal_kind(terminal: &str) -> &'static str {
     let stem = Path::new(terminal)
@@ -372,5 +618,115 @@ pub fn terminal_kind(terminal: &str) -> &'static str {
             "cmd" => "cmd",
             _ => "",
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(id: &str, name: &str, provider: &str, base_url: &str, model: &str) -> AiProfile {
+        AiProfile {
+            id: id.to_string(),
+            name: name.to_string(),
+            provider: (!provider.is_empty()).then(|| provider.to_string()),
+            base_url: (!base_url.is_empty()).then(|| base_url.to_string()),
+            model: (!model.is_empty()).then(|| model.to_string()),
+        }
+    }
+
+    #[test]
+    fn legacy_single_profile_is_migrated_as_default() {
+        let cfg = ConfigFile {
+            ai_provider: Some("deepseek".into()),
+            ai_base_url: Some("https://api.deepseek.com/v1".into()),
+            ai_model: Some("deepseek-chat".into()),
+            ..Default::default()
+        };
+        let profiles = cfg.effective_ai_profiles();
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].id, DEFAULT_AI_PROFILE_ID);
+        assert_eq!(profiles[0].provider.as_deref(), Some("deepseek"));
+        assert_eq!(
+            profiles[0].base_url.as_deref(),
+            Some("https://api.deepseek.com/v1")
+        );
+        assert_eq!(profiles[0].model.as_deref(), Some("deepseek-chat"));
+        assert_eq!(cfg.active_ai_profile().id, DEFAULT_AI_PROFILE_ID);
+    }
+
+    #[test]
+    fn ai_profiles_normalize_ids_and_fields() {
+        let cfg = ConfigFile {
+            ai_profiles: vec![
+                AiProfile {
+                    id: "  ".into(),
+                    name: " 官方 ".into(),
+                    provider: Some(" openai ".into()),
+                    base_url: Some("  ".into()),
+                    model: Some(" gpt-4o-mini ".into()),
+                },
+                profile("p1", "", "openai", "", ""),
+                profile("p1", "", "openai", "", ""),
+            ],
+            ..Default::default()
+        };
+        let profiles = cfg.effective_ai_profiles();
+        assert_eq!(profiles.len(), 3);
+        assert_eq!(profiles[0].id, "p1");
+        assert_eq!(profiles[0].name, "官方");
+        assert_eq!(profiles[0].provider.as_deref(), Some("openai"));
+        assert_eq!(profiles[0].base_url, None);
+        assert_eq!(profiles[0].model.as_deref(), Some("gpt-4o-mini"));
+        assert_eq!(profiles[1].id, "p1-2");
+        assert_eq!(profiles[2].id, "p1-3");
+    }
+
+    #[test]
+    fn active_profile_falls_back_and_ensure_keeps_valid_id() {
+        let mut cfg = ConfigFile {
+            ai_profiles: vec![
+                profile("p1", "一", "openai", "", ""),
+                profile("p2", "二", "anthropic", "", ""),
+            ],
+            ai_active_profile: Some("missing".into()),
+            ..Default::default()
+        };
+        assert_eq!(cfg.active_ai_profile().id, "p1");
+        cfg.ensure_ai_profiles();
+        assert_eq!(cfg.ai_active_profile.as_deref(), Some("p1"));
+        cfg.ai_active_profile = Some("p2".into());
+        cfg.ensure_ai_profiles();
+        assert_eq!(cfg.ai_active_profile.as_deref(), Some("p2"));
+        assert_eq!(cfg.active_ai_profile_index(), 1);
+        cfg.sync_legacy_ai_fields();
+        assert_eq!(cfg.ai_provider.as_deref(), Some("anthropic"));
+    }
+
+    #[test]
+    fn ai_profiles_serialize_roundtrip_without_empty_fields() {
+        let profiles = vec![
+            profile("p1", "官方", "openai", "", "gpt-4o-mini"),
+            profile("p2", "", "ollama", "http://localhost:11434/v1", ""),
+        ];
+        let value = ai_profiles_value(&profiles);
+        let parsed: Vec<AiProfile> = serde_yaml::from_value(value.clone()).expect("parse profiles");
+        assert_eq!(parsed, profiles);
+        let Value::Sequence(items) = &value else {
+            panic!("expected sequence");
+        };
+        let keys_of = |item: &Value| -> Vec<String> {
+            item.as_mapping()
+                .expect("mapping")
+                .keys()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        };
+        let first_keys = keys_of(&items[0]);
+        assert!(!first_keys.iter().any(|key| key == "base_url"));
+        let second_keys = keys_of(&items[1]);
+        assert!(!second_keys.iter().any(|key| key == "name"));
+        assert!(!second_keys.iter().any(|key| key == "model"));
     }
 }

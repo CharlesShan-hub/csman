@@ -51,6 +51,24 @@ pub enum Command {
         #[command(subcommand)]
         command: LanguageCommand,
     },
+    /// 查看或修改全局设置（语言 / 外观 / 主题 / 代理 / 默认编辑器 / 默认终端）
+    #[command(about = t("cli.args.setting"))]
+    Setting {
+        #[command(subcommand)]
+        command: SettingCommand,
+    },
+    /// 分组管理（列出 / 新建 / 重命名 / 解散）
+    #[command(about = t("cli.args.group"))]
+    Group {
+        #[command(subcommand)]
+        command: GroupCommand,
+    },
+    /// 项目资源管理（connection / database / site / tunnel / open / script）
+    #[command(about = t("cli.args.resource"))]
+    Resource {
+        #[command(subcommand)]
+        command: Box<ResourceCommand>,
+    },
     /// 输出给 AI 助手使用的 Skill 文档（SKILL.md）
     #[command(about = t("cli.args.skill"))]
     Skill {
@@ -227,15 +245,22 @@ pub enum SecretCommand {
         )]
         connection: Option<String>,
     },
-    /// 保存密钥 / 数据库密码（值只从标准输入读取，不接受命令行明文）
+    /// 保存密钥 / 数据库密码 / 连接密码（值只从标准输入读取，不接受命令行明文）
     #[command(about = t("cli.args.secret_set"))]
     Set {
-        /// 项目名
-        #[arg(help = t("cli.args.project_name"))]
-        project: String,
+        /// 项目名（与 <键> 一起使用）
+        #[arg(help = t("cli.args.secret_get_project"))]
+        project: Option<String>,
         /// 密钥键（数据库密码用 db:<备忘名>）
         #[arg(help = t("cli.args.secret_key"))]
-        key: String,
+        key: Option<String>,
+        /// 连接名：保存该全局连接的密码
+        #[arg(
+            long,
+            conflicts_with_all = ["project", "key"],
+            help = t("cli.args.secret_set_connection")
+        )]
+        connection: Option<String>,
         /// 从标准输入读取密钥值（去掉结尾换行；必填）
         #[arg(long, help = t("cli.args.secret_set_value_stdin"))]
         value_stdin: bool,
@@ -246,15 +271,22 @@ pub enum SecretCommand {
         #[arg(long, help = t("cli.args.dry_run_no_stdin"))]
         dry_run: bool,
     },
-    /// 删除密钥 / 数据库密码（需 --yes 确认）
+    /// 删除密钥 / 数据库密码 / 连接密码（需 --yes 确认）
     #[command(about = t("cli.args.secret_remove"))]
     Remove {
-        /// 项目名
-        #[arg(help = t("cli.args.project_name"))]
-        project: String,
+        /// 项目名（与 <键> 一起使用）
+        #[arg(help = t("cli.args.secret_get_project"))]
+        project: Option<String>,
         /// 密钥键（数据库密码用 db:<备忘名>）
         #[arg(help = t("cli.args.secret_key"))]
-        key: String,
+        key: Option<String>,
+        /// 连接名：删除该全局连接的密码
+        #[arg(
+            long,
+            conflicts_with_all = ["project", "key"],
+            help = t("cli.args.secret_remove_connection")
+        )]
+        connection: Option<String>,
         /// 确认执行破坏性操作
         #[arg(long, help = t("cli.args.confirm_destructive"))]
         yes: bool,
@@ -262,6 +294,178 @@ pub enum SecretCommand {
         #[arg(long, help = t("cli.args.dry_run_no_yes"))]
         dry_run: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub enum SettingCommand {
+    /// 列出当前设置与可选项（语言 / 主题 / 编辑器 / 终端）
+    #[command(about = t("cli.args.setting_list"))]
+    List,
+    /// 修改一项设置（key: language / appearance / theme / proxy / editor / terminal）
+    #[command(about = t("cli.args.setting_set"))]
+    Set {
+        /// 设置项：language / appearance / theme / proxy / editor / terminal
+        #[arg(help = t("cli.args.setting_set_key"))]
+        key: String,
+        /// 新值（default 或空字符串表示恢复默认 / 清除）
+        #[arg(help = t("cli.args.setting_set_value"))]
+        value: String,
+        /// 只输出将发生的变更，不写入
+        #[arg(long, help = t("cli.args.dry_run"))]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum GroupCommand {
+    /// 列出分组及项目数
+    #[command(about = t("cli.args.group_list"))]
+    List,
+    /// 新建分组
+    #[command(about = t("cli.args.group_add"))]
+    Add {
+        /// 分组名
+        #[arg(help = t("cli.args.group_name"))]
+        name: String,
+    },
+    /// 重命名分组（同步项目与侧栏状态）
+    #[command(about = t("cli.args.group_rename"))]
+    Rename {
+        /// 原分组名
+        #[arg(help = t("cli.args.group_name"))]
+        name: String,
+        /// 新分组名
+        #[arg(help = t("cli.args.group_new_name"))]
+        new_name: String,
+        /// 只输出将发生的变更，不写入
+        #[arg(long, help = t("cli.args.dry_run"))]
+        dry_run: bool,
+    },
+    /// 解散分组（组内项目回到未分组；需 --yes 确认）
+    #[command(about = t("cli.args.group_remove"))]
+    Remove {
+        /// 分组名
+        #[arg(help = t("cli.args.group_name"))]
+        name: String,
+        /// 确认执行破坏性操作
+        #[arg(long, help = t("cli.args.confirm_destructive"))]
+        yes: bool,
+        /// 只输出将发生的变更，不写入（无需 --yes）
+        #[arg(long, help = t("cli.args.dry_run_no_yes"))]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ResourceCommand {
+    /// 列出资源（连接 / 数据库 / 站点 / 隧道 / 打开目标 / 脚本）
+    #[command(about = t("cli.args.resource_list"))]
+    List {
+        /// 项目名（connection 可省略；其他类型必填）
+        #[arg(long, help = t("cli.args.resource_project"))]
+        project: Option<String>,
+        /// 只看某类：connection / database / site / tunnel / open / script
+        #[arg(long, help = t("cli.args.resource_kind"))]
+        kind: Option<String>,
+    },
+    /// 新增资源
+    #[command(about = t("cli.args.resource_add"))]
+    Add {
+        /// 类型：connection / database / site / tunnel / open / script
+        #[arg(help = t("cli.args.resource_kind_arg"))]
+        kind: String,
+        /// 资源名
+        #[arg(help = t("cli.args.resource_name"))]
+        name: String,
+        /// 所属项目（除 connection 外必填；connection 提供时同时关联到该项目）
+        #[arg(long, help = t("cli.args.resource_project"))]
+        project: Option<String>,
+        #[command(flatten)]
+        fields: ResourceFields,
+        /// 只输出将发生的变更，不写入
+        #[arg(long, help = t("cli.args.dry_run"))]
+        dry_run: bool,
+    },
+    /// 修改资源（只更新显式给出的字段）
+    #[command(about = t("cli.args.resource_edit"))]
+    Edit {
+        /// 类型：connection / database / site / tunnel / open / script
+        #[arg(help = t("cli.args.resource_kind_arg"))]
+        kind: String,
+        /// 资源名
+        #[arg(help = t("cli.args.resource_name"))]
+        name: String,
+        /// 所属项目（除 connection 外必填）
+        #[arg(long, help = t("cli.args.resource_project"))]
+        project: Option<String>,
+        /// 新名称（改名）
+        #[arg(long, help = t("cli.args.resource_new_name"))]
+        new_name: Option<String>,
+        #[command(flatten)]
+        fields: ResourceFields,
+        /// 只输出将发生的变更，不写入
+        #[arg(long, help = t("cli.args.dry_run"))]
+        dry_run: bool,
+    },
+    /// 删除资源（需 --yes 确认；删除 database / connection 会同时清理保存的密码）
+    #[command(about = t("cli.args.resource_remove"))]
+    Remove {
+        /// 类型：connection / database / site / tunnel / open / script
+        #[arg(help = t("cli.args.resource_kind_arg"))]
+        kind: String,
+        /// 资源名
+        #[arg(help = t("cli.args.resource_name"))]
+        name: String,
+        /// 所属项目（除 connection 外必填）
+        #[arg(long, help = t("cli.args.resource_project"))]
+        project: Option<String>,
+        /// 确认执行破坏性操作
+        #[arg(long, help = t("cli.args.confirm_destructive"))]
+        yes: bool,
+        /// 只输出将发生的变更，不写入（无需 --yes）
+        #[arg(long, help = t("cli.args.dry_run_no_yes"))]
+        dry_run: bool,
+    },
+}
+
+#[derive(clap::Args)]
+pub struct ResourceFields {
+    /// 主机地址（connection / database）
+    #[arg(long, help = t("cli.args.resource_host"))]
+    pub host: Option<String>,
+    /// 端口（connection / database）
+    #[arg(long, help = t("cli.args.resource_port"))]
+    pub port: Option<String>,
+    /// 用户名（connection / database）
+    #[arg(long, help = t("cli.args.resource_user"))]
+    pub user: Option<String>,
+    /// 网址（site）或连接 URL（connection）
+    #[arg(long, help = t("cli.args.resource_url"))]
+    pub url: Option<String>,
+    /// 描述（site / script）
+    #[arg(long, help = t("cli.args.resource_description"))]
+    pub description: Option<String>,
+    /// 数据库类型（database，如 mysql / postgres）
+    #[arg(long = "db-kind", help = t("cli.args.resource_db_kind"))]
+    pub db_kind: Option<String>,
+    /// 数据库名（database）
+    #[arg(long, help = t("cli.args.resource_database"))]
+    pub database: Option<String>,
+    /// 备注（database）
+    #[arg(long, help = t("cli.args.resource_note"))]
+    pub note: Option<String>,
+    /// 隧道配置（tunnel）
+    #[arg(long, help = t("cli.args.resource_config"))]
+    pub config: Option<String>,
+    /// 编辑器名（open；空字符串清除）
+    #[arg(long, help = t("cli.args.resource_editor"))]
+    pub editor: Option<String>,
+    /// 目录（open）
+    #[arg(long, help = t("cli.args.resource_dir"))]
+    pub dir: Option<String>,
+    /// 脚本命令（script）
+    #[arg(long, help = t("cli.args.resource_cmd"))]
+    pub cmd: Option<String>,
 }
 
 #[derive(Subcommand)]

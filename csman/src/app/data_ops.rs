@@ -590,6 +590,8 @@ impl CsmanApp {
             ConfirmKind::AiRunCommand => self.allow_ai_tool(),
             // AI 会话删除：删历史记录（确认弹窗标题里带会话名）
             ConfirmKind::AiDeleteSession(id) => self.delete_ai_session(id, cx),
+            // AI 配置删除：移除配置及其凭据库里的 API key
+            ConfirmKind::AiDeleteProfile(index) => self.delete_ai_profile(index, cx),
             ConfirmKind::DiscardForm => {}
         }
     }

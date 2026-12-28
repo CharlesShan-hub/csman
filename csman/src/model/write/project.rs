@@ -625,6 +625,128 @@ pub fn remove_note(project: &str, title: &str) -> Result<(), String> {
     project_remove_named(project, "notes", title)
 }
 
+// ---------- YAML 脚本条目（`scripts:` 下显式声明的脚本） ----------
+
+/// 新增或覆盖一个 YAML 脚本条目；`cmd` 必填，`description` 非空才写入。
+pub fn put_script_entry(
+    project: &str,
+    name: &str,
+    cmd: &str,
+    description: &str,
+) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("scripts".into());
+        let mut scripts = entry
+            .get(&key)
+            .and_then(Value::as_mapping)
+            .cloned()
+            .unwrap_or_default();
+        let mut item = serde_yaml::Mapping::new();
+        item.insert(Value::String("cmd".into()), Value::String(cmd.to_string()));
+        let description = description.trim();
+        if !description.is_empty() {
+            item.insert(
+                Value::String("description".into()),
+                Value::String(description.to_string()),
+            );
+        }
+        scripts.insert(Value::String(name.to_string()), Value::Mapping(item));
+        entry.insert(key, Value::Mapping(scripts));
+    })
+}
+
+/// 删除 YAML 脚本条目，并清理该脚本的备注 / 参数 / 隐藏 / 免确认标记与默认脚本引用。
+pub fn remove_script_entry(project: &str, name: &str) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("scripts".into());
+        if let Some(mut scripts) = entry.get(&key).and_then(Value::as_mapping).cloned() {
+            scripts.remove(Value::String(name.to_string()));
+            if scripts.is_empty() {
+                entry.remove(&key);
+            } else {
+                entry.insert(key, Value::Mapping(scripts));
+            }
+        }
+        let name_key = Value::String(name.to_string());
+        for field in ["script_notes", "script_args"] {
+            let field_key = Value::String(field.into());
+            if let Some(mut mapping) = entry
+                .get(&field_key)
+                .and_then(Value::as_mapping)
+                .cloned()
+            {
+                mapping.remove(&name_key);
+                if mapping.is_empty() {
+                    entry.remove(&field_key);
+                } else {
+                    entry.insert(field_key, Value::Mapping(mapping));
+                }
+            }
+        }
+        for field in ["hidden_scripts", "no_confirm_scripts"] {
+            let field_key = Value::String(field.into());
+            if let Some(items) = entry.get(&field_key).and_then(Value::as_sequence).cloned() {
+                let kept: Vec<Value> = items
+                    .into_iter()
+                    .filter(|item| item.as_str() != Some(name))
+                    .collect();
+                if kept.is_empty() {
+                    entry.remove(&field_key);
+                } else {
+                    entry.insert(field_key, Value::Sequence(kept));
+                }
+            }
+        }
+        if entry.get("default_script").and_then(Value::as_str) == Some(name) {
+            entry.remove(Value::String("default_script".into()));
+        }
+    })
+}
+
+/// 重命名 YAML 脚本条目，并同步迁移备注 / 参数 / 隐藏 / 免确认标记与默认脚本引用。
+pub fn rename_script_entry(project: &str, old: &str, new: &str) -> Result<(), String> {
+    mutate_project(project, |entry| {
+        let key = Value::String("scripts".into());
+        if let Some(mut scripts) = entry.get(&key).and_then(Value::as_mapping).cloned()
+            && let Some(value) = scripts.remove(Value::String(old.to_string()))
+        {
+            scripts.insert(Value::String(new.to_string()), value);
+            entry.insert(key, Value::Mapping(scripts));
+        }
+        for field in ["script_notes", "script_args"] {
+            let field_key = Value::String(field.into());
+            if let Some(mut mapping) = entry
+                .get(&field_key)
+                .and_then(Value::as_mapping)
+                .cloned()
+                && let Some(value) = mapping.remove(Value::String(old.to_string()))
+            {
+                mapping.insert(Value::String(new.to_string()), value);
+                entry.insert(field_key, Value::Mapping(mapping));
+            }
+        }
+        for field in ["hidden_scripts", "no_confirm_scripts"] {
+            let field_key = Value::String(field.into());
+            if let Some(items) = entry.get(&field_key).and_then(Value::as_sequence).cloned() {
+                let updated: Vec<Value> = items
+                    .into_iter()
+                    .map(|item| {
+                        if item.as_str() == Some(old) {
+                            Value::String(new.to_string())
+                        } else {
+                            item
+                        }
+                    })
+                    .collect();
+                entry.insert(field_key, Value::Sequence(updated));
+            }
+        }
+        if entry.get("default_script").and_then(Value::as_str) == Some(old) {
+            set_entry_field(entry, "default_script", new);
+        }
+    })
+}
+
 /// 项目改名后把已保存的密钥 / 数据库密码迁移到新项目 service，返回迁移条数。
 pub fn migrate_project_secrets(old: &Project, new_name: &str) -> usize {
     let old_service = crate::infra::secrets::service(&old.name);
@@ -659,4 +781,31 @@ pub fn after_project_rename(old: &Project, new_name: &str) -> Result<usize, Stri
     let moved = migrate_project_secrets(old, new_name);
     super::super::config::rename_hidden_project(&old.name, new_name)?;
     Ok(moved)
+}
+
+/// 读取项目在 projects.yaml `scripts:` 下显式声明的脚本名（排序）。
+pub fn yaml_script_names(project: &str) -> Result<Vec<String>, String> {
+    let entries = read_value(&projects_path())
+        .get("projects")
+        .and_then(Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
+    let index = find_entry_index(&entries, project).ok_or_else(|| {
+        tf(
+            "model.write.project_not_registered",
+            &[("project", project)],
+        )
+    })?;
+    let mut names: Vec<String> = entries[index]
+        .get("scripts")
+        .and_then(Value::as_mapping)
+        .map(|map| {
+            map.keys()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    Ok(names)
 }

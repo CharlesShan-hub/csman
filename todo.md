@@ -303,6 +303,54 @@ CLI 与 GUI 共用同一份数据目录（`CSMAN_HOME` → 安装数据目录 �
 - **工具输出块折叠（用户反馈"命令返回的输出完全展开不好，输出完了就缩起，只有正在输出的展开，可以选择打开"）**：`AiMessage` 增加内存视图字段 `expanded`（不进会话记录，`AiMessageRecord` 转换时不携带，重启恢复一律收起）；工具块到达时展开，随后任一事件（新工具块 / 确认弹窗 / 完成 / 失败 / 新提问）先收起全部旧工具块；`ui/ai.rs::tool_block` 收起态只渲染命令头 + chevron-right，展开态渲染全文 + chevron-down，头部可点击（hover 反馈 + cursor_pointer）调用新增 `toggle_ai_tool_block` 切换。GUI 层逻辑无 gpui 测试支持，展开 / 收起交互靠手测。
 - **0.15.0 发布（2026-12-26）**：版本标题转正 `## [0.15.0] - 2026-12-26 - AI 助手`，AGENTS.md 进度速览更新为已发布；版本号四处核对一致（Cargo.toml / Cargo.lock csman 包 / APP_VERSION / CHANGELOG 标题与底部链接）；commit 后打 annotated tag `v0.15.0` 并推送，release 打包上传由用户自行完成。
 
+### 追加：AI 只读白名单敏感文件保护（0.15.1）— 已完成
+
+- 需求：只读白名单里的查看命令若读取 `.env*`、私钥、凭据 / token 等敏感文件，不再免确认执行，改为弹出现有命令确认弹窗让用户决定。
+- `infra/ai_tools.rs`：新增纯函数 `token_touches_sensitive_path` / `is_sensitive_fragment` 与规则表（敏感目录 `.ssh` / `.aws` / `.gnupg` / `.kube` / `.docker` / `.azure`；`.env*` / `*.env` / `*.env.*`；私钥与证书库 `.pem` / `.key` / `.p12` / `.pfx` / `.ppk` / `.jks` / `.keystore` / `.kdbx` / `.p8`、`id_rsa*` 等；`.npmrc` / `.netrc` / `.git-credentials` / `credentials.json` / `secrets.*` / `*_token(.txt|.json)` 等；点文件通配 `.*`）。`segment_is_readonly` 在命令白名单匹配前扫描参数，命中直接返回 false，复用既有确认通道；`echo` / `printf` 等非文件命令不检查，避免 `echo .env` 误弹。
+- 支持引号、反斜杠与 Windows 盘符 / `%USERPROFILE%`、`=` 参数、`:`（`git show HEAD:.env`）、逗号分隔等写法；`grep -rn token src/`、`cat src/token.rs`、`cat src/credentials.rs`、`cat docs/environment.md` 不误伤。
+- locale 双语同步更新 `ai.tool.run_command_desc` 与 `ai.system_prompt_tools`，说明敏感文件命令会弹窗确认。
+- 测试：新增 2 个单测（40 个敏感命令全部要求确认，10 个普通只读命令保持免确认）；`cargo test --lib ai_tools` 13 项全过。
+- 待办 / 未覆盖：`read_file` 直接读敏感文件尚未接入确认弹窗，项目外路径沙箱、`run_shell` 管道并发读取与停止取消仍待后续处理。
+- 验证：`cargo clippy --manifest-path csman/Cargo.toml --all-targets --message-format=short` 零警告；`cargo test --manifest-path csman/Cargo.toml` 全过（库 87 + CLI 集成 5+6+4+8）。
+
+### 追加：AI 多套接口配置（0.15.1）— 已完成（待 GUI 实测）
+
+- 需求：AI 助手支持像 Trae 一样新建多套服务商 / 模型 / 地址 / API Key 配置，随时切换当前使用的配置。
+- 数据：`model/config.rs` 新增 `AiProfile`、`ConfigFile.ai_profiles` / `ai_active_profile`；无 `ai_profiles` 的旧配置自动把旧 `ai_provider` / `ai_base_url` / `ai_model` 合成 `id = default` 的一套配置，保存时旧字段继续同步为当前配置；`normalize_ai_profiles` 补齐 / 去重 id、裁剪空白与空字段。
+- 凭据：API Key 按配置 id 隔离存系统凭据库（默认配置沿用 `api-key`，其余 `api-key-<id>`），删除配置时同步清除对应 Key；`AiConfig` 带 `profile_id`，`spawn_chat` / `spawn_probe` 读取当前配置 Key。
+- 交互：`app/ai.rs` 新增配置切换 / 新建 / 删除 / 服务商更新与配置名保存；设置页新增配置列表 chips、新建 / 删除（确认弹窗，至少保留一套）与配置名称输入；AI 面板输入栏左下新增当前配置切换 pill（`MenuKind::AiProfiles` 菜单）；切换 / 新建 / 删除后清空设置页输入缓存并重置探测状态。
+- 文案：中英 locale 同步新增配置相关文案，并补齐既有 `dialog.confirm.ai_delete_session` 缺失键。
+- 文档：按用户要求精简 `CHANGELOG.md` 的 0.15.1 条目（已发布的 0.15.0 历史保持原样），`AGENTS.md` 补充 CHANGELOG 保持简短约定。
+- 测试：`model/config.rs` 新增 4 项（旧配置兼容迁移、归一化去重、active 回退与保持、序列化空字段清理）；`infra/ai.rs` 新增 key id 隔离测试。
+- 版本：`csman/Cargo.toml`、`csman/Cargo.lock` 的 `csman` 包、`theme/mod.rs::APP_VERSION`、`CHANGELOG.md` 标题与底部链接统一升到 `0.15.1`。
+- 验证：`cargo check --manifest-path csman/Cargo.toml --all-targets` 通过；`cargo test --manifest-path csman/Cargo.toml` 全过（库 92 + CLI 集成 5+6+4+8）；`cargo clippy --manifest-path csman/Cargo.toml --all-targets --message-format=short` 零警告。
+- 待手动 GUI 复测：新建 / 切换 / 删除配置、各配置 Key 隔离与旧单配置兼容、面板 pill 切换及删除确认弹窗。
+
+### 追加：CLI 设置 / 分组 / 资源命令与 AI 直调（0.15.1）— 已完成（待 GUI 实测）
+
+- 需求：给 Skill / AI 更多 CLI 接口（如直接改语言），并解决内置 AI 遇到 csman 自身设置或资料时翻源码、手改 YAML 的问题；设置类 CLI、项目资源 CRUD、修 AI 乱搜上下文全选。范围上覆盖原「排除」里外观偏好与外围资源 CRUD 的部分能力，其余（拖拽 / 图标 / 安装更新 / 隐藏状态等）仍留在 GUI。
+- 设置：`cli/args.rs` 新增 `setting list`、`setting set <key> <value> [--dry-run]`，键支持 `language` / `appearance` / `theme` / `proxy` / `editor` / `terminal`（值 `default` 或空串重置）；实现复用 `model::config` 保存函数，主题校验与当前外观模式匹配，代理由 `infra::net::valid_proxy_setting` 校验。
+- 分组：新增 `group list`（含计数、折叠 / 隐藏标记与归档统计）、`group add`、`group rename`、`group remove`（需 `--yes`，归档组不可删）；复用 `model::config` 的分组写层。
+- 资源：新增 `resource list / add / edit / remove`，覆盖 `connection` / `database` / `site` / `tunnel` / `open` / `script`；`--fields` 形式逐项传字段，`add` / `edit` 支持 `--dry-run`，`remove` 需 `--yes`；改名会迁移项目内引用与对应凭据，`open` 默认项与脚本 YAML 同步维护。
+- 连接密码：`secret get / set / remove` 支持 `--connection <名称>`（与 `--project` / `--key` 冲突），`set` 值走 stdin（`--value-stdin`），`remove` 需 `--yes`；仍为连接密码唯一系统凭据库通道，不落 YAML / 日志 / 测试夹具。
+- AI 与 Skill：`infra/ai_tools.rs` 只读白名单纳入 `setting list`、`group list`、`resource list`；locale 的 `ai.system_prompt` / `ai.system_prompt_tools` 明确涉及 csman 自身设置与资料直接调用 `csman-cli`，不要搜索源码或手改 `~/.csman` YAML；`csman/skills/csman/SKILL.md` 补充设置、分组、资源、连接密码章节。
+- 文档与文案：`CHANGELOG.md` 在 0.15.1 下补简短用户可见条目；中英 locale 同步补齐约 88 个新键（`locale_catalogs_stay_in_sync` 通过）。
+- 测试：`tests/cli_write.rs` 新增 4 项集成测试（setting 读改与校验、group 往返、resource 各类型与改名 / 删除、连接密码读写删），并使用临时 `CSMAN_HOME`、Drop 时清理创建过的连接密码。
+- 验证：`cargo test --test cli_write` 12 项全过；`cargo check --all-targets` 通过；全量 `cargo test` 通过；`cargo clippy --all-targets` 零警告。
+- 实测反馈修复（切语言时 AI 乱跑 `pwd` / `ls` / `git status`）：定位到 PATH 命中了已安装的 0.15.0 旧版 `D:\program\csman\csman-cli.exe`（没有 `setting` 子命令），内置 AI 调用 `csman-cli setting ...` 失败后开始探查环境。`infra/ai_tools.rs::run_shell` 现在把与 GUI 同目录的 `csman-cli` 所在目录前置到子 shell 的 `PATH`，保证与 GUI 同版本；提示词与 SKILL 进一步明确切语言直接 `csman-cli setting set language <代码>`，首条工具调用不得是 `pwd` / `ls` / `git status` / `find` 等探查命令，同一轮只发一条命令。新增 `sibling_cli_dir_is_prepended_to_path` 单元测试（全量单测 93 项通过）。
+- 待手动复测：新构建 GUI / 已启动 AI 会话读取新 SKILL 与提示词后的表现、切语言是否一步到位、GUI 重启后语言与外观设置生效、真实系统凭据库写入并删除连接密码。
+- 提示：用户侧已安装的 Skill 需重新执行 `csman-cli skill --install` 才会同步到 `SKILL.md` 新章节。
+
+### 追加：AI 对话复制可靠性与失败提示（0.15.1）— 已完成
+
+- 现象：用户反馈 AI 对话复制「并不是真的复制」，切到原语法视图后复制结果只有前几行，怀疑 ``` 代码围栏导致复制提前结束。
+- 排查：`ui/ai.rs::assistant_actions` 复制始终取完整 `message.content`，与渲染 / 原语法视图无关；`render_markdown` 与 `raw_source` 仅展示，不参与复制；`app/ai.rs` 流式追加、落盘与 `model/ai_sessions.rs` 均未按代码围栏截断。用隔离数据目录（临时 `USERPROFILE` / `CSMAN_HOME`）构造含多个 ``` 围栏的短会话，以及 6260 字符、40 个 bash 代码块的长会话，分别在实际 GUI 的渲染视图与原语法视图点击复制，剪贴板均得到完整全文（含围栏后的段落与结尾标记），未能复现复制被 ``` 截断。
+- 根因（真实缺陷）：GPUI Windows 写剪贴板在 `OpenClipboard` 失败（被其他程序临时占用）时只记日志后静默返回，`actions::copy_text` 也无回执，界面仍弹「已复制」——用户粘贴到的是旧剪贴板内容，可能只有此前复制过的前几行，表现为「不是真的复制」；另外复制按钮与视图切换按钮相邻，提示语「复制 Markdown 原文」不够直观，容易混淆。
+- 修复：`actions::copy_text` 改为写入后读回校验并在失败时重试（Windows 最多 4 次、间隔 8ms，比对前按 GPUI 规则归一化 NUL / CRLF），仍失败返回 `false`；`ui/ai.rs` 的消息复制与错误行复制按成功 / 失败分别提示 `common.copied` / 新增的 `ai.panel.copy_failed`；中英 locale 同步新增失败文案，并把复制提示改为「复制完整回答（Markdown 原文）」；非 Windows 平台保持原直接写入行为。
+- 测试：`actions/mod.rs` 新增 4 项纯逻辑单测（换行 / NUL 归一化、围栏后内容被截断时校验拒绝、重试后成功、全部失败返回失败且重试次数正确）。
+- 验证：`cargo check --all-targets` 通过；`cargo test` 全过（单元 97 项 + CLI 集成 5 / 6 / 4 / 12 项）；`cargo clippy --all-targets` 零警告。
+- 待手动复测：真实复制含 ``` 的长回答并粘贴到外部应用；剪贴板被占用时是否自动重试或明确提示失败；多段 Agent 回答需分别确认点击的是最终回答下方的复制按钮。
+
 ### 后续（本轮不做）
 
 - 按实际使用再补命令；资源 CRUD 若需要再评估是否走 `import` / `export`。

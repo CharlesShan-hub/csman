@@ -392,6 +392,18 @@ pub fn palette(name: &str) -> ThemePalette {
     })
 }
 
+/// 按主题名或别名查找主题（别名归一为正式名）；未知返回 None。
+pub fn lookup_theme(name: &str) -> Option<ThemePalette> {
+    let theme = name.trim();
+    if theme.is_empty() {
+        return None;
+    }
+    with_registry(|reg| {
+        let canonical = reg.aliases.get(theme).map(String::as_str).unwrap_or(theme);
+        reg.themes.iter().copied().find(|p| p.name == canonical)
+    })
+}
+
 /// 按 `appearance`（dark/light/system）与主题名解析出实际生效的主题。
 /// 别名会归一，模式不匹配时回退默认。
 pub fn resolve(appearance: &str, theme: &str) -> &'static str {

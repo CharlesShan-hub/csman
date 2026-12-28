@@ -52,6 +52,18 @@ fn parse_proxy_url(raw: &str) -> Option<String> {
     ureq::Proxy::new(&normalized).ok().map(|_| normalized)
 }
 
+/// 校验 `config.yaml` 里 `proxy` 的写入值：关键字（none/off/direct/env/system）或可解析的代理地址。
+pub fn valid_proxy_setting(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "none" | "off" | "direct" | "env" | "system" | "default"
+    ) {
+        return true;
+    }
+    parse_proxy_url(raw).is_some()
+}
+
 /// 解析 Windows 的 `ProxyServer` 值：
 /// - 单地址 `127.0.0.1:7897`（按 HTTP 代理处理）；
 /// - 分协议 `http=host:port;https=host:port;socks=host:port`（优先 https，其次 http，再 socks）。

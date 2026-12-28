@@ -3,6 +3,23 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.15.1] - 2026-12-28 - AI 助手优化
+
+### 新增
+
+- AI 助手支持多套接口配置：设置页可新建、切换、删除配置，每套独立保存名称、服务商、模型、自定义地址与 API Key；输入区左下角可直接切换当前配置
+- CLI 新增设置、分组与项目资料管理命令：`setting list / set` 可直接修改界面语言、外观、主题、代理、默认编辑器与终端；`group list / add / rename / remove` 管理分组；`resource list / add / edit / remove` 管理连接、数据库、站点、隧道、打开方式与脚本；`secret set / remove` 支持全局连接密码
+
+### 优化
+
+- AI Agent 读取 `.env`、私钥证书、SSH / 云凭据目录及凭据文件等敏感内容前先弹窗确认，普通只读命令仍自动执行
+- AI 助手处理 csman 自身设置或项目资料时直接调用 `csman-cli`，只读的 `setting list`、`group list`、`resource list` 免确认，不再搜索源码或手改数据文件
+- 内置 AI 执行命令时优先使用与 GUI 同目录的 `csman-cli`，避免命中 PATH 中的旧版 CLI；切换语言等 csman 自身操作不再先执行 `pwd`、`ls`、`git status` 等无关探查命令
+
+### 修复
+
+- AI 对话复制更可靠：剪贴板被其他程序占用导致写入失败时自动重试，仍失败会明确提示复制失败，不再误报「已复制」；复制按钮提示明确为复制完整回答，避免与视图切换混淆
+
 ## [0.15.0] - 2026-12-26 - AI 助手
 
 ### 新增
@@ -376,6 +393,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.15.1]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.1
 [0.15.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.0
 [0.14.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.14.0
 [0.13.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.13.0

@@ -719,3 +719,364 @@ pub fn doctor(project: Option<&str>) -> Result<Response, CliError> {
     });
     Ok(Response::new(data, report.as_text()))
 }
+
+// ---------- setting list ----------
+
+pub fn setting_list() -> Result<Response, CliError> {
+    crate::theme::load().map_err(|err| CliError::failure("config_error", err))?;
+    let loaded = load()?;
+    let config = &loaded.config;
+    let languages: Vec<Value> = crate::infra::i18n::available_locales()
+        .into_iter()
+        .map(|code| {
+            json!({
+                "code": code,
+                "native_name": crate::infra::i18n::locale_native_name(code),
+            })
+        })
+        .collect();
+    let themes: Vec<Value> = crate::theme::palettes()
+        .iter()
+        .map(|palette| {
+            json!({
+                "name": palette.name,
+                "display_name": palette.display_name(),
+                "mode": palette.mode,
+            })
+        })
+        .collect();
+    let editors: Vec<&str> = loaded
+        .editors
+        .iter()
+        .map(|editor| editor.name.as_str())
+        .collect();
+    let terminals: Vec<&str> = model::terminal_choices().to_vec();
+    let language = config.language();
+    let appearance = config.appearance();
+    let effective_theme = config.theme_name();
+    let proxy = config.proxy.clone().unwrap_or_else(|| "system".to_string());
+    let editor = config.editor_name();
+    let terminal = config.terminal_name();
+    let data = json!({
+        "language": language,
+        "appearance": appearance,
+        "theme": config.theme,
+        "effective_theme": effective_theme,
+        "proxy": config.proxy,
+        "editor": editor,
+        "terminal": terminal,
+        "options": {
+            "languages": languages,
+            "appearances": ["dark", "light", "system"],
+            "themes": themes,
+            "editors": editors,
+            "terminals": terminals,
+        },
+    });
+    let text = tf(
+        "cli.read.setting_summary",
+        &[
+            ("language", language.as_str()),
+            ("appearance", appearance.as_str()),
+            ("theme", &effective_theme),
+            ("proxy", proxy.as_str()),
+            ("editor", editor.as_str()),
+            ("terminal", terminal.as_str()),
+        ],
+    );
+    Ok(Response::new(data, text))
+}
+
+// ---------- group list ----------
+
+pub fn group_list() -> Result<Response, CliError> {
+    let loaded = load()?;
+    let config = &loaded.config;
+    let mut names: Vec<String> = Vec::new();
+    for group in &config.groups {
+        let group = group.trim();
+        if !group.is_empty() && !names.iter().any(|name| name == group) {
+            names.push(group.to_string());
+        }
+    }
+    for project in &loaded.projects {
+        let group = project.group.trim();
+        if !group.is_empty()
+            && !model::is_archive_group(group)
+            && !names.iter().any(|name| name == group)
+        {
+            names.push(group.to_string());
+        }
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let groups: Vec<Value> = names
+        .iter()
+        .map(|name| {
+            let count = loaded
+                .projects
+                .iter()
+                .filter(|project| project.group.trim() == name)
+                .count();
+            let collapsed = config
+                .collapsed_groups
+                .iter()
+                .any(|group| group.trim() == name);
+            let hidden = config
+                .hidden_groups
+                .iter()
+                .any(|group| group.trim() == name);
+            let count_text = count.to_string();
+            let collapsed_flag = if collapsed { "1" } else { "0" };
+            let hidden_flag = if hidden { "1" } else { "0" };
+            lines.push(tf(
+                "cli.read.group_line",
+                &[
+                    ("group", name.as_str()),
+                    ("count", count_text.as_str()),
+                    ("collapsed", collapsed_flag),
+                    ("hidden", hidden_flag),
+                ],
+            ));
+            json!({
+                "name": name,
+                "count": count,
+                "collapsed": collapsed,
+                "hidden": hidden,
+            })
+        })
+        .collect();
+    let ungrouped = loaded
+        .projects
+        .iter()
+        .filter(|project| project.group.trim().is_empty())
+        .count();
+    let archive = loaded
+        .projects
+        .iter()
+        .filter(|project| model::is_archive_group(project.group.trim()))
+        .count();
+    let data = json!({
+        "groups": groups,
+        "ungrouped_count": ungrouped,
+        "archive_count": archive,
+    });
+    let mut text = if lines.is_empty() {
+        t("cli.read.group_list_empty").to_string()
+    } else {
+        lines.join("\n")
+    };
+    let ungrouped_text = ungrouped.to_string();
+    let archive_text = archive.to_string();
+    text.push('\n');
+    text.push_str(&tf(
+        "cli.read.group_ungrouped_line",
+        &[("count", ungrouped_text.as_str())],
+    ));
+    text.push('\n');
+    text.push_str(&tf(
+        "cli.read.group_archive_line",
+        &[("count", archive_text.as_str())],
+    ));
+    Ok(Response::new(data, text))
+}
+
+// ---------- resource list ----------
+
+fn connection_address(connection: &model::Connection) -> String {
+    if connection.host.trim().is_empty() && !connection.url.trim().is_empty() {
+        return connection.url.clone();
+    }
+    match connection.port.as_deref().filter(|port| !port.trim().is_empty()) {
+        Some(port) => format!("{}:{}", connection.host, port),
+        None => connection.host.clone(),
+    }
+}
+
+pub fn resource_list(project: Option<&str>, kind: Option<&str>) -> Result<Response, CliError> {
+    let loaded = load()?;
+    let kind_filter = match kind.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => Some(super::write::parse_resource_kind(value)?),
+        None => None,
+    };
+    let project_ref = match project.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(name) => Some(find_project(&loaded.projects, name)?),
+        None => None,
+    };
+    if project_ref.is_none() {
+        match kind_filter {
+            None | Some(super::write::ResourceKind::Connection) => {}
+            _ => return Err(CliError::usage(t("cli.write.err_need_project"))),
+        }
+    }
+    let include = |wanted: super::write::ResourceKind| {
+        kind_filter.is_none_or(|filter| filter == wanted)
+    };
+    let mut items: Vec<Value> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    if include(super::write::ResourceKind::Connection) {
+        let connections: Vec<&model::Connection> = match project_ref {
+            Some(project) => project.connections.iter().collect(),
+            None => loaded.connections.iter().collect(),
+        };
+        for connection in connections {
+            let address = connection_address(connection);
+            lines.push(tf(
+                "cli.read.resource_line_connection",
+                &[
+                    ("name", connection.name.as_str()),
+                    ("address", address.as_str()),
+                ],
+            ));
+            items.push(json!({
+                "type": "connection",
+                "name": connection.name,
+                "host": connection.host,
+                "port": connection.port,
+                "user": connection.user,
+                "url": connection.url,
+                "has_password": connection.has_password,
+            }));
+        }
+    }
+    if let Some(project) = project_ref {
+        if include(super::write::ResourceKind::Database) {
+            for database in &project.databases {
+                let host = match database
+                    .port
+                    .as_deref()
+                    .filter(|port| !port.trim().is_empty())
+                {
+                    Some(port) => format!("{}:{}", database.host, port),
+                    None => database.host.clone(),
+                };
+                let host_target = if database.database.trim().is_empty() {
+                    host
+                } else {
+                    format!("{}/{}", host, database.database)
+                };
+                lines.push(tf(
+                    "cli.read.resource_line_database",
+                    &[
+                        ("name", database.name.as_str()),
+                        ("kind", database.kind.as_str()),
+                        ("target", host_target.as_str()),
+                        ("user", database.username.as_str()),
+                    ],
+                ));
+                items.push(json!({
+                    "type": "database",
+                    "name": database.name,
+                    "kind": database.kind,
+                    "host": database.host,
+                    "port": database.port,
+                    "database": database.database,
+                    "username": database.username,
+                    "note": database.note,
+                    "has_password": database.has_password,
+                }));
+            }
+        }
+        if include(super::write::ResourceKind::Site) {
+            for site in &project.sites {
+                lines.push(tf(
+                    "cli.read.resource_line_site",
+                    &[
+                        ("name", site.name.as_str()),
+                        ("url", site.url.as_str()),
+                        ("description", site.description.as_str()),
+                    ],
+                ));
+                items.push(json!({
+                    "type": "site",
+                    "name": site.name,
+                    "url": site.url,
+                    "description": site.description,
+                }));
+            }
+        }
+        if include(super::write::ResourceKind::Tunnel) {
+            for tunnel in &project.tunnels {
+                lines.push(tf(
+                    "cli.read.resource_line_tunnel",
+                    &[
+                        ("name", tunnel.name.as_str()),
+                        ("config", tunnel.config.as_str()),
+                    ],
+                ));
+                items.push(json!({
+                    "type": "tunnel",
+                    "name": tunnel.name,
+                    "config": tunnel.config,
+                }));
+            }
+        }
+        if include(super::write::ResourceKind::Open) {
+            for open in &project.opens {
+                let is_default = project.default_open == open.name;
+                let default_mark = if is_default {
+                    t("cli.read.resource_default_mark").to_string()
+                } else {
+                    String::new()
+                };
+                lines.push(tf(
+                    "cli.read.resource_line_open",
+                    &[
+                        ("name", open.name.as_str()),
+                        ("editor", open.editor.as_str()),
+                        ("dir", open.dir.as_str()),
+                        ("default", default_mark.as_str()),
+                    ],
+                ));
+                items.push(json!({
+                    "type": "open",
+                    "name": open.name,
+                    "editor": open.editor,
+                    "dir": open.dir,
+                    "default": is_default,
+                }));
+            }
+        }
+        if include(super::write::ResourceKind::Script) {
+            for script in &project.scripts {
+                let is_default =
+                    project.default_script.as_deref() == Some(script.name.as_str());
+                let default_mark = if is_default {
+                    t("cli.read.resource_default_mark").to_string()
+                } else {
+                    String::new()
+                };
+                lines.push(tf(
+                    "cli.read.resource_line_script",
+                    &[
+                        ("name", script.name.as_str()),
+                        ("cmd", script.cmd.as_str()),
+                        ("description", script.description.as_str()),
+                        ("default", default_mark.as_str()),
+                    ],
+                ));
+                items.push(json!({
+                    "type": "script",
+                    "name": script.name,
+                    "cmd": script.cmd,
+                    "description": script.description,
+                    "hidden": script.hidden,
+                    "confirm": script.confirm,
+                    "default": is_default,
+                }));
+            }
+        }
+    }
+    let project_name = project_ref.map(|project| project.name.clone());
+    let kind_name = kind_filter.map(super::write::ResourceKind::as_str);
+    let data = json!({
+        "project": project_name,
+        "kind": kind_name,
+        "items": items,
+    });
+    let text = if lines.is_empty() {
+        t("cli.read.resource_list_empty").to_string()
+    } else {
+        lines.join("\n")
+    };
+    Ok(Response::new(data, text))
+}
