@@ -12,7 +12,7 @@
 //!
 //! HTTP 用 ureq（同步阻塞）：检查与下载都跑在 GPUI 的后台线程上，
 //! 不占 UI 线程；代理由 `net` 模块统一解析（config.yaml 的 proxy >
-//! 环境变量 > Windows 系统代理，Linux/macOS 用配置或环境变量）。
+//! 环境变量 > 系统代理（Windows 注册表 / macOS `scutil --proxy`），Linux 用配置或环境变量）。
 
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};

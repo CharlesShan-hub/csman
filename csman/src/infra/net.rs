@@ -1,10 +1,11 @@
 //! 网络请求代理解析（更新检查、下载、图标拉取共用）。
 //!
-//! 优先级：`config.yaml` 的 `proxy` > 环境变量 > Windows 系统代理（注册表）> 直连。
+//! 优先级：`config.yaml` 的 `proxy` > 环境变量 > 系统代理（Windows 注册表 / macOS `scutil --proxy`）> 直连。
 //!
 //! 跨平台：
 //! - Windows：自动读取当前用户 IE/系统代理（`ProxyEnable` + `ProxyServer`）；
-//! - Linux / macOS：读取代理环境变量，或手动在 `config.yaml` 写 `proxy`；
+//! - macOS：自动读取系统代理（`scutil --proxy`；从访达启动拿不到终端代理环境变量）；
+//! - Linux：读取代理环境变量，或手动在 `config.yaml` 写 `proxy`；
 //! - `config.yaml` 的 `proxy` 可写代理 URL（`http://host:port` / `socks5://host:port`），
 //!   或 `none` / `off` / `direct` 强制直连，`env` 只看环境变量，`system` 只看系统代理。
 //!
@@ -187,8 +188,82 @@ fn system_proxy() -> Option<String> {
     parse_windows_proxy_server(&utf16_string(&bytes))
 }
 
-/// 非 Windows 平台没有统一的系统代理注册表，返回 None，由 config / 环境变量决定。
-#[cfg(not(windows))]
+/// 解析 `scutil --proxy` 的输出：只取顶层字典里的 HTTP / HTTPS / SOCKS 代理项。
+///
+/// 输出形如 `<dictionary> { ... }`，嵌套容器（如 `ExceptionsList` 数组）里的条目按层级跳过；
+/// 优先级与 Windows 一致：HTTPS > HTTP > SOCKS。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_scutil_proxy(output: &str) -> Option<String> {
+    let mut depth = 0usize;
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // 开闭括号维护层级：顶层字典深度为 1，嵌套数组 / 字典里的条目忽略
+        if trimmed.contains("<dictionary>") || trimmed.contains("<array>") {
+            depth += 1;
+            continue;
+        }
+        if trimmed == "}" {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        if depth == 1
+            && let Some((key, value)) = trimmed.split_once(':')
+        {
+            entries.push((
+                key.trim().to_string(),
+                value.trim().trim_matches('"').to_string(),
+            ));
+        }
+    }
+    let get = |key: &str| {
+        entries
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    };
+    let candidate =
+        |enable: &str, host_key: &str, port_key: &str, scheme: &str| -> Option<String> {
+            if get(enable) != Some("1") {
+                return None;
+            }
+            let host = get(host_key).filter(|value| !value.is_empty())?;
+            // IPv6 地址需要方括号才能拼进 URL
+            let host = if host.contains(':') && !host.starts_with('[') {
+                format!("[{host}]")
+            } else {
+                host.to_string()
+            };
+            let address = match get(port_key).filter(|value| !value.is_empty()) {
+                Some(port) => format!("{scheme}://{host}:{port}"),
+                None => format!("{scheme}://{host}"),
+            };
+            parse_proxy_url(&address)
+        };
+    candidate("HTTPSEnable", "HTTPSProxy", "HTTPSPort", "http")
+        .or_else(|| candidate("HTTPEnable", "HTTPProxy", "HTTPPort", "http"))
+        .or_else(|| candidate("SOCKSEnable", "SOCKSProxy", "SOCKSPort", "socks5"))
+}
+
+/// macOS 系统代理：调用 `scutil --proxy` 读取当前网络服务生效的代理配置。
+/// GUI 应用从访达启动拿不到 shell 的代理环境变量，系统代理是唯一可用的自动来源。
+#[cfg(target_os = "macos")]
+fn system_proxy() -> Option<String> {
+    let output = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_scutil_proxy(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Linux 等其它平台没有统一的系统代理（注册表 / scutil），返回 None，由 config / 环境变量决定。
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn system_proxy() -> Option<String> {
     None
 }
@@ -294,6 +369,55 @@ mod tests {
             Some("socks5://127.0.0.1:1080")
         );
         assert_eq!(parse_windows_proxy_server("  "), None);
+    }
+
+    #[test]
+    fn scutil_proxy_outputs() {
+        let full = r#"<dictionary> {
+  ExceptionsList : <array> {
+    0 : 127.0.0.1
+    1 : localhost
+    2 : <local>
+  }
+  FTPPassive : 1
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7897
+  HTTPSProxy : 127.0.0.1
+  ProxyAutoConfigEnable : 0
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}"#;
+        // HTTPS 优先于 HTTP / SOCKS
+        assert_eq!(
+            parse_scutil_proxy(full).as_deref(),
+            Some("http://127.0.0.1:7897")
+        );
+        // HTTPS 未启用时回退 HTTP
+        let http_only = full.replace("HTTPSEnable : 1", "HTTPSEnable : 0");
+        assert_eq!(
+            parse_scutil_proxy(&http_only).as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        // HTTP / HTTPS 都未启用时回退 SOCKS
+        let socks_only = http_only.replace("HTTPEnable : 1", "HTTPEnable : 0");
+        assert_eq!(
+            parse_scutil_proxy(&socks_only).as_deref(),
+            Some("socks5://127.0.0.1:1080")
+        );
+        // 全部未启用 / 空输出
+        let none = socks_only.replace("SOCKSEnable : 1", "SOCKSEnable : 0");
+        assert_eq!(parse_scutil_proxy(&none), None);
+        assert_eq!(parse_scutil_proxy(""), None);
+        // 只有 PAC（不支持自动配置脚本）时不误判
+        let pac = r#"<dictionary> {
+  ProxyAutoConfigEnable : 1
+  ProxyAutoConfigURLString : http://127.0.0.1:7897/proxy.pac
+}"#;
+        assert_eq!(parse_scutil_proxy(pac), None);
     }
 
     #[test]

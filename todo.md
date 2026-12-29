@@ -400,6 +400,14 @@ CLI 与 GUI 共用同一份数据目录（`CSMAN_HOME` → 安装数据目录 �
 - 测试：新增 `fork_message_end_includes_question_and_its_answer`、`fork_session_title_appends_suffix_and_limits_length`；`cargo check --all-targets` 通过，`cargo test` 全过（单元 108 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
 - 待手动复测：会话列表铅笔按钮与重命名弹窗（预填、空名报错、保存后列表即时更新）；用户消息下分叉按钮生成「原标题（分叉）」新会话且历史截止到所选提问的回答、原会话不变；请求进行中分叉被阻止；图标显示与点击不误触发其它操作。
 
+### 追加：macOS 自动更新读取系统代理（0.15.2）— 已完成
+
+- 问题：Windows 已自动读取系统代理（注册表 `ProxyEnable` + `ProxyServer`），macOS 上 `infra/net.rs::system_proxy()` 一直返回 `None`，从访达启动的 .app 也拿不到终端的 `HTTPS_PROXY` 等环境变量，检查更新 / 下载只能直连失败。
+- 实现：`infra/net.rs` 按平台拆分 `system_proxy()`——macOS 调用 `scutil --proxy`（子进程输出全部捕获）并用纯函数 `parse_scutil_proxy` 解析顶层字典；层级按 `<dictionary>` / `<array>` / `}` 追踪，跳过 `ExceptionsList` 等嵌套项；优先级与 Windows 一致 HTTPS > HTTP > SOCKS，IPv6 主机自动加方括号，仅启用 PAC 时不误判；Linux 等其余平台保持 `None`。
+- 文档：`net.rs`、`updater.rs` 顶部代理说明同步；`actions/mod.rs` 两个仅 Windows 使用的剪贴板校验函数补 `cfg_attr(not(target_os = "windows"), allow(dead_code))`，消除 macOS 上的 clippy 警告。
+- 测试：新增 `scutil_proxy_outputs`（HTTPS 优先、回退 HTTP / SOCKS、全禁用、空输出、仅 PAC）；`cargo test` 全过（单元 109 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：macOS 打包后的 .app 从访达启动，开启系统代理时「检查更新」与下载可正常联网；关闭系统代理后走直连。
+
 ### 后续（本轮不做）
 
 - 按实际使用再补命令；资源 CRUD 若需要再评估是否走 `import` / `export`。

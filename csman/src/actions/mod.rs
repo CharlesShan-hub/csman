@@ -50,6 +50,7 @@ const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 /// 剪贴板读回比对前的归一化：对齐 GPUI 写 / 读剪贴板时的平台转换
 /// （NUL 变成空格、CRLF 统一为 LF），避免把平台格式差异误判成复制失败。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn normalize_clipboard_text(text: &str) -> String {
     text.replace('\0', " ").replace("\r\n", "\n")
 }
@@ -58,6 +59,7 @@ fn normalize_clipboard_text(text: &str) -> String {
 ///
 /// GPUI 在 Windows 上写剪贴板时若 `OpenClipboard` 失败（如被其他程序临时占用）
 /// 只记日志不报错，因此必须读回比对，避免界面提示「已复制」但剪贴板仍是旧内容。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn copy_with_verify<F, S>(expected: &str, attempts: u32, mut attempt: F, mut wait: S) -> bool
 where
     F: FnMut(&str) -> Option<String>,
