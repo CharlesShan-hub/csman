@@ -73,6 +73,10 @@ impl CsmanApp {
             chat.pending.clear();
             chat.error = None;
             chat.raw_view.clear();
+            chat.tool_group_open.clear();
+            chat.question_hover = None;
+            chat.scroll
+                .set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
         }
     }
 
@@ -154,6 +158,7 @@ impl CsmanApp {
         }
         self.ai_active = id;
         self.reset_ai_chat_view();
+        self.refresh_ai_input_placeholder(cx);
         cx.notify();
     }
 
@@ -172,22 +177,88 @@ impl CsmanApp {
             return;
         };
         let was_active = self.ai_active == id;
+        let previous_mode = self.ai_mode();
         self.ai_sessions.sessions.remove(index);
         if was_active {
-            self.ai_active = self
-                .ai_sessions
-                .sessions
-                .iter()
-                .max_by_key(|session| session.updated_at)
-                .map(|session| session.id)
-                .unwrap_or(0);
+            self.ai_active =
+                active_after_session_delete(&self.ai_sessions.sessions, was_active, self.ai_active);
             if self.ai_active == 0 {
                 self.ensure_ai_session(cx);
-            } else {
-                self.reset_ai_chat_view();
+                // 新建的默认会话沿用删除前的模式（如 Chat 模式删除后仍是 Chat）
+                if let Some(session) = self.active_session_mut() {
+                    session.mode = previous_mode.as_str().to_string();
+                }
             }
+            // 无论切到其它会话还是新建空会话都要重建聊天视图；
+            // 以前全删光走 ensure_ai_session 没清屏，屏幕上仍留着已删会话的旧消息
+            self.reset_ai_chat_view();
+            self.refresh_ai_input_placeholder(cx);
         }
         self.save_sessions(cx);
+        cx.notify();
+    }
+
+    /// 重命名指定会话并落盘；空名称或会话不存在返回错误文案。
+    pub fn rename_ai_session(
+        &mut self,
+        id: i64,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return Err(t("dialog.save.session_title_required").into());
+        }
+        let Some(index) = self
+            .ai_sessions
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
+        else {
+            return Err(t("dialog.save.session_not_found").into());
+        };
+        let old = self.ai_sessions.sessions[index].title.clone();
+        self.ai_sessions.sessions[index].title = trimmed.chars().take(60).collect();
+        if let Err(message) = crate::model::save_ai_sessions(&self.ai_sessions) {
+            self.ai_sessions.sessions[index].title = old;
+            return Err(message);
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    /// 从某条用户提问处 fork 成新会话：
+    /// 复制该提问之前的全部历史、该提问及其回答（截至下一条用户提问前），并切换到新会话。
+    pub fn fork_ai_session_from(&mut self, message_index: usize, cx: &mut Context<Self>) {
+        if self.ai_chat.as_ref().map(|chat| chat.busy).unwrap_or(false) {
+            self.show_info_toast(t("ai.panel.busy_hint"), cx);
+            return;
+        }
+        let Some(source) = self.active_session().cloned() else {
+            return;
+        };
+        let Some(end) = fork_message_end(&source.messages, message_index) else {
+            return;
+        };
+        let messages = source.messages[..end].to_vec();
+        let id = self.ai_sessions.next_id.max(1);
+        self.ai_sessions.next_id = id + 1;
+        let suffix = t("ai.panel.fork_title_suffix");
+        let title = fork_session_title(&source.title, &messages, suffix);
+        let mut record =
+            crate::model::new_session_record(id, source.mode.as_str(), ai::now_ms());
+        record.title = title;
+        record.messages = messages;
+        self.ai_sessions.sessions.push(record);
+        self.ai_active = id;
+        self.reset_ai_chat_view();
+        self.refresh_ai_input_placeholder(cx);
+        // 分叉后定位到对话末尾（分叉点附近），方便继续追问
+        if let Some(chat) = self.ai_chat.as_ref() {
+            chat.scroll.scroll_to_bottom();
+        }
+        self.save_sessions(cx);
+        self.show_toast(true, t("ai.panel.forked"), cx);
         cx.notify();
     }
 
@@ -498,6 +569,9 @@ impl CsmanApp {
             busy: false,
             error: None,
             raw_view: std::collections::HashSet::new(),
+            tool_group_open: std::collections::HashMap::new(),
+            scroll: gpui::ScrollHandle::new(),
+            question_hover: None,
             decision: None,
         });
     }
@@ -647,6 +721,19 @@ impl CsmanApp {
             message.expanded = !message.expanded;
         }
     }
+
+    /// 展开/收起连续工具组（组头点击）；`default_open` 是当前未覆盖时的默认状态。
+    pub fn toggle_ai_tool_group(&mut self, start: usize, default_open: bool) {
+        let Some(chat) = self.ai_chat.as_mut() else {
+            return;
+        };
+        let current = chat
+            .tool_group_open
+            .get(&start)
+            .copied()
+            .unwrap_or(default_open);
+        chat.tool_group_open.insert(start, !current);
+    }
 }
 
 /// 探测回复展示截断：太长的只留开头（探测只关心“有没有响应”）。
@@ -752,6 +839,25 @@ fn push_chat_message(
     record_session_message(app, role, content, at, cx);
 }
 
+/// 删除会话后应激活的会话 id：
+/// - 删的不是当前会话：保持当前会话；
+/// - 删的是当前会话且还有其它会话：切到最近更新的那个；
+/// - 全部删光：返回 0，由调用方新建空会话并刷新聊天视图。
+fn active_after_session_delete(
+    sessions: &[AiSessionRecord],
+    was_active: bool,
+    current_active: i64,
+) -> i64 {
+    if !was_active {
+        return current_active;
+    }
+    sessions
+        .iter()
+        .max_by_key(|session| session.updated_at)
+        .map(|session| session.id)
+        .unwrap_or(0)
+}
+
 /// 同步一条消息进当前会话记录并落盘；首条用户消息自动生成会话标题。
 fn record_session_message(
     app: &mut CsmanApp,
@@ -807,4 +913,115 @@ fn flush_target(app: &mut CsmanApp) -> String {
         .as_mut()
         .map(|chat| std::mem::take(&mut chat.pending))
         .unwrap_or_default()
+}
+
+/// 从用户提问 fork 时可复制的消息结束下标（不含）：
+/// 包含该提问及其回答（工具/中间消息），截止到下一条用户提问前。
+fn fork_message_end(messages: &[AiMessageRecord], user_index: usize) -> Option<usize> {
+    let target = messages.get(user_index)?;
+    if target.role != "user" {
+        return None;
+    }
+    let mut end = user_index + 1;
+    while end < messages.len() && messages[end].role != "user" {
+        end += 1;
+    }
+    Some(end)
+}
+
+/// 分叉会话标题：沿用原标题（为空时取首条用户提问），追加分叉后缀并限制到 60 字。
+fn fork_session_title(source_title: &str, messages: &[AiMessageRecord], suffix: &str) -> String {
+    let base = if source_title.trim().is_empty() {
+        messages
+            .iter()
+            .find(|message| message.role == "user")
+            .map(|message| {
+                message
+                    .content
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default()
+    } else {
+        source_title.trim().to_string()
+    };
+    let limit = 60usize.saturating_sub(suffix.chars().count());
+    let mut title: String = base.chars().take(limit).collect();
+    title.push_str(suffix);
+    title
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        active_after_session_delete, fork_message_end, fork_session_title,
+    };
+    use crate::model::{AiMessageRecord, AiSessionRecord};
+
+    fn session(id: i64, updated_at: i64) -> AiSessionRecord {
+        AiSessionRecord {
+            id,
+            updated_at,
+            ..Default::default()
+        }
+    }
+
+    fn record(role: &str, content: &str) -> AiMessageRecord {
+        AiMessageRecord {
+            role: role.to_string(),
+            content: content.to_string(),
+            at: None,
+        }
+    }
+
+    #[test]
+    fn active_after_delete_switches_to_latest_remaining() {
+        let remaining = vec![session(1, 100), session(3, 300), session(2, 200)];
+        assert_eq!(active_after_session_delete(&remaining, true, 9), 3);
+        // 删的不是当前会话时不改变当前选中
+        assert_eq!(active_after_session_delete(&remaining, false, 9), 9);
+    }
+
+    #[test]
+    fn active_after_delete_is_zero_when_all_removed() {
+        // 0 表示调用方需要新建空会话并清空聊天视图
+        assert_eq!(active_after_session_delete(&[], true, 9), 0);
+    }
+
+    #[test]
+    fn fork_message_end_includes_question_and_its_answer() {
+        let messages = vec![
+            record("user", "第一个问题"),
+            record("assistant", "第一个回答"),
+            record("user", "第二个问题"),
+            record("tool", "$ ls"),
+            record("assistant", "第二个回答"),
+        ];
+        // 从第一个提问 fork：包含该提问及回答，不含第二个提问
+        assert_eq!(fork_message_end(&messages, 0), Some(2));
+        // 从第二个提问 fork：包含其提问、工具输出与回答
+        assert_eq!(fork_message_end(&messages, 2), Some(5));
+        // 非用户消息不能作为 fork 起点
+        assert_eq!(fork_message_end(&messages, 1), None);
+        assert_eq!(fork_message_end(&messages, 99), None);
+    }
+
+    #[test]
+    fn fork_session_title_appends_suffix_and_limits_length() {
+        let messages = vec![record("user", "怎么切换语言"), record("assistant", "回答")];
+        assert_eq!(
+            fork_session_title("原会话", &messages, "（分叉）"),
+            "原会话（分叉）"
+        );
+        // 原标题为空时用首条用户提问补位
+        assert_eq!(
+            fork_session_title("  ", &messages, "（分叉）"),
+            "怎么切换语言（分叉）"
+        );
+        let long_title = "长".repeat(80);
+        let title = fork_session_title(&long_title, &messages, "（分叉）");
+        assert_eq!(title.chars().count(), 60);
+        assert!(title.ends_with("（分叉）"));
+    }
 }

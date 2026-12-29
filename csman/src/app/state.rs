@@ -76,6 +76,8 @@ pub enum Overlay {
     GroupCreate,
     /// 设置页重命名分组弹窗（目标组名在 app.rename_group_source）。
     GroupRename,
+    /// 重命名 AI 会话弹窗，携带目标会话 id。
+    AiSessionRename(i64),
     Confirm(ConfirmKind),
 }
 
@@ -168,6 +170,12 @@ pub struct AiChat {
     pub error: Option<String>,
     /// 以原语法查看的 assistant 消息下标（默认渲染视图）。
     pub raw_view: std::collections::HashSet<usize>,
+    /// 连续工具组的手动展开覆盖：key 为该组首条工具消息下标；未覆盖时按是否进行中决定默认状态。
+    pub tool_group_open: std::collections::HashMap<usize, bool>,
+    /// 消息滚动区句柄：侧边提问跳转与「回到底部」按钮共用。
+    pub scroll: gpui::ScrollHandle,
+    /// 当前悬停的侧边提问跳转点（用户消息下标），用于显示问题预览气泡。
+    pub question_hover: Option<usize>,
     /// run_command 确认通道：确认弹窗在途时 Some，AI 线程阻塞等待 Allow / Deny。
     pub decision: Option<std::sync::mpsc::Sender<crate::infra::ai::AiDecision>>,
 }

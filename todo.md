@@ -351,6 +351,55 @@ CLI 与 GUI 共用同一份数据目录（`CSMAN_HOME` → 安装数据目录 �
 - 验证：`cargo check --all-targets` 通过；`cargo test` 全过（单元 97 项 + CLI 集成 5 / 6 / 4 / 12 项）；`cargo clippy --all-targets` 零警告。
 - 待手动复测：真实复制含 ``` 的长回答并粘贴到外部应用；剪贴板被占用时是否自动重试或明确提示失败；多段 Agent 回答需分别确认点击的是最终回答下方的复制按钮。
 
+### 追加：AI 多轮工具调用丢失上下文修复（0.15.2）— 已完成
+
+- 现象：用户让内置 AI 执行 `csman-cli setting set language zh-CN`，命令已成功返回 `已把设置 language 改为 zh-CN`，但模型随后继续 `list_dir` / `which` / 读 `README.md`、`justfile`，最终只总结仓库并称「你这条消息里没有具体任务或问题」；追问时模型称上下文里没有工具调用与返回记录。
+- 根因（确认）：`infra/ai.rs::chat_loop` 每轮用 `ChatRequest::new(std::mem::take(&mut messages))` 发请求，messages 被搬空；`push_tool_round` 只把**本轮** assistant + tool 结果塞回空列表，下一轮请求只剩刚执行的这一轮工具调用与结果——system 提示、用户原始提问、更早轮次的命令与输出全部丢失。对照会话时间线可逐轮复现：第 1 轮看到提问 → 调 setting；第 2 轮只剩 setting 结果、无提问 → 开始乱探查；后续轮连 setting 结果也丢了 → 只总结最后一轮读到的 README/justfile 并误判「没有具体任务」。另 `build_messages` 重建新一轮历史时直接跳过 Tool 记录，跨轮追问完全看不到上一轮执行过的命令与输出。
+- 修复：新增 `build_round_request`，每轮基于完整 `messages` 克隆组装请求（保留 system、用户提问与所有已回灌工具轮），不再 `take` 搬空；`build_messages` 把历史工具记录带标签并入相邻 assistant 上下文并合并相邻同角色消息（旧记录无 call_id，不能直接发 `role: tool`），跨轮追问可引用真实命令与输出；中英 locale 同步新增 `ai.history.tool_record_label`。
+- 测试：新增 `tool_rounds_keep_system_user_and_earlier_results`（第二 / 三轮请求序列化后均含系统提示、原始提问与前几轮调用及结果）、`messages_fold_tool_records_into_assistant_context`（历史工具记录保留、同角色合并、不出现孤立 tool 消息）；原 `messages_skip_tool_records` 已按新行为改写。
+- 验证：`cargo check --all-targets` 通过；`cargo test` 全过（单元 98 项 + CLI 集成 5 / 6 / 4 / 12 项）；`cargo clippy --all-targets` 零警告。
+- 待手动复测：重新构建后让内置 AI 切语言，确认第一条 `csman-cli` 执行后直接汇报结果、不再乱翻仓库；追问「你刚才执行了什么」能否复述命令与输出。
+- 版本：`v0.15.1` 标签对应 `01d8f36`；本次修复归入 `0.15.2`，已同步把 `csman/Cargo.toml`、`csman/Cargo.lock` 的 `csman` 包、`theme/mod.rs::APP_VERSION`、`CHANGELOG.md` 标题与底部链接升到 `0.15.2`，`AGENTS.md` 进度速览补 0.15.2 开发中；本次改动尚未提交。
+
+### 追加：UI 小优化（0.15.2）— 已完成
+
+- 侧边栏默认宽度 `300 → 260`（窄宽度时隐藏标题行版本胶囊，避免五枚按钮挤出侧栏）；`ui/mod.rs` 宽度计算计入 6px 分隔条与 AI 展开状态，默认窗口下展开 AI 面板不再超出视口被裁切。
+- AI 对话：用户消息气泡下方新增复制按钮（复制原文）；工具调用块标题行新增复制命令按钮，shell 命令去掉展示用 `$ ` 前缀，点击复制不触发折叠；中英 locale 同步新增 `ai.panel.copy_user_hint`、`ai.panel.copy_command_hint`。
+- 测试：新增 `tool_command_strips_shell_prompt_prefix`（`$ ` 前缀剥离、非 shell 标题保持原样）；`cargo check --all-targets` 通过，`cargo test` 全过（单元 99 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：默认 260 侧边栏标题行按钮是否完整、拖宽到 300 版本胶囊恢复；展开右侧 AI 面板是否完整不被裁切；AI 对话里用户消息复制与工具块命令复制（点击不误触折叠）。
+
+### 追加：AI 删除当前会话未清屏修复（0.15.2）— 已完成
+
+- 现象：删除当前 AI 会话（尤其只剩一个会话时）后，新空会话虽然已创建，但聊天区域仍保留被删会话的旧消息。
+- 根因：`app/ai.rs::delete_ai_session` 全删光分支调用 `ensure_ai_session` 后没有调用 `reset_ai_chat_view`；旧代码只在「切到其它已有会话」分支清屏，导致 `ai_chat.messages` 残留。另切会话后输入框模式占位提示未刷新，删光新建默认回到 Agent 模式而非沿用删除前模式。
+- 修复：删除活动会话后统一调用 `reset_ai_chat_view`（清消息 / pending / error / 原文视图）；全删光新建空会话时沿用删除前模式；`delete_ai_session` 与 `switch_ai_session` 刷新输入框占位提示。抽出 `active_after_session_delete` 纯函数选择下一活动会话（其它会话最近更新优先，全删返回 0 触发新建）。
+- 测试：新增 `active_after_delete_switches_to_latest_remaining`、`active_after_delete_is_zero_when_all_removed`；`cargo check --all-targets` 通过，`cargo test` 全过（单元 101 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：删除当前唯一会话后应立即出现空的新对话且聊天区无旧消息；Chat 模式删除后新会话仍为 Chat；多个会话时删除当前会话应切到最近会话并清空旧视图。
+
+### 追加：工具输出复制与连续工具分组（0.15.2）— 已完成
+
+- 工具输出复制：`ui/ai.rs::tool_block` 展开区底部增加复制输出小按钮（仅复制输出正文，不重复命令；点击阻止冒泡不误触折叠），提示文案 `ai.panel.copy_output_hint`（中英同步）。
+- 连续工具分组：`body()` 改为按连续 `AiRole::Tool` 消息切组；仅单条保持独立工具块，连续 ≥2 条用 `tool_group` 组头显示「已执行 N 步」（`ai.panel.tool_group_summary`），点击整组展开/收起；子块保留各自折叠态、命令复制与输出复制。
+- 默认状态：请求进行中且尚未开始输出回答的末尾工具组默认展开，结束后（开始输出/请求结束/历史会话）默认收起；用户手动开关写入 `AiChat.tool_group_open` 覆盖，切换会话或新建会话时清空。
+- 测试：新增 `consecutive_tool_messages_form_one_run`、`running_tail_group_opens_and_finished_group_collapses`；`cargo check --all-targets` 通过，`cargo test` 全过（单元 103 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：连续命令执行过程中组默认展开、回答开始输出后整组收起；点击组头可整组展开/收起且不影响子块状态；展开工具块后输出复制正常且不误触折叠。
+
+### 追加：提问快捷跳转点与回到底部按钮（0.15.2）— 已完成
+
+- 提问跳转点：`ui/ai.rs` 消息区右侧边缘固定一列小点，只取最近 20 条用户提问（`collect_user_jumps` 计算其在滚动区直接子元素中的下标，错误行占一位、连续工具组只占一位）；悬停显示问题预览气泡（`question_preview` 折叠空白并截断到 80 字），点击通过 `ScrollHandle::scroll_to_top_of_item` 跳到对应提问。
+- 回到底部：消息区底部居中浮动圆形按钮（有消息时显示，避开右下角消息操作按钮与小点），点击 `ScrollHandle::scroll_to_bottom`；`AiChat` 新增 `scroll: ScrollHandle` 与 `question_hover: Option<usize>`，切换 / 新建 / 删除会话时清空悬停状态并把滚动位置归零。
+- 文案：中英同步新增 `ai.panel.scroll_bottom_hint`。
+- 测试：新增 `question_preview_collapses_whitespace_and_truncates`、`user_jumps_map_to_scroll_child_indices`、`user_jumps_keep_only_latest_twenty_questions`；`cargo check --all-targets` 通过，`cargo test` 全过（单元 106 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：右侧小点数量随提问变化且最多 20 个，悬停气泡文案完整可读、点击准确滚到对应提问；底部居中「回到底部」按钮滚动生效且不再与 Markdown / 预览切换按钮重合；切换会话后滚动位置与悬停状态正常重置。
+
+### 追加：会话重命名与提问分叉（0.15.2）— 已完成
+
+- 会话重命名：`ui/menu.rs` 会话列表每行新增铅笔按钮，打开 `Overlay::AiSessionRename(id)` 单字段表单（`ui/dialog/group.rs::ai_session_rename_form`、`forms.rs` 预填原标题、`save/mod.rs` 分发）；`app/ai.rs::rename_ai_session` 去首尾空白、限制 60 字、保存失败回滚原标题，空名称 / 会话不存在返回错误留在表单内，成功走保存 toast 并关闭弹窗。
+- 提问分叉：`ui/ai.rs` 用户消息操作行新增 `git-branch` 图标按钮，调用 `app/ai.rs::fork_ai_session_from`：复制会话开头到所选提问及其回答（截至下一条用户提问前，含工具记录），沿用原会话模式，标题追加「（分叉）」后缀（原标题为空取首条用户提问，总长限 60 字），新建并切换到新会话、滚到底部、弹成功 toast；请求进行中沿用 `ai.panel.busy_hint` 阻止。提取纯函数 `fork_message_end`、`fork_session_title`。
+- 文案：中英同步新增 `ai.panel.fork_hint`、`ai.panel.fork_title_suffix`、`ai.panel.forked`、`dialog.ai.title_rename_session`、`dialog.shared.field_session_name`、`dialog.save.session_renamed`、`dialog.save.session_title_required`、`dialog.save.session_not_found`。
+- 测试：新增 `fork_message_end_includes_question_and_its_answer`、`fork_session_title_appends_suffix_and_limits_length`；`cargo check --all-targets` 通过，`cargo test` 全过（单元 108 项 + CLI 集成 5 / 6 / 4 / 12 项），`cargo clippy --all-targets` 零警告。
+- 待手动复测：会话列表铅笔按钮与重命名弹窗（预填、空名报错、保存后列表即时更新）；用户消息下分叉按钮生成「原标题（分叉）」新会话且历史截止到所选提问的回答、原会话不变；请求进行中分叉被阻止；图标显示与点击不误触发其它操作。
+
 ### 后续（本轮不做）
 
 - 按实际使用再补命令；资源 CRUD 若需要再评估是否走 `import` / `export`。

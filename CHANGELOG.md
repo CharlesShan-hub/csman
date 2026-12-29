@@ -3,6 +3,21 @@
 本文件记录 csman 的所有重要变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.15.2] - 2026-12-29 - AI 多轮工具调用修复
+
+### 修复
+
+- 内置 AI 多轮工具调用修复：每轮请求都完整带上系统提示、用户提问与之前所有工具结果，不再执行一条命令后丢失上下文；后续追问也能看到上一轮实际执行过的命令与输出
+- 删除当前 AI 对话后屏幕仍残留旧消息的问题：删掉最后一个会话时自动新建空对话并立即清屏，同时沿用原对话模式
+
+### 优化
+
+- 侧边栏默认宽度收窄，并修正面板宽度计算，展开右侧 AI 面板时不再被窗口裁切
+- AI 对话支持复制自己发出的消息；工具调用记录标题新增复制命令按钮，只复制命令本身不带输出
+- 工具调用展开后可单独复制执行输出；连续多条工具调用自动归为一组并显示执行步数，进行中展开、结束后默认收起，可点击组头整组展开或收起
+- AI 对话消息区右侧新增最近 20 条提问的快捷跳转小点，悬停预览问题、点击跳到对应提问；消息区底部居中新增「回到底部」按钮（不与消息操作按钮重合）
+- AI 会话列表支持重命名；每条用户提问旁新增分叉按钮，可把该提问及其回答连同此前历史复制成新会话并切换过去
+
 ## [0.15.1] - 2026-12-28 - AI 助手优化
 
 ### 新增
@@ -393,6 +408,7 @@ Windows 11 实测（Rust 版为 release 构建，Python 版为当前 0.6.0 的 P
 - 数据存放于 `~/.csman/`（`projects.yaml`、`connections.yaml`、`editors.yaml`、`config.yaml`）
 - GUI 只做壳：数据直读 yaml，写操作一律通过子进程调用 csman 命令，保证与命令行行为一致
 
+[0.15.2]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.2
 [0.15.1]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.1
 [0.15.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.15.0
 [0.14.0]: https://github.com/CharlesShan-hub/csman/releases/tag/v0.14.0

@@ -41,6 +41,11 @@ pub(super) fn save_form(
         Overlay::BackupRestore => save_backup_restore(app, cx),
         Overlay::GroupCreate => save_group_create(app, cx),
         Overlay::GroupRename => save_group_rename(app, cx),
+        Overlay::AiSessionRename(id) => {
+            let title = form_value(app, "session_name", cx);
+            app.rename_ai_session(id, &title, cx)?;
+            Ok(t("dialog.save.session_renamed").into())
+        }
         _ => Ok(t("dialog.save.settings_saved").into()),
     };
     // 保存成功后把当前输入记为新基线：之后的关闭弹窗不再触发「放弃」确认

@@ -383,6 +383,16 @@ pub(super) fn form_specs(
             t("dialog.shared.field_new_group_name"),
             app.rename_group_source.clone().unwrap_or_default(),
         )],
+        Overlay::AiSessionRename(id) => {
+            let title = app
+                .ai_sessions
+                .sessions
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.title.clone())
+                .unwrap_or_default();
+            vec![("session_name", t("dialog.shared.field_session_name"), title)]
+        }
         _ => Vec::new(),
     }
 }

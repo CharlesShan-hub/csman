@@ -46,23 +46,26 @@ pub fn render_with_width(app: &mut CsmanApp, width: f32, cx: &mut Context<CsmanA
                         .text_color(widgets::text_color(TEXT))
                         .child("csman"),
                 )
-                .child(
-                    div()
-                        .h(px(18.))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(color(BORDER))
-                        .bg(color(CARD))
-                        .text_size(px(10.))
-                        .line_height(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(widgets::text_color(MUTED))
-                        .child(format!("v{}", crate::theme::APP_VERSION)),
-                )
+                // 窄侧栏（默认 260）放不下版本胶囊时隐藏，拖宽后再显示
+                .when(width >= 300.0, |row| {
+                    row.child(
+                        div()
+                            .h(px(18.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(color(BORDER))
+                            .bg(color(CARD))
+                            .text_size(px(10.))
+                            .line_height(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(widgets::text_color(MUTED))
+                            .child(format!("v{}", crate::theme::APP_VERSION)),
+                    )
+                })
                 .child(div().flex_1())
                 // 顶部按钮簇：用比标题行更小的间距，避免五枚按钮撑出侧栏宽度
                 .child(

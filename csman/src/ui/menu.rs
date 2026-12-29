@@ -107,24 +107,49 @@ pub fn render(app: &mut CsmanApp, window: &Window, cx: &mut Context<CsmanApp>) -
             let session_id = item.id_num;
             row = row.child(
                 div()
-                    .id(("ai-session-delete", item_index))
-                    .h(px(22.))
-                    .px(px(4.))
                     .flex()
                     .items_center()
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(color(DANGER_SOFT)))
-                    .child(widgets::icon("x", 12., 0.8))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // 不冒泡触发行的「切换」：直接进删除确认
-                        cx.stop_propagation();
-                        this.close_menu();
-                        this.overlay =
-                            Some(Overlay::Confirm(ConfirmKind::AiDeleteSession(session_id)));
-                        this.overlay_back = None;
-                        cx.notify();
-                    })),
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .id(("ai-session-rename", item_index))
+                            .h(px(22.))
+                            .px(px(4.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(color(CARD_HOVER)))
+                            .child(widgets::icon("pencil", 12., 0.8))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                // 不冒泡触发行的「切换」：直接打开重命名弹窗
+                                cx.stop_propagation();
+                                this.open_overlay(Overlay::AiSessionRename(session_id));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(("ai-session-delete", item_index))
+                            .h(px(22.))
+                            .px(px(4.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(color(DANGER_SOFT)))
+                            .child(widgets::icon("x", 12., 0.8))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                // 不冒泡触发行的「切换」：直接进删除确认
+                                cx.stop_propagation();
+                                this.close_menu();
+                                this.overlay = Some(Overlay::Confirm(
+                                    ConfirmKind::AiDeleteSession(session_id),
+                                ));
+                                this.overlay_back = None;
+                                cx.notify();
+                            })),
+                    ),
             );
         }
         row = row.on_click(cx.listener(move |this, _, _, cx| {

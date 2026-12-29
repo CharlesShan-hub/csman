@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use genai::Client;
 use genai::ServiceTarget;
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatMessage, ChatRequest, ChatStreamEvent};
+use genai::chat::{ChatMessage, ChatRequest, ChatRole, ChatStreamEvent};
 use genai::resolver::{AuthData, Endpoint};
 
 use crate::infra::i18n::t;
@@ -236,25 +236,53 @@ pub fn system_prompt(mode: AiMode) -> String {
     )
 }
 
-/// 把历史与最新提问组装成 genai 消息序列（系统提示置首，空内容与工具记录跳过）。
+/// 把历史与最新提问组装成 genai 消息序列（系统提示置首，空内容跳过）。
+///
+/// 工具记录不丢弃：旧会话只保存了展示文本、没有 call_id，无法还原成协议层的
+/// `role: tool`，因此带标签并入相邻的 assistant 消息作为上下文，让后续提问能引用
+/// 上一轮真实的命令与输出；同一轮内的工具结果仍由 `push_tool_round` 按原生格式回灌。
+/// 相邻同角色消息统一合并，保证 user / assistant 交替（兼容要求严格交替的接口）。
 pub fn build_messages(history: &[AiMessage], question: &str, mode: AiMode) -> Vec<ChatMessage> {
     let mut messages = vec![ChatMessage::system(system_prompt(mode))];
+    let tool_label = t("ai.history.tool_record_label");
     for message in history {
-        if message.role == AiRole::Tool {
-            continue;
-        }
         let text = message.content.trim();
         if text.is_empty() {
             continue;
         }
-        messages.push(match message.role {
-            AiRole::User => ChatMessage::user(text),
-            AiRole::Assistant => ChatMessage::assistant(text),
-            AiRole::Tool => continue,
-        });
+        match message.role {
+            AiRole::User => push_merged(&mut messages, ChatRole::User, text),
+            AiRole::Assistant => push_merged(&mut messages, ChatRole::Assistant, text),
+            AiRole::Tool => {
+                let folded = format!("{tool_label}\n{text}");
+                push_merged(&mut messages, ChatRole::Assistant, &folded);
+            }
+        }
     }
-    messages.push(ChatMessage::user(question));
+    push_merged(&mut messages, ChatRole::User, question);
     messages
+}
+
+/// 追加一条消息；与上一条同角色（system 除外）时合并，避免连续同角色消息。
+fn push_merged(messages: &mut Vec<ChatMessage>, role: ChatRole, text: &str) {
+    if role != ChatRole::System
+        && let Some(last) = messages.last_mut()
+        && last.role == role
+    {
+        let merged = match last.content.first_text() {
+            Some(previous) if !previous.is_empty() => format!("{previous}\n\n{text}"),
+            _ => text.to_string(),
+        };
+        *last = match role {
+            ChatRole::User => ChatMessage::user(merged),
+            _ => ChatMessage::assistant(merged),
+        };
+        return;
+    }
+    messages.push(match role {
+        ChatRole::User => ChatMessage::user(text),
+        _ => ChatMessage::assistant(text),
+    });
 }
 
 /// 启动一次流式对话：专用线程内跑 tokio runtime，事件经 mpsc 回传；
@@ -458,11 +486,7 @@ async fn chat_loop(
     let mut messages = messages;
     let mut round = 0usize;
     loop {
-        // 轮数上限后不再携带工具，逼模型用文字收尾
-        let mut request = ChatRequest::new(std::mem::take(&mut messages));
-        if round < MAX_TOOL_ROUNDS && mode == AiMode::Agent {
-            request = request.with_tools(tools.clone());
-        }
+        let request = build_round_request(&messages, round, &tools, mode);
         round += 1;
         let end = match stream_round(client, model.clone(), request, options.clone(), tx).await? {
             Some(end) => end,
@@ -489,6 +513,22 @@ async fn chat_loop(
         }
         push_tool_round(&mut messages, &end, &outcomes);
     }
+}
+
+/// 组装一轮请求：必须携带完整对话（系统提示、用户提问与之前所有工具轮回灌）。
+/// 每轮克隆 `messages` 而不是 take 走，否则下一轮只剩下刚回灌的 assistant + tool，
+/// 模型会丢掉用户原始请求和更早的工具结果而跑偏；轮数上限后不再带工具逼模型文字收尾。
+fn build_round_request(
+    messages: &[ChatMessage],
+    round: usize,
+    tools: &[genai::chat::Tool],
+    mode: AiMode,
+) -> ChatRequest {
+    let mut request = ChatRequest::new(messages.to_vec());
+    if round < MAX_TOOL_ROUNDS && mode == AiMode::Agent {
+        request = request.with_tools(tools.to_vec());
+    }
+    request
 }
 
 /// 执行一次工具调用；返回 None 表示 UI 已放弃（确认通道关闭），调用方立即收尾。
@@ -739,12 +779,26 @@ mod tests {
     }
 
     #[test]
-    fn messages_skip_tool_records() {
-        // 工具记录只用于界面展示，发送给模型的历史里跳过
+    fn messages_fold_tool_records_into_assistant_context() {
+        // 历史工具记录不丢弃：改写成带标签的 assistant 上下文，让后续提问能引用真实结果；
+        // 不能直接发成 role: tool（缺少对应的 tool_call_id 会被接口拒绝）
         let history = vec![
             AiMessage {
                 role: AiRole::User,
-                content: "看看有什么文件".into(),
+                content: "帮我把界面换成中文".into(),
+                at: None,
+                expanded: false,
+            },
+            AiMessage {
+                role: AiRole::Assistant,
+                content: "我先执行切换命令。".into(),
+                at: None,
+                expanded: false,
+            },
+            AiMessage {
+                role: AiRole::Tool,
+                content: "$ csman-cli setting set language zh-CN\n已把设置 language 改为 zh-CN"
+                    .into(),
                 at: None,
                 expanded: false,
             },
@@ -756,16 +810,101 @@ mod tests {
             },
             AiMessage {
                 role: AiRole::Assistant,
-                content: "项目里有 src 和 Cargo.toml。".into(),
+                content: "已切到 zh-CN，重启 csman 后生效。".into(),
                 at: None,
                 expanded: false,
             },
         ];
-        let messages = build_messages(&history, "继续", AiMode::Chat);
-        assert_eq!(messages.len(), 4); // system + user + assistant + 提问，工具记录不在其中
-        assert_eq!(messages[1].role, genai::chat::ChatRole::User);
-        assert_eq!(messages[2].role, genai::chat::ChatRole::Assistant);
-        assert_eq!(messages[3].role, genai::chat::ChatRole::User);
+        let messages = build_messages(&history, "你刚才执行了什么？", AiMode::Agent);
+        // system + user + 合并后的 assistant + 新提问：同角色合并，保证交替
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[1].role, ChatRole::User);
+        assert_eq!(messages[2].role, ChatRole::Assistant);
+        assert_eq!(messages[3].role, ChatRole::User);
+        let folded = messages[2].content.first_text().expect("assistant 上下文文本");
+        assert!(folded.contains(t("ai.history.tool_record_label")));
+        assert!(folded.contains("我先执行切换命令。"));
+        assert!(folded.contains("csman-cli setting set language zh-CN"));
+        assert!(folded.contains("已把设置 language 改为 zh-CN"));
+        assert!(folded.contains("list_dir ."));
+        assert!(folded.contains("已切到 zh-CN，重启 csman 后生效。"));
+        assert!(
+            messages
+                .windows(2)
+                .all(|pair| pair[0].role != pair[1].role),
+            "历史中不应出现连续同角色消息"
+        );
+        assert!(
+            messages
+                .iter()
+                .all(|message| message.role != ChatRole::Tool),
+            "旧历史没有 call_id，不应直接发 role: tool"
+        );
+    }
+
+    #[test]
+    fn tool_rounds_keep_system_user_and_earlier_results() {
+        // 回归：工具循环不能每轮把 messages take 空，否则后续请求丢失系统提示、用户提问
+        // 和更早的工具结果，模型会只看到最近一轮输出而跑偏。
+        let tools = crate::infra::ai_tools::tool_defs();
+        let mut messages = vec![
+            ChatMessage::system("系统提示"),
+            ChatMessage::user("帮我把界面换成中文"),
+        ];
+        let call1 = genai::chat::ToolCall {
+            call_id: "call-set-lang".into(),
+            fn_name: crate::infra::ai_tools::RUN_COMMAND.into(),
+            fn_arguments: serde_json::json!({ "command": "csman-cli setting set language zh-CN" }),
+            thought_signatures: None,
+        };
+        let end1 = genai::chat::StreamEnd {
+            captured_content: Some(genai::chat::MessageContent::from_tool_calls(vec![
+                call1.clone(),
+            ])),
+            ..Default::default()
+        };
+        push_tool_round(
+            &mut messages,
+            &end1,
+            &[(call1, "已把设置 language 改为 zh-CN".into())],
+        );
+        let request2 = build_round_request(&messages, 1, &tools, AiMode::Agent);
+        let payload2 = serde_json::to_string(&request2).expect("request2 serializes");
+        for expected in [
+            "系统提示",
+            "帮我把界面换成中文",
+            "call-set-lang",
+            "已把设置 language 改为 zh-CN",
+        ] {
+            assert!(payload2.contains(expected), "第二轮请求缺少：{expected}");
+        }
+
+        let call2 = genai::chat::ToolCall {
+            call_id: "call-list".into(),
+            fn_name: crate::infra::ai_tools::LIST_DIR.into(),
+            fn_arguments: serde_json::json!({ "path": "." }),
+            thought_signatures: None,
+        };
+        let end2 = genai::chat::StreamEnd {
+            captured_content: Some(genai::chat::MessageContent::from_tool_calls(vec![
+                call2.clone(),
+            ])),
+            ..Default::default()
+        };
+        push_tool_round(&mut messages, &end2, &[(call2, "list_dir .\nREADME.md".into())]);
+        assert_eq!(messages.len(), 6); // system + user + 两轮 assistant/tool
+        let request3 = build_round_request(&messages, 2, &tools, AiMode::Agent);
+        let payload3 = serde_json::to_string(&request3).expect("request3 serializes");
+        for expected in [
+            "系统提示",
+            "帮我把界面换成中文",
+            "call-set-lang",
+            "已把设置 language 改为 zh-CN",
+            "call-list",
+            "README.md",
+        ] {
+            assert!(payload3.contains(expected), "第三轮请求缺少：{expected}");
+        }
     }
 
     #[test]

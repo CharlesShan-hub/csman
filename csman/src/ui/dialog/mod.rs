@@ -66,6 +66,7 @@ pub fn render(app: &mut CsmanApp, cx: &mut Context<CsmanApp>) -> impl IntoElemen
         Overlay::Health => health(app, cx),
         Overlay::GroupCreate => group_form(app, overlay, cx),
         Overlay::GroupRename => group_form(app, overlay, cx),
+        Overlay::AiSessionRename(_) => ai_session_rename_form(app, overlay, cx),
         Overlay::Confirm(kind) => confirm(app, kind, cx),
     };
 

@@ -29,6 +29,8 @@ const AI_MIN: f32 = 300.;
 const AI_MAX: f32 = 720.;
 /// 中间详情区保底宽度（拖拽时保证其始终可见）。
 const DETAIL_MIN: f32 = 420.;
+/// 面板分隔条宽度；计算可用宽度时必须计入，否则右列会被窗口裁掉。
+const RESIZER_WIDTH: f32 = 6.;
 
 pub fn main_view(app: &mut CsmanApp, window: &mut Window, cx: &mut Context<CsmanApp>) -> Div {
     let mut root = div()
@@ -59,7 +61,7 @@ pub fn main_view(app: &mut CsmanApp, window: &mut Window, cx: &mut Context<Csman
         let ai_w = app
             .ai_width
             .clamp(AI_MIN, AI_MAX)
-            .min((viewport - sidebar_w - DETAIL_MIN).max(AI_MIN));
+            .min((viewport - sidebar_w - DETAIL_MIN - 2. * RESIZER_WIDTH).max(AI_MIN));
         root = root.child(
             div()
                 .flex()
@@ -105,7 +107,7 @@ fn resizer(target: PaneTarget, cx: &mut Context<CsmanApp>) -> impl IntoElement {
     };
     div()
         .id(id)
-        .w(px(6.))
+        .w(px(RESIZER_WIDTH))
         .h_full()
         .flex_shrink_0()
         .cursor(CursorStyle::ResizeLeftRight)
@@ -138,14 +140,24 @@ fn on_pane_move(
     let delta = f32::from(event.position.x - drag.origin_x);
     let viewport = f32::from(window.viewport_size().width);
     // AI 面板在右：向左拖 = 加宽；侧栏在左：向右拖 = 加宽
+    // 上限要把分隔条与 AI 是否展开一并扣掉，同时保证中间详情区不低于 DETAIL_MIN
+    let ai_fixed = if app.ai_open {
+        app.ai_width.clamp(AI_MIN, AI_MAX) + RESIZER_WIDTH
+    } else {
+        0.
+    };
     let (width, max_fixed) = match drag.target {
         PaneTarget::Sidebar => (
             drag.origin_width + delta,
-            (viewport - app.ai_width.clamp(AI_MIN, AI_MAX) - DETAIL_MIN).min(SIDEBAR_MAX),
+            (viewport - ai_fixed - DETAIL_MIN - RESIZER_WIDTH).min(SIDEBAR_MAX),
         ),
         PaneTarget::Ai => (
             drag.origin_width - delta,
-            (viewport - app.sidebar_width - DETAIL_MIN).min(AI_MAX),
+            (viewport
+                - app.sidebar_width.clamp(SIDEBAR_MIN, SIDEBAR_MAX)
+                - DETAIL_MIN
+                - 2. * RESIZER_WIDTH)
+                .min(AI_MAX),
         ),
     };
     let width = width.clamp(

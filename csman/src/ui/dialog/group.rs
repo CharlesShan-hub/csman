@@ -46,3 +46,28 @@ pub(super) fn group_form(
         footer,
     )
 }
+
+/// AI 会话重命名单字段表单（键 `session_name`）。
+pub(super) fn ai_session_rename_form(
+    app: &mut CsmanApp,
+    overlay: Overlay,
+    cx: &mut Context<CsmanApp>,
+) -> (&'static str, f32, Div, Div) {
+    let body = div().child(input_field(
+        app,
+        "session_name",
+        t("dialog.shared.field_session_name"),
+    ));
+    let footer = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(cancel_button(cx))
+        .child(save_button(overlay, cx));
+    (
+        t("dialog.ai.title_rename_session"),
+        420.,
+        body,
+        footer,
+    )
+}
